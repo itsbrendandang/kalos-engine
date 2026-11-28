@@ -12,10 +12,10 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
-
-from kalos.domains import BIOPROCESS_PROFILE, ColumnRoles
 from kalos.portal.analysis_parts.columns import _resolve_columns, derived_output_columns
 from kalos.portal.analysis_parts.diagnostics import derived_output_findings
+
+from kalos.domains import BIOPROCESS_PROFILE, ColumnRoles
 from kalos.portal.validate import column_provenance
 from kalos.validation.checks import check_target_leak, target_leak_evidence
 

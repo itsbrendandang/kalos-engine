@@ -12,9 +12,9 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
+from kalos.portal.analysis_parts.columns import is_outcome_name, name_inferred_outputs
 
 from kalos.domains import BIOPROCESS_PROFILE
-from kalos.portal.analysis_parts.columns import is_outcome_name, name_inferred_outputs
 
 
 @pytest.mark.parametrize("name,expected", [

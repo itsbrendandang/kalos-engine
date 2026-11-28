@@ -11,14 +11,14 @@ import json
 import numpy as np
 import pandas as pd
 import pytest
-
-from kalos.core.gates import NOT_APPLICABLE_FEW_NON_PRODUCERS, check_gates
 from kalos.portal.analysis_parts.trust_gate import (
     MIN_ROWS_TO_JUDGE,
     clears_floor,
     label_proposals,
     proposal_trust,
 )
+
+from kalos.core.gates import NOT_APPLICABLE_FEW_NON_PRODUCERS, check_gates
 
 
 @pytest.mark.parametrize(

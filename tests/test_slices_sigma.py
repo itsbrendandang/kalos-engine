@@ -13,7 +13,6 @@ from statistics import NormalDist
 import numpy as np
 import pandas as pd
 import pytest
-
 from kalos.portal.analysis_parts.anonymize import _anonymize_result
 from kalos.portal.analysis_parts.slices import (
     SLICE_COVERAGE,

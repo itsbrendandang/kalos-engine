@@ -10,7 +10,6 @@ import math
 
 import numpy as np
 import pytest
-
 from kalos.portal.analysis_parts.coverage_evidence import (
     BASIS_HELD_OUT,
     BASIS_SELECTION_AWARE,

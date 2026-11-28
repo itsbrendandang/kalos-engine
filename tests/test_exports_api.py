@@ -24,11 +24,11 @@ import pytest
 
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
+from kalos.portal.analysis_parts.anonymize import _anonymize_result
 
 from kalos.portal import app as portal_module
 from kalos.portal import busy
 from kalos.portal import campaign as campaign_module
-from kalos.portal.analysis_parts.anonymize import _anonymize_result
 from kalos.portal.app import app
 from kalos.portal.campaign import CampaignStore, get_campaign_store
 from kalos.portal.campaign_settings import put_setting
