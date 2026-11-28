@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -43,7 +44,9 @@ def test_fresh_bootstrap_and_second_run_are_idempotent(tmp_path):
     assert unquote(values, "KALOS_TORCH_THREADS") == "0"
     assert unquote(values, "AUTH_TRUSTED_PROXIES") == "none"
     assert unquote(values, "AUTH_ACCEPT_NO_PROXY") == "1"
-    assert unquote(values, "GOOGLE_CLIENT_ID") == ""
+    for key in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"):
+        assert unquote(values, key) == "google-sign-in-not-configured"
+        assert not re.search(r"change[-_ ]?me|replace[-_ ]?me|placeholder|^<.*>$|^x+$|your[-_]", unquote(values, key), re.I)
     assert len(unquote(values, "BETTER_AUTH_SECRET")) >= 32
     assert json.loads((tmp_path / "web-config/tenants.json").read_text()) == {}
     before = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in tmp_path.rglob("*") if p.is_file()}
@@ -52,17 +55,38 @@ def test_fresh_bootstrap_and_second_run_are_idempotent(tmp_path):
 
 
 def test_legacy_env_appends_missing_keys_without_changing_existing_bytes(tmp_path):
-    original = "# old environment\nBETTER_AUTH_SECRET=existing-secret\nGOOGLE_CLIENT_ID=\nKALOS_ENGINE_TOKEN=existing-token"
+    original = "# old environment\nBETTER_AUTH_SECRET=existing-secret\nGOOGLE_CLIENT_ID=existing-client\nKALOS_ENGINE_TOKEN=existing-token"
     (tmp_path / ".env").write_text(original)
     bootstrap(tmp_path, "BETTER_AUTH_SECRET=existing-secret\nKALOS_ENGINE_TOKEN=existing-token\n")
     assert (tmp_path / ".env").read_text().startswith(original + "\n")
     values = read_env(tmp_path)
     assert values["BETTER_AUTH_SECRET"] == "existing-secret"
-    assert values["GOOGLE_CLIENT_ID"] == ""
+    assert values["GOOGLE_CLIENT_ID"] == "existing-client"
     records = json.loads(unquote(values, "KALOS_AUTH_TOKENS"))
     assert records[0]["token_sha256"] == hashlib.sha256(b"existing-token").hexdigest()
     assert (tmp_path / "secrets/engine-jwt-ed25519.pem").is_file()
     assert unquote(values, "KALOS_ENGINE_JWT_KID")
+
+
+@pytest.mark.parametrize("blank", ["", "''", '\"\"', "   ", "'  '", '\"\" # optional', " # not configured", '\"\"\r'])
+def test_blank_google_credentials_get_labelled_inert_values(tmp_path, blank):
+    (tmp_path / ".env").write_text(f"GOOGLE_CLIENT_ID={blank}\nGOOGLE_CLIENT_SECRET={blank}\n")
+    bootstrap(tmp_path)
+    values = read_env(tmp_path)
+    for key in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET"):
+        assert unquote(values, key) == "google-sign-in-not-configured"
+    assert "# Inert local value: Google sign-in is not configured." in (tmp_path / ".env").read_text()
+    before = (tmp_path / ".env").read_bytes()
+    bootstrap(tmp_path)
+    assert (tmp_path / ".env").read_bytes() == before
+
+
+def test_real_google_credentials_are_preserved_when_other_entries_are_missing(tmp_path):
+    original = "GOOGLE_CLIENT_ID='integration-client.apps.googleusercontent.com'\nGOOGLE_CLIENT_SECRET='integration-client-secret'\n"
+    (tmp_path / ".env").write_text(original)
+    bootstrap(tmp_path)
+    assert (tmp_path / ".env").read_text().startswith(original)
+    assert "google-sign-in-not-configured" not in (tmp_path / ".env").read_text()
 
 
 def test_deleted_env_preserves_signing_identity_and_tenant_map(tmp_path):

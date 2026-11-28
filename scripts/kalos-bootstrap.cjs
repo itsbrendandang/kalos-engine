@@ -12,6 +12,10 @@ process.stdin.on('end', () => {
   }));
   const envPath = `${directory}/.env`;
   const original = fs.readFileSync(envPath, 'utf8');
+  const localGoogle = 'google-sign-in-not-configured';
+  const googleLabel = '# Inert local value: Google sign-in is not configured.\n';
+  let updated = original.replace(/^[ \t]*(?:export[ \t]+)?(GOOGLE_CLIENT_ID|GOOGLE_CLIENT_SECRET)[ \t]*=[ \t]*(?:'[ \t]*'|"[ \t]*")?[ \t]*(?:#.*)?\r?$/gm,
+    (_, key) => `${googleLabel}${key}='${localGoogle}'`);
   const present = new Set([...original.matchAll(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/gm)].map(match => match[1]));
   const secret = () => crypto.randomBytes(32).toString('hex');
   const privatePath = `${directory}/secrets/engine-jwt-ed25519.pem`;
@@ -63,7 +67,7 @@ process.stdin.on('end', () => {
     KALOS_ANON_SALT: secret(), BETTER_AUTH_SECRET: secret(),
     BETTER_AUTH_URL: 'http://localhost:3000', KALOS_PUBLIC_URL: 'http://localhost:3000',
     KALOS_CORS_ORIGINS: 'http://localhost:3000',
-    GOOGLE_CLIENT_ID: '', GOOGLE_CLIENT_SECRET: '',
+    GOOGLE_CLIENT_ID: localGoogle, GOOGLE_CLIENT_SECRET: localGoogle,
     AUTH_TRUSTED_PROXIES: 'none', AUTH_ACCEPT_NO_PROXY: '1',
     KALOS_TORCH_THREADS: '0', KALOS_ENGINE_CPUS: '0'
   };
@@ -72,5 +76,6 @@ process.stdin.on('end', () => {
     defaults.KALOS_AUTH_TOKENS = JSON.stringify([{ token_sha256: crypto.createHash('sha256').update(token).digest('hex'), subject: 'local-ops', tenant: 'local', scopes: ['read', 'write'], service_account: true }]);
   }
   const additions = Object.entries(defaults).filter(([key]) => !present.has(key));
-  if (additions.length) fs.appendFileSync(envPath, (original && !original.endsWith('\n') ? '\n' : '') + additions.map(([key, value]) => `${key}='${value}'`).join('\n') + '\n');
+  if (additions.length) updated += (updated && !updated.endsWith('\n') ? '\n' : '') + additions.map(([key, value]) => `${key.startsWith('GOOGLE_') ? googleLabel : ''}${key}='${value}'`).join('\n') + '\n';
+  if (updated !== original) fs.writeFileSync(envPath, updated);
 });

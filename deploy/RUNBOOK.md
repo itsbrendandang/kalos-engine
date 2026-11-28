@@ -33,7 +33,8 @@ Existing checkouts are never updated or switched automatically. Export
 `KALOS_WEB_DIR` when running Compose directly with a non-sibling checkout too.
 
 The script creates or backfills `deploy/.env` one missing entry at a time,
-without replacing any existing value, even blank ones. It generates a Better
+without replacing configured values, except blank Google entries as described
+below. It generates a Better
 Auth secret, anonymization salt, local URLs/CORS, an optional ops token
 (`KALOS_ENGINE_TOKEN`, with matching SHA-256 `KALOS_AUTH_TOKENS`) and these files:
 
@@ -55,10 +56,23 @@ All generated paths are gitignored. Losing `.env` does not replace keys, KID or
 tenant mappings. Existing static-token records are retained; their original
 plaintext cannot be recovered. Back up `.env`, keys, maps and data securely.
 
-First startup intentionally stops on blank (or example-placeholder) Google
-OAuth values. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `deploy/.env`,
-register **http://localhost:3000/api/auth/callback/google** with Google, then
-rerun. No credentials are requested interactively. The local `.env` explicitly
+Google OAuth keys are **optional for local startup**. Missing or blank
+`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` entries in `deploy/.env` are set to
+`google-sign-in-not-configured`, labelled as inert local values. Existing
+nonblank values are never overwritten. Compose itself supplies no Google
+defaults; manual deployments still fail the web boot check on blank values.
+The full stack starts without working OAuth credentials, and the script prints
+one notice: Google-only sign-in and authenticated web features are unavailable
+until real keys are added. Engine/web health, `/sign-in` and direct engine API
+access with the generated static token work without Google credentials; these
+inert values do not create a new login method or bypass authentication.
+
+Optionally enable sign-in by registering
+**http://localhost:3000/api/auth/callback/google** with Google, replacing both
+inert entries in `.env` with real credentials and rerunning the script, then
+onboarding an organization below. No credentials are requested interactively.
+Example-template placeholders remain invalid; only missing/blank entries are
+automatically populated. The local `.env` explicitly
 sets `AUTH_TRUSTED_PROXIES=none` and `AUTH_ACCEPT_NO_PROXY=1` for loopback-only
 use; Compose supplies no permissive defaults. Do not reuse those settings for
 a publicly reachable deployment. Torch threads default to `0` (unpinned);
@@ -87,7 +101,7 @@ and a token with kalos-web's claims signed by the generated key reaching
 `GET http://engine:8050/api/campaigns` over the Compose network (200); a
 foreign-key signature returns 401. Static bearer service-account access also
 remains supported. These probes do not prove a Google login: Google OAuth and
-TOTP require real credentials and an onboarded organization. Fake credentials
+TOTP require real credentials and an onboarded organization. Inert local credentials
 can exercise boot and the sign-in page only, not complete authentication.
 
 ## Verified quickstart (first real deployment, 2026-09-10)

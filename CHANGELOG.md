@@ -4,6 +4,11 @@ Newest first.
 
 ## Unreleased
 
+### Changed - local Docker startup without Google OAuth keys
+
+- `scripts/kalos-up.sh` starts engine, web and backups without Google credentials. Missing or blank Google entries in the local `deploy/.env` receive labelled inert values, not Compose defaults; existing nonblank credentials are preserved.
+- One notice explains that kalos-web's Google-only sign-in is unavailable until real keys are added. Health endpoints, the sign-in page and direct engine access with the generated static token work without Google; authentication is not bypassed and no alternative web login is added.
+
 ### Added - prediction history and the prospective track record (schema v8, BRE-32)
 
 - A fold no longer loses a run's recorded prediction, band or run id, and an analysis is no longer overwritten without a trace. Schema v8 adds three append-only tables (UPDATE/DELETE triggers, like `gate_decisions`): `analysis_snapshots` (every published analysis, byte for byte, with its sha256 and round), `run_predictions` (each run's prediction recorded at start: mean, sd, 90%/95% intervals with method and coverage basis, the global conformal band, engine version, round, analysis sha256 and snapshot id) and `run_folds` (the value and `run_results` version each fold wrote into the model). Result versions and corrections stay in `run_results` (v5).

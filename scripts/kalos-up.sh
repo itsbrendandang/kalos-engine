@@ -35,24 +35,19 @@ docker run --rm -v "$ROOT/deploy:/deploy" "$bootstrap_image" sh -c '
 ' sh "$(id -u)" "$(id -g)"
 "${compose[@]}" config --environment | docker run --rm -i -v "$ROOT/deploy:/deploy" \
     -v "$ROOT/scripts/kalos-bootstrap.cjs:/bootstrap.cjs:ro" "$bootstrap_image" node /bootstrap.cjs
-if ! "$engine_only"; then
-    "${compose[@]}" config --format json | docker run --rm -i "$bootstrap_image" node -e '
-let input=""; process.stdin.on("data", chunk => input+=chunk).on("end", () => {
-    const env=JSON.parse(input).services.web.environment;
-    const invalid=value => !value?.trim() || /change[-_ ]?me|replace[-_ ]?me|placeholder|^<.*>$|^x+$|your[-_]/i.test(value);
-    if (invalid(env.GOOGLE_CLIENT_ID) || invalid(env.GOOGLE_CLIENT_SECRET)) {
-        console.error("Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in deploy/.env, then rerun.");
-        console.error(`Register Google redirect URI: ${env.BETTER_AUTH_URL}/api/auth/callback/google`);
-        console.error("Or run ./scripts/kalos-up.sh --engine-only for engine + backups.");
-        process.exit(1);
-    }
-});'
-fi
 if "$engine_only"; then set -- "$@" engine backup; fi
 "${compose[@]}" up --build -d --wait --wait-timeout 180 "$@"
 if "$engine_only"; then
     echo 'Engine healthy (Compose network only).'
 else
+    "${compose[@]}" config --format json | docker run --rm -i "$bootstrap_image" node -e '
+let input=""; process.stdin.on("data", chunk => input+=chunk).on("end", () => {
+    const env=JSON.parse(input).services.web.environment;
+    const unavailable=value => !value?.trim() || value.trim() === "google-sign-in-not-configured";
+    if (unavailable(env.GOOGLE_CLIENT_ID) || unavailable(env.GOOGLE_CLIENT_SECRET)) {
+        console.log("Notice: Google-only sign-in is unavailable until real Google OAuth keys are added; the engine API works with the generated static token.");
+    }
+});'
     printf 'Open '
     "${compose[@]}" exec -T web node -p 'process.env.BETTER_AUTH_URL'
 fi

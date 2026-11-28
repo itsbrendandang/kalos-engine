@@ -31,16 +31,21 @@ Requires Docker running and **Docker Compose 2.27.2 or newer** (including newer
 major versions). [`config --environment` arrived in 2.27.2](https://github.com/docker/compose/releases/tag/v2.27.2);
 [`up --wait` arrived in 2.1.1](https://github.com/docker/compose/releases/tag/v2.1.1).
 The script supports macOS Bash 3.2 and generates missing local configuration,
-signing keys and service-account credentials without replacing existing values.
+signing keys and service-account credentials without replacing configured secrets.
 No host Node or Python installation is needed. It uses the sibling `kalos-web`
 checkout, or clones a pinned revision when absent (`KALOS_WEB_DIR` / `KALOS_WEB_REF`
 override the location / new-clone revision).
 
-On first run, fill the blank Google OAuth credentials in ignored `deploy/.env`
-and rerun. Register `http://localhost:3000/api/auth/callback/google` as the Google
-redirect URI. Then open **http://localhost:3000** and follow the
-[onboarding steps](deploy/RUNBOOK.md#onboarding). For engine + backups without
-Google credentials or a web checkout, use `./scripts/kalos-up.sh --engine-only`.
+Open **http://localhost:3000**. Google OAuth keys are optional for startup:
+missing or blank entries in ignored `deploy/.env` receive clearly labelled inert
+local values. Engine and web health, the sign-in page and the engine API with the
+generated static token work without Google credentials. kalos-web offers only
+Google sign-in, so signing in and using authenticated web features are unavailable
+until real keys are added. To enable sign-in, register
+`http://localhost:3000/api/auth/callback/google`, set your real keys in `.env`,
+rerun and follow the [onboarding steps](deploy/RUNBOOK.md#onboarding).
+Existing nonblank keys are never overwritten. For engine + backups without a
+web checkout, use `./scripts/kalos-up.sh --engine-only`.
 See the [runbook](deploy/RUNBOOK.md#run-locally-with-docker) for generated files,
 key rotation and verification, and the [environment template](deploy/.env.example)
 for production configuration. Real Google sign-in requires your own OAuth keys.

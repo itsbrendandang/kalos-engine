@@ -124,6 +124,8 @@ def test_compose_local_knobs_and_web_migration():
     assert "AUTH_MIGRATE=1" in web["environment"]
     assert "AUTH_TRUSTED_PROXIES=${AUTH_TRUSTED_PROXIES}" in web["environment"]
     assert "AUTH_ACCEPT_NO_PROXY=${AUTH_ACCEPT_NO_PROXY:-}" in web["environment"]
+    assert "GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}" in web["environment"]
+    assert "GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}" in web["environment"]
 
 
 def test_compose_engine_binds_state_dir_to_engine_home_and_backup_reads_it_readonly():
