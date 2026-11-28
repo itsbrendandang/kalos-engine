@@ -150,3 +150,18 @@ def test_daemon_process_fits_folds_here(monkeypatch):
     monkeypatch.setattr(mp, "current_process", lambda: Daemon())
     monkeypatch.setattr(evaluation, "_fold_pool", lambda: pytest.fail("pool started in a daemon"))
     assert _report(monkeypatch, 3)["oof_pred"] == serial["oof_pred"]
+
+
+@pytest.mark.parametrize("workers", [1, 3])
+def test_cv_leaves_linear_algebra_settings_as_they_were(monkeypatch, workers):
+    import linear_operator
+    import torch
+
+    def settings():
+        s = linear_operator.settings
+        return (s.cholesky_max_tries.value(), s.cholesky_jitter.value(torch.float64),
+                s.cholesky_jitter.value(torch.float32))
+
+    before = settings()
+    _report(monkeypatch, workers)
+    assert settings() == before
