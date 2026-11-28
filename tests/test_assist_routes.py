@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 
 from kalos.assist.index import AssistIndex
 from kalos.assist.llm import ModelUnavailable, get_chat_model
+from kalos.jobs import queue as jobs
 from kalos.portal import app as portal_module
 from kalos.portal import campaign as campaign_module
 from kalos.portal.app import app
@@ -145,6 +146,27 @@ def test_next_for_a_campaign_and_foreign_ids_are_the_shared_404(env):
 def test_next_needs_a_token(env):
     tc, _store, _fake = env
     assert tc.get("/api/assist/next").status_code == 401
+
+
+def test_failed_background_job_is_a_guide_and_index_refusal(env):
+    tc, store, _fake = env
+    cid = store.create_campaign(tenant="acme", name="empty", created_by="t")["id"]
+    job = jobs.enqueue(
+        store, tenant="acme", campaign_id=cid, raw=b"Methanol,lipase_titer\n1,2\n",
+        filename="runs.csv", target="lipase_titer", anonymize=False, roles="", sheet=None,
+        requested_by="t",
+    )
+    assert jobs.finish(store, tenant="acme", job_id=job["id"], state="failed", code="fit_failed")
+
+    response = tc.get(f"/api/assist/next?campaign_id={cid}", headers=H("a-read"))
+    assert response.status_code == 200
+    assert response.json()["state"] == "fit_refused"
+    assert response.json()["blockers"][0]["code"] == "fit_failed"
+
+    index = AssistIndex(store, "acme")
+    index.refresh()
+    assert any(c.source_id == "refusal" and c.campaign_id == cid and "fit_failed" in c.text
+               for c in index.chunks())
 
 
 # --- /ask ------------------------------------------------------------------------ #
