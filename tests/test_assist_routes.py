@@ -169,6 +169,37 @@ def test_failed_background_job_is_a_guide_and_index_refusal(env):
                for c in index.chunks())
 
 
+def test_successful_sync_retry_clears_the_failed_job_refusal(env, monkeypatch):
+    tc, store, _fake = env
+    cid = store.create_campaign(tenant="acme", name="retry", created_by="t")["id"]
+    csv = _df().to_csv(index=False).encode()
+    job = jobs.enqueue(
+        store, tenant="acme", campaign_id=cid, raw=csv, filename="runs.csv",
+        target="lipase_titer", anonymize=False, roles="", sheet=None, requested_by="t",
+    )
+    assert jobs.finish(store, tenant="acme", job_id=job["id"], state="failed", code="fit_failed")
+    index = AssistIndex(store, "acme")
+    index.refresh()
+    assert any(c.source_id == "refusal" and c.campaign_id == cid for c in index.chunks())
+
+    def analyze(*_args, **_kwargs):
+        return {**ANALYSIS, "proposal_features": ANALYSIS["features"], "d": 2}
+
+    monkeypatch.setattr(portal_module, "_analyze", analyze)
+    retry = tc.post(
+        f"/api/campaigns/{cid}/upload", files={"file": ("runs.csv", csv, "text/csv")},
+        data={"target": "lipase_titer"}, headers=H("a-write"),
+    )
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["rows_stored"] is True
+    assert jobs.get_job(store, tenant="acme", job_id=job["id"])["state"] == "failed"
+
+    response = tc.get(f"/api/assist/next?campaign_id={cid}", headers=H("a-read"))
+    assert response.status_code == 200
+    assert response.json()["state"] != "fit_refused"
+    assert not any(c.source_id == "refusal" and c.campaign_id == cid for c in index.chunks())
+
+
 # --- /ask ------------------------------------------------------------------------ #
 
 
