@@ -104,7 +104,7 @@ _OBSERVED_HINT = re.compile(
 
 def _header_unit(header: str) -> str | None:
     try:  # data-checks moves this to kalos.normalize.header_units (re-exported here)
-        from kalos.portal.analysis_parts.units import parse_header_unit
+        from kalos.analysis.parts.units import parse_header_unit
     except ImportError:  # pragma: no cover - the portal extra is part of every install that serves this
         return None
     return parse_header_unit(header)
@@ -117,15 +117,15 @@ def _is_identity(header: str) -> bool:
 
 
 def _is_identifier(header: str) -> bool:
+    from kalos.analysis.parts.identifiers import is_identifier_name
     from kalos.domains.bioprocess import BIOPROCESS_PROFILE
-    from kalos.portal.analysis_parts.identifiers import is_identifier_name
 
     return bool(is_identifier_name(header, BIOPROCESS_PROFILE.id_hint))
 
 
 def _name_role(header: str) -> str | None:
     """A role the engine's own name rules give (clone, covariate, batch)."""
-    from kalos.portal.analysis_parts.strain_roles import (
+    from kalos.analysis.parts.strain_roles import (
         BLOCK_NAME_HINT,
         COVARIATE_NAME_HINT,
         STRAIN_NAME_HINT,

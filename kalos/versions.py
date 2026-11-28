@@ -14,6 +14,8 @@ from __future__ import annotations
 
 from importlib import metadata
 
+__version__ = "0.1.0"
+
 # Keep in step with pyproject.toml [project.optional-dependencies] ml and uv.lock.
 PINNED_ML: dict[str, str] = {"torch": "2.13.0", "botorch": "0.18.1", "gpytorch": "1.15.2"}
 

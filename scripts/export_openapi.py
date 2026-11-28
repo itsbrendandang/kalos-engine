@@ -30,7 +30,7 @@ DOCUMENT = ROOT / "docs" / "openapi.json"
 def build() -> dict[str, Any]:
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
-    from kalos.portal.app import app
+    from kalos.api.app import app
 
     return app.openapi()
 

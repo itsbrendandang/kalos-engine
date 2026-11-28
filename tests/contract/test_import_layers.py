@@ -1,13 +1,8 @@
 """Reorg guard R03: the import-layer contract (scripts/import_layers.py).
 
-REPORT-ONLY for now (REORG_PLAN section 3): the violations of the layer rules
-are printed and compared with the checked-in baseline
-(tests/contract/import_layers_baseline.json), and NEW or FIXED edges are
-reported as warnings, not failures, as are modules placed in no layer. What
-fails today is only a broken map: rules that are not layered, or a baseline
-that is not well formed. `ENFORCE` flips to True after the API move (R14): from
-then on a new violation or an unplaced module fails and the baseline may only shrink; it must be empty
-after the assist decoupling (R19).
+`ENFORCE = True`: every module under `kalos/` must belong to a layer in
+`PLACEMENT`, every import edge must respect `ALLOWED`, and the checked-in
+baseline (`tests/contract/import_layers_baseline.json`) must stay empty/exact.
 """
 from __future__ import annotations
 
@@ -20,7 +15,7 @@ from types import ModuleType
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-ENFORCE = False
+ENFORCE = True
 
 
 def _layers() -> ModuleType:

@@ -44,9 +44,9 @@ def _validation_signals(df: pd.DataFrame, target: str | None) -> list[sig.Signal
     """The validation gate exactly as `_analyze_body` calls it (default profile,
     the mode from the environment, the requested target, after the all-blank
     column drop and column de-duplication)."""
+    from kalos.analysis.parts.columns import _dedupe_columns
+    from kalos.analysis.parts.policy import validation_mode
     from kalos.domains import BIOPROCESS_PROFILE
-    from kalos.portal.analysis_parts.columns import _dedupe_columns
-    from kalos.portal.analysis_parts.policy import validation_mode
     from kalos.validation import report_dict, validate_frame
 
     frame = _dedupe_columns(df.dropna(axis=1, how="all"))
@@ -55,8 +55,8 @@ def _validation_signals(df: pd.DataFrame, target: str | None) -> list[sig.Signal
 
 
 def _sheet_fast(folder: Path, meta: dict[str, Any]) -> Observation:
-    from kalos.portal.analysis import _analyze
-    from kalos.portal.uploads import UploadRejected, parse_upload
+    from kalos.analysis.run import _analyze
+    from kalos.ingest.uploads import UploadRejected, parse_upload
 
     raw = (folder / meta["filename"]).read_bytes()
     target = meta.get("target")
@@ -74,8 +74,8 @@ def _sheet_fast(folder: Path, meta: dict[str, Any]) -> Observation:
 
 
 def _sheet_full(folder: Path, meta: dict[str, Any]) -> Observation:
-    from kalos.portal.pipeline import compute_upload_analysis
-    from kalos.portal.uploads import UploadRejected
+    from kalos.analysis.pipeline import compute_upload_analysis
+    from kalos.ingest.uploads import UploadRejected
 
     raw = (folder / meta["filename"]).read_bytes()
     try:
@@ -98,8 +98,8 @@ def _sheet_full(folder: Path, meta: dict[str, Any]) -> Observation:
 def _result_case(folder: Path, meta: dict[str, Any]) -> Observation:
     """Seed a throwaway campaign with the sheet, start one run per entry, record
     each entry with `set_result`, then validate the folded sheet."""
-    from kalos.portal.campaign import CampaignError, CampaignStore
-    from kalos.portal.uploads import parse_upload
+    from kalos.campaigns.campaign import CampaignError, CampaignStore
+    from kalos.ingest.uploads import parse_upload
 
     raw = (folder / meta["filename"]).read_bytes()
     entries = json.loads((folder / meta["entries"]).read_text(encoding="utf-8"))
@@ -136,7 +136,7 @@ def _result_case(folder: Path, meta: dict[str, Any]) -> Observation:
 
 
 def _scale_case(folder: Path, meta: dict[str, Any]) -> Observation:
-    from kalos.portal.uploads import UploadRejected, parse_upload
+    from kalos.ingest.uploads import UploadRejected, parse_upload
     from kalos.scale.readout import TargetSpec, build_readout
 
     raw = (folder / meta["filename"]).read_bytes()

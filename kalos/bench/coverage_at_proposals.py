@@ -158,8 +158,8 @@ def run_one(name: str, seed: int) -> dict[str, Any]:
     import pandas as pd
     import torch
 
-    from kalos.portal.analysis import _analyze
-    from kalos.portal.analysis_parts.intervals import band_from_summary
+    from kalos.analysis.parts.intervals import band_from_summary
+    from kalos.analysis.run import _analyze
 
     torch.set_num_threads(1)
     _capture_served_surrogate()

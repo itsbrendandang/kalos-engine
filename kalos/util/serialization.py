@@ -1,0 +1,31 @@
+"""Kalos portal — JSON-safe serialization helpers."""
+from __future__ import annotations
+
+import datetime as _dt
+from typing import Any, cast
+
+import numpy as np
+import pandas as pd
+
+
+def _json_safe_records(df: pd.DataFrame) -> list[dict[str, Any]]:
+    """DataFrame rows as JSON-safe dicts: NaN/NaT/inf -> None.
+
+    Missing cells arrive from pandas as float NaN; Starlette's JSONResponse
+    encodes with allow_nan=False, so an un-sanitized NaN 500s the response.
+    Coerce every non-finite float and NaT to JSON null, so both the stored
+    payload and the HTTP response are valid JSON.
+    """
+    safe = df.astype(object).where(pd.notna(df), None)
+    # column labels are strings here; to_dict types them as Hashable
+    records = cast("list[dict[str, Any]]", safe.to_dict(orient="records"))
+    for row in records:
+        for key, val in row.items():
+            if isinstance(val, float) and not np.isfinite(val):
+                row[key] = None
+            elif isinstance(val, (_dt.date, _dt.time, pd.Timedelta, np.datetime64)):
+                # A date or time cell (an Excel date column) is stored as ISO text,
+                # as written, never dropped: JSON cannot hold the object, and a
+                # failed encode used to leave the campaign with no rows at all.
+                row[key] = val.isoformat() if hasattr(val, "isoformat") else str(val)
+    return records

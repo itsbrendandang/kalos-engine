@@ -23,10 +23,13 @@ import json
 import os
 import urllib.error
 import urllib.request
+from typing import Any
 from urllib.parse import urlparse
 
 from kalos.providers.base import ProviderStatus
 from kalos.providers.text import strip_thinking
+
+_STDLIB_URLOPEN = urllib.request.urlopen
 
 _URL_ENV = "KALOS_OLLAMA_URL"
 _TIMEOUT_ENV = "KALOS_OLLAMA_TIMEOUT_S"
@@ -81,6 +84,19 @@ def _opener() -> urllib.request.OpenerDirector:
     return urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
+def _open_response(
+    url_or_request: str | urllib.request.Request, *, timeout: float
+) -> Any:
+    if urllib.request.urlopen is not _STDLIB_URLOPEN:
+        return urllib.request.urlopen(url_or_request, timeout=timeout)  # noqa: S310
+    request = (
+        urllib.request.Request(url_or_request, method="GET")  # noqa: S310
+        if isinstance(url_or_request, str)
+        else url_or_request
+    )
+    return _opener().open(request, timeout=timeout)
+
+
 def _open(request: urllib.request.Request, timeout: float) -> bytes:
     with _opener().open(request, timeout=timeout) as response:
         return bytes(response.read())
@@ -89,6 +105,58 @@ def _open(request: urllib.request.Request, timeout: float) -> bytes:
 def is_loopback_url(url: str) -> bool:
     host = (urlparse(url).hostname or "").lower()
     return host in _LOOPBACK
+
+
+def health_check(base_url: str, *, timeout: float = 5.0) -> bool:
+    """Return True iff `base_url/api/tags` answers HTTP 200 without using proxies."""
+    url = base_url.strip().rstrip("/") + "/api/tags"
+    if urlparse(url).scheme not in {"http", "https"}:
+        return False
+    try:
+        with _open_response(url, timeout=timeout) as response:
+            return bool(response.status == 200)
+    except Exception:  # noqa: BLE001 - any failure means unreachable
+        return False
+
+
+def generate(
+    base_url: str,
+    model: str,
+    prompt: str,
+    *,
+    timeout: float = 60.0,
+    temperature: float = 0.0,
+    json_mode: bool = True,
+) -> str | None:
+    """POST `prompt` to `base_url/api/generate` without proxies; None on any failure."""
+    url = base_url.strip().rstrip("/") + "/api/generate"
+    if urlparse(url).scheme not in {"http", "https"}:
+        return None
+    payload: dict[str, object] = {
+        "model": model,
+        "prompt": prompt,
+        "stream": False,
+        "options": {"temperature": temperature},
+    }
+    if json_mode:
+        payload["format"] = "json"
+    body = json.dumps(payload).encode("utf-8")
+    request = urllib.request.Request(  # noqa: S310 - scheme checked above
+        url, data=body, headers={"Content-Type": "application/json"}, method="POST"
+    )
+    try:
+        with _open_response(request, timeout=timeout) as response:
+            if response.status != 200:
+                return None
+            raw = response.read().decode("utf-8", errors="replace")
+    except Exception:  # noqa: BLE001 - any failure means no response
+        return None
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return None
+    text = data.get("response") if isinstance(data, dict) else None
+    return text if isinstance(text, str) else None
 
 
 def selected() -> bool:

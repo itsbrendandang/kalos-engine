@@ -38,17 +38,18 @@ from typing import Any
 
 import pandas as pd
 
-from kalos.portal import jobs
-from kalos.portal.campaign import (
+from kalos.analysis.pipeline import compute_upload_analysis
+from kalos.campaigns.campaign import (
     CampaignArchived,
     CampaignConflict,
     CampaignError,
     CampaignNotFound,
 )
-from kalos.portal.migrate import JOB_ID_PATTERN
-from kalos.portal.pipeline import compute_upload_analysis, publish_upload_analysis
-from kalos.portal.setup_settings import with_campaign_setup
-from kalos.portal.uploads import UploadRejected
+from kalos.campaigns.publish import publish_upload_analysis
+from kalos.campaigns.setup import with_campaign_setup
+from kalos.ingest.uploads import UploadRejected
+from kalos.jobs import queue as jobs
+from kalos.storage.migrate import JOB_ID_PATTERN
 
 log = logging.getLogger("kalos.portal")
 
@@ -91,7 +92,7 @@ def classify_reanalyze(exc: BaseException) -> tuple[str, str]:
     `_reanalyze` (kalos/portal/campaign_routes.py): a concurrent write is
     `conflict`; an engine refusal keeps its code and message; anything else is a
     generic `analysis_failed` (never the exception text)."""
-    from kalos.portal.reanalyze_job import ReanalyzeRefused
+    from kalos.jobs.reanalyze import ReanalyzeRefused
 
     if isinstance(exc, CampaignConflict):
         return "conflict", jobs.ERROR_MESSAGES["conflict"]
@@ -161,7 +162,7 @@ def run_job(
         if reanalyze:
             # A campaign re-analysis (kalos/portal/reanalyze_job.py): no input file;
             # the fold is planned now and committed with a compare-and-swap.
-            from kalos.portal.reanalyze_job import run_reanalysis
+            from kalos.jobs.reanalyze import run_reanalysis
 
             run_reanalysis(store, tenant=tenant, campaign_id=campaign_id, progress=progress,
                            on_commit=commit, analyze=analyze)
@@ -332,7 +333,7 @@ def main(argv: list[str] | None = None) -> int:
         leads_group = _may_kill_own_group()
         parent = int(raw_engine) if raw_engine.isdigit() else os.getppid()
         start_lifetime_watchdog(seconds, parent_pid=parent, kill_group=leads_group)
-    from kalos.portal.campaign import CampaignStore
+    from kalos.campaigns.campaign import CampaignStore
 
     try:
         store = CampaignStore()

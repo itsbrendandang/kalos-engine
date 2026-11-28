@@ -37,11 +37,8 @@ from every layer: any `import kalos.x` executes it anyway.
 
 Rules: nothing imports `api` except `api` (and compat); nothing imports `bench`;
 `core` imports nothing above config. The test (tests/contract/test_import_layers.py)
-is REPORT-ONLY for now: it prints the violations, compares them with the
-checked-in baseline (tests/contract/import_layers_baseline.json) and fails only
-on a malformed placement (a module in no layer). It becomes enforcing (new
-violations fail; the baseline may only shrink) after the API move (R14), and
-the baseline must be empty after the assist decoupling (R19).
+enforces these rules (`ENFORCE = True`): any unplaced module or new/unlisted
+violation fails, and `tests/contract/import_layers_baseline.json` is empty.
 """
 
 from __future__ import annotations
@@ -66,6 +63,7 @@ LAYER_ORDER = (
 # Longest prefix wins. Today's paths first, then the REORG_PLAN 2.1 target paths.
 PLACEMENT: dict[str, str] = {
     "kalos": "compat",  # the root package __init__ (re-exports core + data)
+    "kalos._moved": "compat",  # internal move-helper for top-level compat shims
     # util
     "kalos.util": "util",
     "kalos.portal.tenancy": "util",
@@ -239,9 +237,9 @@ def scan() -> dict[str, Any]:
         src_layer, dst_layer = layer_of(e["src"]), layer_of(e["dst"])
         if src_layer is None or dst_layer is None:
             continue
-        if e["dst"] == "kalos":
-            # The bare root (`from kalos import __version__`): every `import kalos.x`
-            # executes it anyway, so naming it adds no dependency.
+        if e["dst"] in ("kalos", "kalos._moved"):
+            # The bare root (`from kalos import __version__`) and the stdlib-only
+            # `kalos._moved` helper used by compatibility shims add no layer coupling.
             continue
         if dst_layer not in ALLOWED[src_layer]:
             violations.append({**e, "src_layer": src_layer, "dst_layer": dst_layer})

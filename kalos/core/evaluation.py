@@ -9,7 +9,6 @@ more precise than it is, so `grouped_cv_report` is the number to quote.
 """
 from __future__ import annotations
 
-import contextlib
 import os
 import threading
 from collections.abc import Iterator, Sequence
@@ -94,73 +93,7 @@ def cv_uses_pool() -> bool:
     return cv_workers() > 1 and not mp.current_process().daemon
 
 
-_LOCAL = threading.local()
-
-
-def _fold_key(task: tuple, rng_state) -> bytes:
-    import hashlib
-    import pickle
-
-    h = hashlib.sha256(pickle.dumps(task, protocol=4))
-    h.update(rng_state.numpy().tobytes())
-    return h.digest()
-
-
-@contextlib.contextmanager
-def precomputing_folds(cache: dict, rng_state, threads: int) -> Iterator[None]:
-    """In this thread, fold fits go to the pool from `rng_state` on `threads` torch
-    threads and their results land in `cache`, without reading or changing this
-    process's torch RNG (another thread may be using it)."""
-    _LOCAL.precompute = (cache, rng_state, threads)
-    try:
-        yield
-    finally:
-        _LOCAL.precompute = None
-
-
-@contextlib.contextmanager
-def using_precomputed_folds(cache: dict) -> Iterator[None]:
-    """In this thread, a fold whose result is in `cache` for the current torch RNG
-    state takes it instead of fitting again."""
-    _LOCAL.cache = cache
-    try:
-        yield
-    finally:
-        _LOCAL.cache = None
-
-
-def _precompute_folds(tasks, cache, rng_state, threads) -> list[tuple[np.ndarray, np.ndarray]]:
-    fits = []
-    for t, (mean, std, end) in zip(tasks, _fold_pool().map(
-        _fit_fold_in_worker, [(threads, rng_state, t) for t in tasks],
-    )):
-        cache[_fold_key(t, rng_state)] = (mean, std, end)
-        fits.append((mean, std))
-    return fits
-
-
 def _fit_folds(tasks: list[tuple]) -> list[tuple[np.ndarray, np.ndarray]]:
-    """Every fold's (mean, sd), in fold order, byte-identical to fitting them one
-    after another in this process. Folds precomputed from the current RNG state
-    are taken from the cache (`using_precomputed_folds`); the rest are fitted."""
-    pre = getattr(_LOCAL, "precompute", None)
-    if pre is not None:
-        return _precompute_folds(tasks, *pre)
-    fits: list[tuple[np.ndarray, np.ndarray]] = []
-    cache = getattr(_LOCAL, "cache", None)
-    if cache:
-        import torch
-
-        for t in tasks:
-            hit = cache.get(_fold_key(t, torch.get_rng_state()))
-            if hit is None:
-                break
-            fits.append((hit[0], hit[1]))
-            torch.set_rng_state(hit[2])
-    return fits + _fit_folds_now(tasks[len(fits):])
-
-
-def _fit_folds_now(tasks: list[tuple]) -> list[tuple[np.ndarray, np.ndarray]]:
     """Every fold's (mean, sd), in fold order, byte-identical to fitting them one
     after another in this process.
 
@@ -200,12 +133,37 @@ def grouped_folds(groups: Sequence, n_splits: int = 5) -> Iterator[tuple[np.ndar
     yield from make_splits(np.zeros((n, 1)), np.zeros(n), groups, n_splits=n_splits)
 
 
+def _str_groups(groups: Sequence | np.ndarray) -> np.ndarray:
+    """Coerce group labels to strings cleanly (pandas 3.x `.astype(str)` keeps NaN/None as float)."""
+    seq = list(groups)
+    if not seq:
+        return np.asarray([], dtype=str)
+    return np.asarray(["" if pd.isna(v) else str(v) for v in seq], dtype=str)
+
+
+def _sortable_groups(groups: Sequence | np.ndarray) -> np.ndarray:
+    """Preserve homogeneous group arrays (and their sort order), coercing mixed/NaN groups to str."""
+    arr = np.asarray(groups)
+    if len(arr) == 0:
+        return arr
+    if arr.dtype != object and arr.dtype.kind not in {"U", "S"}:
+        return arr
+    try:
+        np.unique(arr)
+        return arr
+    except TypeError:
+        return _str_groups(groups)
+
+
 def _effective_repeats(groups, n_splits: int, n_repeats: int) -> int:
     # Mirror make_splits' own "not enough groups" reduction so this degeneracy
     # check agrees with what make_splits will actually do, rather than carrying
     # a second copy of its threshold that could drift out of sync.
     g_str = np.asarray(pd.Series(groups).astype(str).values) if len(groups) else groups
-    n_groups_total = len(np.unique(g_str)) if len(g_str) else 0
+    try:
+        n_groups_total = len(np.unique(g_str)) if len(g_str) else 0
+    except TypeError:
+        n_groups_total = len(np.unique(_str_groups(groups))) if len(groups) else 0
     effective_splits = min(int(n_splits), n_groups_total) if n_groups_total else int(n_splits)
     degenerate = n_groups_total > 0 and effective_splits >= n_groups_total
     return 1 if degenerate else max(1, int(n_repeats))
@@ -266,7 +224,7 @@ def _oof(
     y = np.asarray(y, float).reshape(-1)
     if groups is None:
         groups = row_hash_groups(X)
-    groups = np.asarray(groups)
+    groups = _sortable_groups(groups)
     # One normalization box for every fold AND for production. Fitting each fold
     # to its own training-data envelope (the old default) measures a different
     # input transform than the shipped model, so the CV number would not describe
@@ -660,9 +618,8 @@ def logo_report(X, y, groups, *, bounds=None, cat_dims=None) -> dict:
     cap this motivates on the analysis path.
     """
     X_arr = np.asarray(X, float)
-    g_arr = np.asarray(groups)
-    g_str = np.asarray(pd.Series(g_arr).astype(str).values) if len(g_arr) else g_arr
-    n_groups = len(np.unique(g_str)) if len(g_str) else 0
+    g_arr = _sortable_groups(groups)
+    n_groups = len(np.unique(g_arr)) if len(g_arr) else 0
     if n_groups < 2:
         return {"spearman": float("nan"), "n_groups": n_groups, "n_oof": 0}
     pred, _sd, actual, _grp, _n_folds = _oof(X_arr, y, g_arr, n_groups, bounds, cat_dims=cat_dims)
@@ -844,13 +801,13 @@ def group_mean_margin(
     can differ from the headline CV Spearman over every row.
     """
     y_arr = np.asarray(y, float).reshape(-1)
-    g_arr = np.asarray(pd.Series(groups).astype(str).values)
+    g_arr = _sortable_groups(groups)
     idx = np.asarray(oof_index, int)
     pred = np.asarray(oof_pred, float).reshape(-1)
     base = {"difference": None, "ci95": None, "surrogate_spearman": None,
             "group_mean_spearman": None, "n_paired": 0, "n_groups_paired": 0,
             "passed": None, "evaluable": False}
-    if idx.shape != pred.shape or (len(idx) and idx.max() >= len(y_arr)):
+    if idx.shape != pred.shape or (len(idx) and (idx.min() < 0 or idx.max() >= len(y_arr))):
         return {**base, "reason": "OOF index and predictions do not match the data"}
     gm = _loo_group_mean(y_arr, g_arr)[idx]
     act = y_arr[idx]

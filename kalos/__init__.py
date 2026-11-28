@@ -6,8 +6,7 @@ from .core.drivers import bootstrap_spearman, rank_drivers
 from .core.gates import GatesConfig, PromotionResult, check_gates
 from .core.splits import assert_no_group_leakage, make_splits, row_hash_groups
 from .data.anonymizer import Anonymizer
-
-__version__ = "0.1.0"
+from .versions import __version__  # noqa: F401
 
 # These transitively import torch/botorch/gpytorch (~220 MB of RSS). Loaded
 # lazily via `__getattr__` (PEP 562) so `import kalos` - and everything that

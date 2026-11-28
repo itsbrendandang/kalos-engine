@@ -27,8 +27,11 @@ import os
 from dataclasses import dataclass
 from typing import Literal
 
-from kalos.envconfig import env_enum
-from kalos.paid import no_paid_calls
+from kalos.config.paid import no_paid_calls
+from kalos.config.settings import llm_provider_setting
+from kalos.providers.anthropic_provider import (
+    credentials_available as _provider_credentials_available,
+)
 from kalos.providers.ollama_provider import DEFAULT_MODEL as _DEFAULT_OLLAMA_MODEL
 
 _MODEL_ENV_VAR = "KALOS_NORMALIZE_MODEL"
@@ -75,19 +78,16 @@ class NormalizeConfig:
 def credentials_available() -> bool:
     """Return `True` iff `ANTHROPIC_API_KEY` is set to a non-empty string.
 
-    The key's value is read once, checked for truthiness, and discarded -
-    it is never logged, printed, or returned. This is the only place the
-    env var is read; every other function in `kalos.normalize` should ask
-    this function rather than reading the env var itself.
+    Delegates to `kalos.providers.anthropic_provider.credentials_available` so
+    the env var check lives in one place without creating a providers -> normalize
+    cycle.
     """
-    key = os.environ.get(_API_KEY_ENV_VAR)
-    return bool(key)
+    return _provider_credentials_available()
 
 
 def provider_setting() -> Provider:
     """`KALOS_LLM_PROVIDER` as a `Provider`; unknown values raise `ConfigError`."""
-    value = env_enum(_PROVIDER_ENV_VAR, (*_PROVIDERS, "openai"), _DEFAULT_PROVIDER)
-    return "none" if value == "openai" else value  # type: ignore[return-value]
+    return llm_provider_setting()  # type: ignore[return-value]
 
 
 def load_config() -> NormalizeConfig:

@@ -9,7 +9,9 @@ module must stay importable without it installed.
 """
 from __future__ import annotations
 
-from kalos.paid import no_paid_calls
+import os
+
+from kalos.config.paid import no_paid_calls
 from kalos.providers.base import ProviderStatus
 
 _API_KEY_ENV_VAR = "ANTHROPIC_API_KEY"
@@ -25,21 +27,20 @@ _FALLBACK = (
 )
 
 
+def credentials_available() -> bool:
+    """Return `True` iff `ANTHROPIC_API_KEY` is set to a non-empty string."""
+    return bool(os.environ.get(_API_KEY_ENV_VAR))
+
+
 class AnthropicProvider:
-    """Credential check for `ANTHROPIC_API_KEY`, delegating to
-    `kalos.normalize.credentials_available` (the existing check) rather than
-    re-reading the env var independently."""
+    """Credential check for `ANTHROPIC_API_KEY`."""
 
     name = "anthropic"
 
     def available(self) -> bool:
-        from kalos.normalize import credentials_available
-
         return credentials_available() and not no_paid_calls()
 
     def status(self) -> ProviderStatus:
-        from kalos.normalize import credentials_available
-
         ok = self.available()
         return ProviderStatus(
             name=self.name,
@@ -52,4 +53,4 @@ class AnthropicProvider:
         )
 
 
-__all__ = ["AnthropicProvider"]
+__all__ = ["AnthropicProvider", "credentials_available"]

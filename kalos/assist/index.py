@@ -11,17 +11,22 @@ What goes in (each chunk keeps its source kind and id, so an answer can cite it)
     and the latest refusal. id = the section key.
   - `doc`: docs/*.md split by heading. id = `docs/<file>.md`.
   - `skill`: SKILL.md files, when a skills folder exists. id = the slug.
+  - `literature`: verbatim paper excerpts with their citations, from the
+    `kalos-literature/1` packs in KALOS_ASSIST_LITERATURE_DIR (written, for
+    example, by research-agent's `ra kalos export-literature`). id = the item
+    id. Third-party text: quotable, never support for a claim word, and an
+    answer sentence citing it may hold no number (kalos/assist/chat.py).
 
 Retrieval is local only. With `sentence-transformers` installed AND its model
 already on disk (`KALOS_ASSIST_EMBED_MODEL`, loaded with local_files_only, never
 downloaded), chunks are ranked by embedding similarity; otherwise by the
 built-in Okapi BM25 (`_bm25_scores`), so it always works offline.
 
-Stored under `<state dir>/assist/<tenant key>/index.json` (+ `vectors.npz`).
-The index is grouped (one group per campaign, one for docs, one for skills),
-each with a fingerprint; `refresh` rebuilds only groups whose fingerprint
-changed, which is how uploads and recorded results update it incrementally.
-The index is derived data: deleting it loses nothing.
+Stored under `<state dir>/assist/<tenant key>/index.json` (+ shared
+`embeddings.sqlite`). The index is grouped (one group per campaign, one each for
+docs, skills and literature), each with a fingerprint; `refresh` rebuilds only
+groups whose fingerprint changed, which is how uploads and recorded results
+update it incrementally. The index is derived data: deleting it loses nothing.
 """
 from __future__ import annotations
 
@@ -42,6 +47,7 @@ from typing import Any, Protocol
 import numpy as np
 
 from kalos.assist.paths import tenant_dir
+from kalos.assist.vectors import EmbeddingCache
 
 log = logging.getLogger("kalos.assist")
 
@@ -67,7 +73,7 @@ class Chunk:
     """One retrievable piece of text and where it came from."""
 
     chunk_id: str  # stable: hash of kind, source id and text
-    kind: str  # sheet | finding | round | analysis | doc | skill
+    kind: str  # sheet | finding | round | analysis | doc | skill | literature
     source_id: str  # the id a source reference carries (see module docstring)
     campaign_id: str | None
     title: str
@@ -580,6 +586,114 @@ def skill_chunks(files: list[Path]) -> list[Chunk]:
     return out
 
 
+LITERATURE_FORMAT = "kalos-literature/1"
+MAX_LITERATURE_FILES = 20
+MAX_LITERATURE_FILE_BYTES = 20 * 1024 * 1024
+MAX_LITERATURE_ITEMS = 5000
+_YEAR = re.compile(r"(?<!\d)(1[89]\d\d|20\d\d)(?!\d)")
+
+
+def literature_dir() -> Path | None:
+    raw = os.environ.get("KALOS_ASSIST_LITERATURE_DIR")
+    path = Path(raw) if raw else None
+    return path if path is not None and path.is_dir() else None
+
+
+def _literature_files() -> list[Path]:
+    d = literature_dir()
+    return sorted(p for p in d.glob("*.json") if p.is_file() and not p.is_symlink()) if d else []
+
+
+def _literature_models() -> tuple[Any, Any]:
+    from typing import Annotated, Literal
+
+    from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+
+    Short = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=500)]
+
+    class Item(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        id: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_.:-]{1,80}$")]
+        citation: Short
+        title: Short | None = None
+        doi: Short | None = None
+        location: Annotated[str, StringConstraints(max_length=200)] = ""
+        excerpt: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+
+    class Pack(BaseModel):
+        model_config = ConfigDict(extra="forbid")
+        format: Literal["kalos-literature/1"]
+        exported_at: Short | None = None
+        producer: Short | None = None
+        note: Annotated[str, StringConstraints(max_length=2000)] | None = None
+        items: list[Item] = Field(max_length=MAX_LITERATURE_ITEMS)
+
+    return Pack, Item
+
+
+def _pieces(text: str, limit: int = MAX_CHUNK_CHARS) -> list[str]:
+    """`text` cut at sentence ends into pieces of at most `limit` characters."""
+    out: list[str] = []
+    piece = ""
+    for sentence in re.split(r"(?<=[.!?])\s+", text.strip()):
+        while len(sentence) > limit:
+            if piece:
+                out.append(piece.strip())
+                piece = ""
+            out.append(sentence[:limit])
+            sentence = sentence[limit:]
+        if piece and len(piece) + len(sentence) + 1 > limit:
+            out.append(piece.strip())
+            piece = ""
+        piece += sentence + " "
+    if piece.strip():
+        out.append(piece.strip())
+    return out
+
+
+def literature_chunks(files: list[Path]) -> tuple[list[Chunk], list[dict[str, str]]]:
+    """Chunks from `kalos-literature/1` packs, and the files refused with why.
+    A refused file is left out whole: nothing in it is half-read."""
+    from dataclasses import replace
+
+    from pydantic import ValidationError
+
+    pack_model, _ = _literature_models()
+    chunks: list[Chunk] = []
+    refused: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for i, path in enumerate(files):
+        if i >= MAX_LITERATURE_FILES:
+            refused.append({"file": path.name, "reason": f"more than {MAX_LITERATURE_FILES} files"})
+            continue
+        if path.stat().st_size > MAX_LITERATURE_FILE_BYTES:
+            refused.append({"file": path.name, "reason": "file larger than 20 MB"})
+            continue
+        try:
+            pack = pack_model.model_validate_json(path.read_bytes())
+        except ValidationError as exc:
+            first = exc.errors()[0]
+            where = ".".join(str(p) for p in first.get("loc", ()))
+            refused.append({"file": path.name, "reason": f"not a {LITERATURE_FORMAT} pack ({where}: "
+                                                         f"{first.get('type')})"})
+            continue
+        for item in pack.items:
+            if item.id in seen:
+                continue
+            seen.add(item.id)
+            title = item.citation + (f" - {item.location}" if item.location else "")
+            for body in _pieces(item.excerpt):
+                chunks.append(replace(_chunk("literature", item.id, None, title[:300], body),
+                                      trusted_text=False))
+    return chunks, refused
+
+
+def literature_years(chunk: Chunk) -> set[str]:
+    """Publication years in a literature chunk's citation: a sentence may name
+    them ("Smith 2020 reports ...") although it may state no other number."""
+    return set(_YEAR.findall(chunk.title)) if chunk.kind == "literature" else set()
+
+
 # --- the index ------------------------------------------------------------------- #
 
 
@@ -607,7 +721,8 @@ class AssistIndex:
         self.tenant = tenant
         self.dir = tenant_dir(store.state_dir, tenant)
         self.path = self.dir / "index.json"
-        self.vec_path = self.dir / "vectors.npz"
+        self._vectors = EmbeddingCache(self.dir)
+        self.vec_path = self._vectors.path
         self._embedder: Embedder | None = (
             load_embedder() if embedder is True else (embedder or None)
         )
@@ -622,26 +737,13 @@ class AssistIndex:
             return {}
         return data
 
-    def _save(self, data: dict[str, Any], vectors: dict[str, np.ndarray]) -> None:
+    def _save(self, data: dict[str, Any]) -> None:
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(data), encoding="utf-8")
         os.replace(tmp, self.path)
-        if vectors:
-            ids = sorted(vectors)
-            vtmp = self.dir / "vectors.tmp.npz"
-            np.savez(vtmp, ids=np.asarray(ids), vecs=np.stack([vectors[i] for i in ids]))
-            os.replace(vtmp, self.vec_path)
-        elif self.vec_path.exists():
-            self.vec_path.unlink()
-
-    def _load_vectors(self) -> dict[str, np.ndarray]:
-        if not self.vec_path.exists():
-            return {}
-        try:
-            with np.load(self.vec_path, allow_pickle=False) as z:
-                return {str(i): v for i, v in zip(z["ids"], z["vecs"])}
-        except (OSError, ValueError, KeyError):
-            return {}
+        legacy = self.dir / "vectors.npz"
+        if legacy.exists():
+            legacy.unlink()
 
     # -- groups
     def _campaign_groups(self, only: set[str] | None) -> dict[str, tuple[str, Any]]:
@@ -676,6 +778,8 @@ class AssistIndex:
         docs, skills = _doc_files(), _skill_files()
         groups["docs"] = (_files_fingerprint(docs), lambda: doc_chunks(docs))
         groups["skills"] = (_files_fingerprint(skills), lambda: skill_chunks(skills))
+        lit = _literature_files()
+        groups["literature"] = (_files_fingerprint(lit), lambda: literature_chunks(lit))
         return groups
 
     def refresh(self, *, campaign_ids: Iterable[str] | None = None, force: bool = False) -> dict[str, Any]:
@@ -688,7 +792,6 @@ class AssistIndex:
             try:
                 data = {} if force else self._load()
                 old_groups: dict[str, Any] = data.get("groups") or {}
-                vectors = {} if force else self._load_vectors()
                 only = set(campaign_ids) if campaign_ids is not None else None
                 new_groups: dict[str, Any] = {}
                 changed = 0
@@ -701,24 +804,31 @@ class AssistIndex:
                     if old is not None and old.get("fingerprint") == fp and not force:
                         new_groups[key] = old
                         continue
-                    chunks = loader()
+                    loaded = loader()
+                    chunks, refused = loaded if isinstance(loaded, tuple) else (loaded, None)
                     new_groups[key] = {"fingerprint": fp, "chunks": [asdict(c) for c in chunks]}
+                    if refused:
+                        new_groups[key]["refused"] = refused
                     changed += 1
-                live = {c["chunk_id"] for g in new_groups.values() for c in g["chunks"]}
                 retriever = "bm25"
                 embed_name = None
                 if self._embedder is not None:
-                    missing = [c for g in new_groups.values() for c in g["chunks"] if c["chunk_id"] not in vectors]
+                    texts = list(dict.fromkeys(c["text"] for g in new_groups.values() for c in g["chunks"]))
                     try:
-                        if missing:
-                            vecs = self._embedder.encode([c["text"] for c in missing])
-                            for c, v in zip(missing, vecs):
-                                vectors[c["chunk_id"]] = np.asarray(v, dtype=np.float32)
+                        if texts:
+                            if force:
+                                missing = texts
+                            else:
+                                cached = self._vectors.get_many(self._embedder.name, texts)
+                                missing = [
+                                    t for t in texts if self._vectors.key(self._embedder.name, t) not in cached
+                                ]
+                            if missing:
+                                vecs = self._embedder.encode(missing)
+                                self._vectors.put_many(self._embedder.name, zip(missing, vecs))
                         retriever, embed_name = "embeddings", self._embedder.name
                     except Exception:  # noqa: BLE001 - fall back to BM25, never fail
                         log.exception("assist: embedding failed; using BM25")
-                        vectors = {}
-                vectors = {k: v for k, v in vectors.items() if k in live} if retriever == "embeddings" else {}
                 if (
                     not force and changed == 0 and data and self.path.exists()
                     and set(new_groups) == set(old_groups) and data.get("retriever") == retriever
@@ -733,7 +843,7 @@ class AssistIndex:
                     "groups": new_groups,
                     "changed_groups": changed,
                 }
-                self._save(data, vectors)
+                self._save(data)
                 return self._status_of(data)
             finally:
                 _BUILDING.discard(str(self.path))
@@ -744,8 +854,13 @@ class AssistIndex:
     # -- reading
     def _status_of(self, data: dict[str, Any]) -> dict[str, Any]:
         groups = data.get("groups") or {}
+        lit = groups.get("literature") or {}
         return {
             "chunks": sum(len(g.get("chunks") or []) for g in groups.values()),
+            "literature": {
+                "items": len({c["source_id"] for c in lit.get("chunks") or []}),
+                "refused": lit.get("refused") or [],
+            },
             "built_at": data.get("built_at"),
             "building": str(self.path) in _BUILDING,
             "retriever": data.get("retriever") or ("embeddings" if self._embedder else "bm25"),
@@ -765,7 +880,7 @@ class AssistIndex:
         self, query: str, *, campaign_id: str | None = None, k: int = 6, min_similarity: float = 0.35,
     ) -> list[Hit]:
         """The `k` most relevant chunks. Campaign chunks are limited to
-        `campaign_id` when given (docs and skills always qualify). A chunk is
+        `campaign_id` when given (docs, skills and literature always qualify). A chunk is
         relevant only if it shares a word with the question (BM25) or, with
         embeddings, its similarity reaches `min_similarity`. Empty when nothing
         is relevant: the caller abstains."""
@@ -777,16 +892,18 @@ class AssistIndex:
             return []
         data = self._load()
         if data.get("retriever") == "embeddings" and self._embedder is not None:
-            vectors = self._load_vectors()
-            if all(c.chunk_id in vectors for c in pool):
+            texts = [c.text for c in pool]
+            cached = self._vectors.get_many(self._embedder.name, texts)
+            keys = [self._vectors.key(self._embedder.name, t) for t in texts]
+            if all(k in cached for k in keys):
                 qv = self._embedder.encode([query])[0]
-                sims = np.asarray([float(np.dot(vectors[c.chunk_id], qv)) for c in pool])
+                sims = np.asarray([float(np.dot(cached[k], qv)) for k in keys])
                 order = np.argsort(-sims)
                 return [Hit(pool[i], float(sims[i])) for i in order[:k] if sims[i] >= min_similarity]
         corpus = [tokens(c.title + " " + c.text) for c in pool]
         scores = _bm25_scores(corpus, q)
         # The lab's own records first: a doc must match clearly better to outrank them.
-        scores = scores * np.asarray([1.0 if c.kind in ("doc", "skill") else 1.6 for c in pool])
+        scores = scores * np.asarray([1.0 if c.kind in ("doc", "skill", "literature") else 1.6 for c in pool])
         qset = set(q)
         hits = [
             Hit(pool[i], float(scores[i]))
@@ -819,6 +936,8 @@ __all__ = [
     "Hit",
     "campaign_chunks",
     "doc_chunks",
+    "literature_chunks",
+    "literature_years",
     "load_embedder",
     "refresh_quietly",
     "skill_chunks",
