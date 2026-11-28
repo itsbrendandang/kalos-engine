@@ -158,7 +158,30 @@ def test_fake_embedder_is_used_and_vectors_persist(store):
     status = index.refresh()
     assert status["retriever"] == "embeddings"
     assert index.vec_path.exists()
+    assert index.vec_path.name == "embeddings.sqlite"
+    assert not (index.dir / "vectors.npz").exists()
     assert index.search("lipase titer methanol", min_similarity=0.0)
+
+
+def test_assist_index_shares_embeddings_sqlite_with_semantic_cache(store):
+    from kalos.assist.semantic import EmbeddingCache
+
+    _seed(store)
+
+    class Fake:
+        name = "fake-shared"
+
+        def encode(self, texts):
+            return np.stack([np.full(4, float(i + 1), dtype=np.float32) for i, _ in enumerate(texts)])
+
+    index = AssistIndex(store, "acme", embedder=Fake())
+    index.refresh()
+    cache = EmbeddingCache(index.dir)
+    chunks = index.chunks()
+    assert chunks
+    cached = cache.get_many("fake-shared", [c.text for c in chunks])
+    assert len(cached) == len({c.text for c in chunks})
+    assert not (index.dir / "vectors.npz").exists()
 
 
 def test_refusal_note_round_trip(store):

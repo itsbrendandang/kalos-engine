@@ -22,12 +22,11 @@ already on disk (`KALOS_ASSIST_EMBED_MODEL`, loaded with local_files_only, never
 downloaded), chunks are ranked by embedding similarity; otherwise by the
 built-in Okapi BM25 (`_bm25_scores`), so it always works offline.
 
-Stored under `<state dir>/assist/<tenant key>/index.json` (+ `vectors.npz`).
-The index is grouped (one group per campaign, one each for docs, skills and
-literature),
-each with a fingerprint; `refresh` rebuilds only groups whose fingerprint
-changed, which is how uploads and recorded results update it incrementally.
-The index is derived data: deleting it loses nothing.
+Stored under `<state dir>/assist/<tenant key>/index.json` (+ shared
+`embeddings.sqlite`). The index is grouped (one group per campaign, one each for
+docs, skills and literature), each with a fingerprint; `refresh` rebuilds only
+groups whose fingerprint changed, which is how uploads and recorded results
+update it incrementally. The index is derived data: deleting it loses nothing.
 """
 from __future__ import annotations
 
@@ -48,6 +47,7 @@ from typing import Any, Protocol
 import numpy as np
 
 from kalos.assist.paths import tenant_dir
+from kalos.assist.vectors import EmbeddingCache
 
 log = logging.getLogger("kalos.assist")
 
@@ -721,7 +721,8 @@ class AssistIndex:
         self.tenant = tenant
         self.dir = tenant_dir(store.state_dir, tenant)
         self.path = self.dir / "index.json"
-        self.vec_path = self.dir / "vectors.npz"
+        self._vectors = EmbeddingCache(self.dir)
+        self.vec_path = self._vectors.path
         self._embedder: Embedder | None = (
             load_embedder() if embedder is True else (embedder or None)
         )
@@ -736,26 +737,13 @@ class AssistIndex:
             return {}
         return data
 
-    def _save(self, data: dict[str, Any], vectors: dict[str, np.ndarray]) -> None:
+    def _save(self, data: dict[str, Any]) -> None:
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(data), encoding="utf-8")
         os.replace(tmp, self.path)
-        if vectors:
-            ids = sorted(vectors)
-            vtmp = self.dir / "vectors.tmp.npz"
-            np.savez(vtmp, ids=np.asarray(ids), vecs=np.stack([vectors[i] for i in ids]))
-            os.replace(vtmp, self.vec_path)
-        elif self.vec_path.exists():
-            self.vec_path.unlink()
-
-    def _load_vectors(self) -> dict[str, np.ndarray]:
-        if not self.vec_path.exists():
-            return {}
-        try:
-            with np.load(self.vec_path, allow_pickle=False) as z:
-                return {str(i): v for i, v in zip(z["ids"], z["vecs"])}
-        except (OSError, ValueError, KeyError):
-            return {}
+        legacy = self.dir / "vectors.npz"
+        if legacy.exists():
+            legacy.unlink()
 
     # -- groups
     def _campaign_groups(self, only: set[str] | None) -> dict[str, tuple[str, Any]]:
@@ -804,7 +792,6 @@ class AssistIndex:
             try:
                 data = {} if force else self._load()
                 old_groups: dict[str, Any] = data.get("groups") or {}
-                vectors = {} if force else self._load_vectors()
                 only = set(campaign_ids) if campaign_ids is not None else None
                 new_groups: dict[str, Any] = {}
                 changed = 0
@@ -823,21 +810,25 @@ class AssistIndex:
                     if refused:
                         new_groups[key]["refused"] = refused
                     changed += 1
-                live = {c["chunk_id"] for g in new_groups.values() for c in g["chunks"]}
                 retriever = "bm25"
                 embed_name = None
                 if self._embedder is not None:
-                    missing = [c for g in new_groups.values() for c in g["chunks"] if c["chunk_id"] not in vectors]
+                    texts = list(dict.fromkeys(c["text"] for g in new_groups.values() for c in g["chunks"]))
                     try:
-                        if missing:
-                            vecs = self._embedder.encode([c["text"] for c in missing])
-                            for c, v in zip(missing, vecs):
-                                vectors[c["chunk_id"]] = np.asarray(v, dtype=np.float32)
+                        if texts:
+                            if force:
+                                missing = texts
+                            else:
+                                cached = self._vectors.get_many(self._embedder.name, texts)
+                                missing = [
+                                    t for t in texts if self._vectors.key(self._embedder.name, t) not in cached
+                                ]
+                            if missing:
+                                vecs = self._embedder.encode(missing)
+                                self._vectors.put_many(self._embedder.name, zip(missing, vecs))
                         retriever, embed_name = "embeddings", self._embedder.name
                     except Exception:  # noqa: BLE001 - fall back to BM25, never fail
                         log.exception("assist: embedding failed; using BM25")
-                        vectors = {}
-                vectors = {k: v for k, v in vectors.items() if k in live} if retriever == "embeddings" else {}
                 if (
                     not force and changed == 0 and data and self.path.exists()
                     and set(new_groups) == set(old_groups) and data.get("retriever") == retriever
@@ -852,7 +843,7 @@ class AssistIndex:
                     "groups": new_groups,
                     "changed_groups": changed,
                 }
-                self._save(data, vectors)
+                self._save(data)
                 return self._status_of(data)
             finally:
                 _BUILDING.discard(str(self.path))
@@ -901,10 +892,12 @@ class AssistIndex:
             return []
         data = self._load()
         if data.get("retriever") == "embeddings" and self._embedder is not None:
-            vectors = self._load_vectors()
-            if all(c.chunk_id in vectors for c in pool):
+            texts = [c.text for c in pool]
+            cached = self._vectors.get_many(self._embedder.name, texts)
+            keys = [self._vectors.key(self._embedder.name, t) for t in texts]
+            if all(k in cached for k in keys):
                 qv = self._embedder.encode([query])[0]
-                sims = np.asarray([float(np.dot(vectors[c.chunk_id], qv)) for c in pool])
+                sims = np.asarray([float(np.dot(cached[k], qv)) for k in keys])
                 order = np.argsort(-sims)
                 return [Hit(pool[i], float(sims[i])) for i in order[:k] if sims[i] >= min_similarity]
         corpus = [tokens(c.title + " " + c.text) for c in pool]
