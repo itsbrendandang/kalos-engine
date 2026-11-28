@@ -9,14 +9,6 @@ import math
 import numpy as np
 import pandas as pd
 import pytest
-from scipy.stats import norm
-
-from kalos.core.conformal import (
-    finite_sample_rank,
-    min_n_for_alpha,
-    normalized_conformal_quantile,
-    normalized_scores,
-)
 from kalos.portal.analysis_parts.intervals import (
     SIGMA_ASSAY_FLOOR,
     SIGMA_FITTED_NOISE,
@@ -26,6 +18,14 @@ from kalos.portal.analysis_parts.intervals import (
     probability_of_improvement,
     proposal_interval_fields,
     proposal_predictive_std,
+)
+from scipy.stats import norm
+
+from kalos.core.conformal import (
+    finite_sample_rank,
+    min_n_for_alpha,
+    normalized_conformal_quantile,
+    normalized_scores,
 )
 
 LEVELS = (0.9, 0.95)

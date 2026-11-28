@@ -9,7 +9,6 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
-
 from kalos.portal.analysis_parts.cv_grouping import (
     NEAR_DUPLICATE_TOL,
     is_batch_like,
@@ -336,11 +335,12 @@ def test_plan_fold_attaches_rounds_through_two_folds(tmp_path):
 
 
 def test_strict_candidates_typo_is_refused(monkeypatch):
-    from kalos.envconfig import ConfigError
     from kalos.portal.analysis_parts.cv_grouping import (
         STRICT_CANDIDATES_ENV,
         strict_candidates_default,
     )
+
+    from kalos.envconfig import ConfigError
     from kalos.portal.config import check_env_settings
 
     monkeypatch.setenv(STRICT_CANDIDATES_ENV, "flase")

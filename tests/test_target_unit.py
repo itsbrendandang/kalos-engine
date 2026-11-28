@@ -7,7 +7,6 @@ import json
 import numpy as np
 import pandas as pd
 import pytest
-
 from kalos.portal.analysis_parts.anonymize import _anonymize_result
 from kalos.portal.analysis_parts.units import (
     MAX_USER_UNIT_CHARS,
