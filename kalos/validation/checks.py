@@ -861,7 +861,7 @@ def check_outliers(df: pd.DataFrame, *, outcome_columns: Iterable[str] = ()) -> 
         if outlier_mask.any():
             rows = sorted(int(i) for i in valid.index[outlier_mask])
             capped, total = cap_rows(rows)
-            worst = int(z.abs().idxmax())  # type: ignore[arg-type]
+            worst = int(z.abs().idxmax())  # type: ignore[arg-type, call-overload]
             findings.append(
                 Finding(
                     check="outliers",

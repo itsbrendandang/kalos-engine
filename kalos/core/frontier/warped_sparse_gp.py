@@ -14,7 +14,7 @@ bioprocess physics:
 from __future__ import annotations
 
 import time
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 from numpy.polynomial.hermite import hermgauss
@@ -1028,7 +1028,8 @@ class WarpedSparseGP:
             self._max_y_pos = max(max_val, 1.0)
             ref_vals = y_clean[unc] if int(np.sum(unc)) >= 2 else lod_arr
             self._g_mean = float(np.mean(ref_vals))
-            self._g_std = float(max(np.std(ref_vals), 1e-6))
+            ref_std = cast(np.float64, np.std(ref_vals))
+            self._g_std = float(max(ref_std, 1e-6))
         elif min_val > 0.0:
             self._y_shift = 0.0
             self._max_y_pos = max_val

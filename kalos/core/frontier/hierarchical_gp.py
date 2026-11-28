@@ -37,7 +37,7 @@ from __future__ import annotations
 import math
 import time
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
@@ -49,7 +49,7 @@ _FIT_JITTERS: tuple[float, ...] = (1e-8, 1e-6, 1e-4)
 _SQRT5 = math.sqrt(5.0)
 _LOG_2PI = math.log(2.0 * math.pi)
 _MIN_STD = 1e-12
-_ChoFactor = tuple[NDArray[np.float64], NDArray[np.bool_]]
+_ChoFactor = tuple[NDArray[np.float64], bool]
 
 
 def _sanitize_bounds(
@@ -182,7 +182,7 @@ def _solve_gls_mean(
     except LinAlgError:
         p = gram.shape[0]
         gram_reg = 0.5 * (gram + gram.T) + 1e-10 * np.eye(p, dtype=np.float64)
-        c_hat = np.linalg.solve(gram_reg, rhs)
+        c_hat = cast(NDArray[np.float64], np.linalg.solve(gram_reg, rhs))
     residual = y_std - design @ c_hat
     alpha = K_inv_y - K_inv_D @ c_hat
     return c_hat, residual, alpha
