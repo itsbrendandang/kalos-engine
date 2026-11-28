@@ -62,11 +62,12 @@ process.stdin.on('end', () => {
     own(tenantsPath);
   }
   const token = effective.KALOS_ENGINE_TOKEN || secret();
+  const localOrigin = `http://localhost:${effective.KALOS_WEB_PORT || '3000'}`;
   const defaults = {
     KALOS_ENGINE_JWT_KID: kid,
     KALOS_ANON_SALT: secret(), BETTER_AUTH_SECRET: secret(),
-    BETTER_AUTH_URL: 'http://localhost:3000', KALOS_PUBLIC_URL: 'http://localhost:3000',
-    KALOS_CORS_ORIGINS: 'http://localhost:3000',
+    BETTER_AUTH_URL: localOrigin, KALOS_PUBLIC_URL: localOrigin,
+    KALOS_CORS_ORIGINS: localOrigin,
     GOOGLE_CLIENT_ID: localGoogle, GOOGLE_CLIENT_SECRET: localGoogle,
     AUTH_TRUSTED_PROXIES: 'none', AUTH_ACCEPT_NO_PROXY: '1',
     KALOS_TORCH_THREADS: '0', KALOS_ENGINE_CPUS: '0'

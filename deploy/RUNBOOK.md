@@ -77,6 +77,10 @@ sets `AUTH_TRUSTED_PROXIES=none` and `AUTH_ACCEPT_NO_PROXY=1` for loopback-only
 use; Compose supplies no permissive defaults. Do not reuse those settings for
 a publicly reachable deployment. Torch threads default to `0` (unpinned);
 `KALOS_ENGINE_CPUS=0` means no CPU quota; set a positive value to limit CPUs.
+Set `KALOS_WEB_PORT` before the first run (environment or `.env`) to change the
+published port. Generated auth/public/CORS origins and the printed URL use that
+port (default 3000). Existing explicit origins are preserved; when changing the
+port later, update those origins and the Google redirect URI too if applicable.
 
 ```bash
 ./scripts/kalos-up.sh --engine-only  # engine + backup; no web checkout or clone

@@ -102,6 +102,22 @@ def test_deleted_env_preserves_signing_identity_and_tenant_map(tmp_path):
     assert unquote(read_env(tmp_path), "KALOS_ENGINE_JWT_KID") == (tmp_path / "secrets/engine-kid").read_text().strip()
 
 
+@pytest.mark.parametrize("port", ["", "3001"])
+def test_generated_local_origins_follow_configured_web_port(tmp_path, port):
+    (tmp_path / ".env").write_text(f"KALOS_WEB_PORT={port}\n")
+    bootstrap(tmp_path, f"KALOS_WEB_PORT={port}\n")
+    values = read_env(tmp_path)
+    for key in ("BETTER_AUTH_URL", "KALOS_PUBLIC_URL", "KALOS_CORS_ORIGINS"):
+        assert unquote(values, key) == f"http://localhost:{port or '3000'}"
+
+
+def test_configured_origins_are_not_replaced_by_web_port_default(tmp_path):
+    original = "BETTER_AUTH_URL='https://signin.example.com'\nKALOS_PUBLIC_URL='https://app.example.com'\nKALOS_CORS_ORIGINS='https://app.example.com'\n"
+    (tmp_path / ".env").write_text(original)
+    bootstrap(tmp_path, "KALOS_WEB_PORT=3001\n")
+    assert (tmp_path / ".env").read_text().startswith(original)
+
+
 @pytest.mark.parametrize("damage", ["foreign-key", "wrong-kid", "invalid-json"])
 def test_repairs_jwks_from_private_key_and_kid(tmp_path, damage):
     (tmp_path / ".env").touch()
