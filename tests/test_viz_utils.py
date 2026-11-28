@@ -7,10 +7,10 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
+from kalos.portal.analysis_parts.cv_grouping import leak_free_cv
 from scipy.stats import spearmanr
 
 from kalos.core.replicates import aggregate_replicates
-from kalos.portal.analysis_parts.cv_grouping import leak_free_cv
 from kalos.portal.viz_utils import (
     _correlation_spearman,
     _embedding_pca,

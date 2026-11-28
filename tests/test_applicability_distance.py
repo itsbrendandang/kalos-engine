@@ -12,7 +12,6 @@ import json
 import numpy as np
 import pandas as pd
 import pytest
-
 from kalos.portal.analysis_parts.proposals import (
     nearest_training_distance,
     training_nn_distance_median,

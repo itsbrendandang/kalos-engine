@@ -12,7 +12,6 @@ import re
 
 import numpy as np
 import pandas as pd
-
 from kalos.portal.analysis_parts.coverage_evidence import (
     BASIS_HELD_OUT,
     BASIS_MODEL,
