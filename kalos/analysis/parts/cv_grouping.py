@@ -45,10 +45,10 @@ from warnings import catch_warnings, simplefilter
 import numpy as np
 import pandas as pd
 
-from kalos.portal.analysis_parts.policy import CV_N_REPEATS
-from kalos.portal.analysis_parts.trust_gate import MIN_ROWS_TO_JUDGE
-from kalos.portal.cells import is_null_label
-from kalos.portal.config import STRICT_CV_CANDIDATES_VAR, strict_cv_candidates_setting
+from kalos.analysis.parts.policy import CV_N_REPEATS
+from kalos.analysis.parts.trust_gate import MIN_ROWS_TO_JUDGE
+from kalos.config.settings import STRICT_CV_CANDIDATES_VAR, strict_cv_candidates_setting
+from kalos.ingest.cells import is_null_label
 
 # Same number as kalos.core.optimize.NEAR_DUPLICATE_TOL (kept torch-free here;
 # tests/test_cv_grouping.py asserts they agree).

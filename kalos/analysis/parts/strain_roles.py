@@ -32,9 +32,9 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from kalos.analysis.parts.columns import AUTO_CATEGORICAL_MAX_LEVELS
 from kalos.domains import ColumnRoles
-from kalos.portal.analysis_parts.columns import AUTO_CATEGORICAL_MAX_LEVELS
-from kalos.portal.cells import is_null_label
+from kalos.ingest.cells import is_null_label
 from kalos.validation.report import Finding
 
 STRAIN_NAME_HINT = re.compile(r"(?:^|[^a-z])(?:clone|strain|cell[ _.-]?line)s?(?![a-z])", re.I)

@@ -8,7 +8,7 @@ from __future__ import annotations
 import functools
 import re
 
-from kalos.portal.analysis_parts.policy import _ID_HINT
+from kalos.analysis.parts.policy import _ID_HINT
 
 
 @functools.lru_cache(maxsize=8)

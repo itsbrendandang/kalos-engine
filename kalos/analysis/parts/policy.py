@@ -4,8 +4,8 @@ argued with in one place; see the comment on each.
 """
 from __future__ import annotations
 
+from kalos.config.settings import validation_mode_setting
 from kalos.domains import BIOPROCESS_PROFILE
-from kalos.portal.config import validation_mode_setting
 
 # The default (bioprocess) column-role hints, kept as module-level names because
 # `_anonymize_result` and the provenance defaults reference them. Sourced from

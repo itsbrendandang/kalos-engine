@@ -404,6 +404,7 @@ def run_arena5_proposal_intervals(*, seeds: int, quick: bool) -> dict[str, Any]:
     """Arena 5: Proposal Interval Coverage vs Width on Hartmann-6 & Bioprocess."""
     import pandas as pd
 
+    from kalos.analysis.parts.intervals import calibrate_selection_aware
     from kalos.bench.coverage_at_proposals import (
         _BIO_BOX,
         _H6_BOX,
@@ -417,7 +418,6 @@ def run_arena5_proposal_intervals(*, seeds: int, quick: bool) -> dict[str, Any]:
     from kalos.core.optimize import propose
     from kalos.core.splits import row_hash_groups
     from kalos.core.surrogate import Surrogate
-    from kalos.portal.analysis_parts.intervals import calibrate_selection_aware
 
     _set_torch_threads()
     n_train = 40

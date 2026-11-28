@@ -40,7 +40,7 @@ from typing import Any, Literal
 from kalos.assist.llm import ChatModel, ModelUnavailable, cascade_for
 from kalos.assist.paths import tenant_dir
 from kalos.assist.words import banned_in, unsupported_claims
-from kalos.portal.campaign import CampaignStore
+from kalos.campaigns.campaign import CampaignStore
 from kalos.providers.cascade import ValidationFailed
 from kalos.providers.grounding import NUMBER_RE, raw_number_tokens
 

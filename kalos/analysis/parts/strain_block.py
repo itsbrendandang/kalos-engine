@@ -29,15 +29,15 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from kalos.core import strain as st
-from kalos.portal.analysis_parts.slices import compute_slices
-from kalos.portal.analysis_parts.strain_roles import (
+from kalos.analysis.parts.slices import compute_slices
+from kalos.analysis.parts.strain_roles import (
     ROUND_NAME_HINT,
     SCALE_NAME_HINT,
     StrainPlan,
     block_columns,
     normalized_labels,
 )
+from kalos.core import strain as st
 
 logger = logging.getLogger(__name__)
 
@@ -179,7 +179,7 @@ def predicted_blocks(
                             "message": str(out["reason"])})
 
     # The GP at one shared reference process (the incumbent's settings) per clone.
-    from kalos.portal.analysis_parts.slices import reference_point
+    from kalos.analysis.parts.slices import reference_point
 
     ref_vec, ref_recipe, _basis = reference_point(
         X_fit, y_fit, cont_feats, kept_cats, cat_dims_map, replicate_aware, incumbent,

@@ -7,10 +7,10 @@ from __future__ import annotations
 import dataclasses
 from collections.abc import Callable, Mapping, Sequence
 
+from kalos.analysis.parts.identifiers import _is_identifier_name
+from kalos.analysis.parts.units import anonymize_target_unit
 from kalos.data.anonymizer import _hash
-from kalos.portal.analysis_parts.identifiers import _is_identifier_name
-from kalos.portal.analysis_parts.units import anonymize_target_unit
-from kalos.portal.uploads import ParsedUpload, UploadRejected, clip_name
+from kalos.ingest.uploads import ParsedUpload, UploadRejected, clip_name
 
 
 def _alias_cv_grouping(block: dict, alias: Callable[[str], str]) -> dict:
@@ -174,7 +174,7 @@ def _anonymize_result(
         _alias_named_row(e, alias) for e in out.get("design_box_exclusions", [])
     ]
     if isinstance(out.get("setup"), dict):
-        from kalos.portal.setup_settings import anonymize_setup_block
+        from kalos.analysis.setup_settings import anonymize_setup_block
 
         out["setup"] = anonymize_setup_block(out["setup"], alias)
     if isinstance(out.get("auto_categorical"), list):

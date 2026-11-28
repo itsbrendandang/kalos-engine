@@ -10,9 +10,9 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from kalos.analysis.parts.columns import is_outcome_name
 from kalos.domains import DomainProfile
-from kalos.portal.analysis_parts.columns import is_outcome_name
-from kalos.portal.uploads import MIN_FIT_ROWS, UploadRejected, clip_name
+from kalos.ingest.uploads import MIN_FIT_ROWS, UploadRejected, clip_name
 from kalos.validation.target import TargetVariation, assess_target_variation
 
 _ERR_NO_PROCESS_INPUTS = (

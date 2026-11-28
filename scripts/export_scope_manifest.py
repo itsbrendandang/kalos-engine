@@ -23,8 +23,8 @@ MANIFEST = ROOT / "docs" / "route-scopes.json"
 
 def render() -> str:
     sys.path.insert(0, str(ROOT))
-    from kalos.portal.app import app
-    from kalos.portal.route_scopes import build_manifest
+    from kalos.api.app import app
+    from kalos.api.route_scopes import build_manifest
 
     return json.dumps(build_manifest(app), indent=2) + "\n"
 

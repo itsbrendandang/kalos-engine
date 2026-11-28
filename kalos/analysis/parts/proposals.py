@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 
 from kalos.domains import DesignSpace
-from kalos.portal.cells import cell_labels
+from kalos.ingest.cells import cell_labels
 
 
 def _annotate(

@@ -114,7 +114,7 @@ def _mixed_medium() -> tuple[pd.DataFrame, dict]:
 
 
 def _minimize() -> tuple[pd.DataFrame, dict]:
-    from kalos.portal.setup_settings import analysis_setup, normalize_setup
+    from kalos.analysis.setup_settings import analysis_setup, normalize_setup
 
     rng = np.random.default_rng(14)
     a = rng.uniform(0, 5, 24)
@@ -177,7 +177,7 @@ def _env() -> dict:
 def compute(names: list[str] | None = None) -> dict:
     import torch
 
-    from kalos.portal.analysis import _analyze
+    from kalos.analysis.run import _analyze
 
     torch.set_num_threads(1)
     out: dict[str, Any] = {}

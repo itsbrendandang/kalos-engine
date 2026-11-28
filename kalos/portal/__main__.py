@@ -20,17 +20,17 @@ from typing import IO
 
 import uvicorn
 
-from kalos.envconfig import ConfigError
-from kalos.portal import engine_lock
-from kalos.portal.auth import AuthConfigError, get_authenticator
-from kalos.portal.config import (
+from kalos.api.auth import AuthConfigError, get_authenticator
+from kalos.config.settings import (
     InsecureBindError,
     ProductionConfigError,
     assert_production_posture,
     assert_safe_exposure,
     check_env_settings,
 )
-from kalos.portal.job_runner import RunnerLocked, check_startup_config
+from kalos.envconfig import ConfigError
+from kalos.jobs.runner import RunnerLocked, check_startup_config
+from kalos.runtime import engine_lock
 
 DEFAULT_HOST = "127.0.0.1"
 DEFAULT_PORT = 8050
@@ -100,7 +100,7 @@ def main() -> None:
     # trusted proxy addresses explicitly.
     trusted = os.environ.get("KALOS_TRUSTED_PROXIES", "").strip()
     uvicorn.run(
-        "kalos.portal.app:app", host=host, port=port, log_level="warning",
+        "kalos.api.app:app", host=host, port=port, log_level="warning",
         proxy_headers=bool(trusted), forwarded_allow_ips=trusted or None,
     )
 

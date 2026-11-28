@@ -12,19 +12,19 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from kalos.analysis.parts.intervals import proposal_predictive_std
+from kalos.analysis.parts.policy import ANALYZE_SEED
+from kalos.analysis.parts.proposals import _encode_pending
+from kalos.analysis.parts.setup_apply import _propose_with_setup, withheld_batch
 from kalos.analysis.stages.explain import DriversResult
 from kalos.analysis.stages.prepare import PreparedAnalysis
 from kalos.analysis.stages.trust import TrustEvaluation
+from kalos.config.settings import frontier_engine_setting, space_filling_small_n_setting
 from kalos.core.replicates import (
     aggregate_replicates,
     heteroscedasticity_report,
     noise_report,
 )
-from kalos.portal.analysis_parts.intervals import proposal_predictive_std
-from kalos.portal.analysis_parts.policy import ANALYZE_SEED
-from kalos.portal.analysis_parts.proposals import _encode_pending
-from kalos.portal.analysis_parts.setup_apply import _propose_with_setup, withheld_batch
-from kalos.portal.config import frontier_engine_setting, space_filling_small_n_setting
 
 
 @dataclass

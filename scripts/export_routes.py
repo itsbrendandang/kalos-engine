@@ -31,8 +31,8 @@ INVENTORY = ROOT / "docs" / "routes.json"
 def build() -> list[dict[str, Any]]:
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
-    from kalos.portal.app import app
-    from kalos.portal.route_scopes import _walk, build_manifest
+    from kalos.api.app import app
+    from kalos.api.route_scopes import _walk, build_manifest
 
     scopes = {(e["method"], e["path"]): e for e in build_manifest(app)}
     app_deps = tuple(d.dependency for d in (app.router.dependencies or []) if d.dependency is not None)

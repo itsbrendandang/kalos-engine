@@ -18,7 +18,7 @@ import time
 from typing import Any
 
 from kalos.assist.paths import tenant_dir
-from kalos.portal.migrate import CAMPAIGN_ID_PATTERN
+from kalos.storage.migrate import CAMPAIGN_ID_PATTERN
 
 log = logging.getLogger("kalos.assist")
 

@@ -8,10 +8,10 @@ import re
 
 import pandas as pd
 
+from kalos.analysis.parts.identifiers import is_identifier_name
 from kalos.core.splits import row_hash_groups
 from kalos.domains import ColumnRoles, DomainProfile
-from kalos.portal.analysis_parts.identifiers import is_identifier_name
-from kalos.portal.cells import (
+from kalos.ingest.cells import (
     CENSORED,
     NON_NUMERIC,
     NUMERIC,
@@ -19,7 +19,7 @@ from kalos.portal.cells import (
     classify_cells,
     is_null_label,
 )
-from kalos.portal.uploads import numeric_columns
+from kalos.ingest.uploads import numeric_columns
 from kalos.validation.bounds import infer_dimension
 from kalos.validation.checks import target_leak_evidence
 

@@ -78,8 +78,8 @@ SCENARIOS = ["batch_text", "batch_numeric", "batch_none", "campaign_rounds", "ji
 def run_one(name: str, seed: int) -> dict[str, Any]:
     import torch
 
-    from kalos.portal.analysis import _analyze
-    from kalos.portal.uploads import UploadRejected
+    from kalos.analysis.run import _analyze
+    from kalos.ingest.uploads import UploadRejected
 
     torch.set_num_threads(1)
     df = make_sheet(name, seed)

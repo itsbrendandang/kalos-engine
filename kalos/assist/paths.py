@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from kalos.portal.tenancy import validate_tenant_id
+from kalos.util.tenancy import validate_tenant_id
 
 
 def tenant_key(tenant: str) -> str:

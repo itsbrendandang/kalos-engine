@@ -12,11 +12,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from kalos.analysis.stages.prepare import PreparedAnalysis
-from kalos.core.conformal import q_from_residuals
-from kalos.core.splits import row_hash_groups
-from kalos.domains import ColumnRoles
-from kalos.portal.analysis_parts.cv_grouping import (
+from kalos.analysis.parts.cv_grouping import (
     MIN_GROUPS_FOR_CV,
     leak_free_cv,
     replicate_clusters,
@@ -25,11 +21,11 @@ from kalos.portal.analysis_parts.cv_grouping import (
     structure_candidates,
     union_groups,
 )
-from kalos.portal.analysis_parts.intervals import (
+from kalos.analysis.parts.intervals import (
     calibrate_normalized,
     calibrate_selection_aware,
 )
-from kalos.portal.analysis_parts.policy import (
+from kalos.analysis.parts.policy import (
     CONFORMAL_ALPHA,
     CONSTRAINT_MIN_ROWS,
     CV_N_REPEATS,
@@ -40,10 +36,14 @@ from kalos.portal.analysis_parts.policy import (
     LOGO_MAX_GROUPS,
     RELIABILITY_SPEARMAN_FLOOR,
 )
-from kalos.portal.analysis_parts.trust_gate import clears_floor as trust_clears_floor
-from kalos.portal.cells import cell_labels, to_numbers
-from kalos.portal.config import cv_workers_setting, feas_onehot_cat_setting
-from kalos.portal.verdict import model_verdict, refusal_for
+from kalos.analysis.parts.trust_gate import clears_floor as trust_clears_floor
+from kalos.analysis.stages.prepare import PreparedAnalysis
+from kalos.analysis.verdict import model_verdict, refusal_for
+from kalos.config.settings import cv_workers_setting, feas_onehot_cat_setting
+from kalos.core.conformal import q_from_residuals
+from kalos.core.splits import row_hash_groups
+from kalos.domains import ColumnRoles
+from kalos.ingest.cells import cell_labels, to_numbers
 
 
 @dataclass

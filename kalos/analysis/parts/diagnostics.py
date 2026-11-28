@@ -3,7 +3,7 @@ explain every excluded row and cell, appended to the validation report.
 """
 from __future__ import annotations
 
-from kalos.portal.cells import REASON_CENSORED, REASON_MISSING, REASON_NON_NUMERIC
+from kalos.ingest.cells import REASON_CENSORED, REASON_MISSING, REASON_NON_NUMERIC
 from kalos.validation.report import Finding, ValidationReport, build_report
 
 
@@ -143,7 +143,7 @@ def _data_findings(
 def derived_output_findings(derived: dict[str, dict]) -> list[Finding]:
     """F06: one finding per column kept out of the inputs because it is an
     output (`columns.derived_output_columns`), saying why and how to override."""
-    from kalos.portal.analysis_parts.columns import DERIVED_OUTPUT_TEXT
+    from kalos.analysis.parts.columns import DERIVED_OUTPUT_TEXT
 
     out: list[Finding] = []
     for column, why in derived.items():

@@ -12,8 +12,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from kalos.domains import ColumnRoles, DesignSpace, Dimension, DomainProfile
-from kalos.portal.analysis_parts.columns import (
+from kalos.analysis.parts.columns import (
     _dedupe_columns,
     _numeric_cols,
     _resolve_columns,
@@ -21,17 +20,19 @@ from kalos.portal.analysis_parts.columns import (
     is_outcome_name,
     name_inferred_outputs,
 )
-from kalos.portal.analysis_parts.cv_grouping import ROUND_ATTR, is_batch_like
-from kalos.portal.analysis_parts.policy import _ERR_VALIDATION_FAILED, validation_mode
-from kalos.portal.analysis_parts.ranges import _absent_is_zero_columns, _physical_range
-from kalos.portal.analysis_parts.refusals import (
+from kalos.analysis.parts.cv_grouping import ROUND_ATTR, is_batch_like
+from kalos.analysis.parts.policy import _ERR_VALIDATION_FAILED, validation_mode
+from kalos.analysis.parts.ranges import _absent_is_zero_columns, _physical_range
+from kalos.analysis.parts.refusals import (
     _ERR_NO_PROCESS_INPUTS,
     _refuse_unusable_target,
     _too_few_rows,
 )
-from kalos.portal.analysis_parts.strain_roles import StrainPlan, resolve_strain
-from kalos.portal.analysis_parts.strain_state import StrainState
-from kalos.portal.cells import (
+from kalos.analysis.parts.strain_roles import StrainPlan, resolve_strain
+from kalos.analysis.parts.strain_state import StrainState
+from kalos.analysis.setup_settings import SetupPlan, plan_setup
+from kalos.domains import ColumnRoles, DesignSpace, Dimension, DomainProfile
+from kalos.ingest.cells import (
     BLANK,
     CENSORED,
     MISSING,
@@ -45,8 +46,7 @@ from kalos.portal.cells import (
     is_null_label,
     to_numbers,
 )
-from kalos.portal.setup_settings import SetupPlan, plan_setup
-from kalos.portal.uploads import (
+from kalos.ingest.uploads import (
     _ERR_TOO_MANY_FIT_ROWS,
     MAX_FIT_ROWS,
     MIN_FIT_ROWS,

@@ -6,10 +6,10 @@ import logging
 from collections.abc import Mapping
 from typing import Any
 
-from kalos.portal.campaign import CampaignNotFound
-from kalos.portal.campaign_settings import get_setting
-from kalos.portal.clone_registry import lead_clone_label
-from kalos.portal.setup_settings import SetupInvalid, analysis_setup, normalize_setup
+from kalos.analysis.setup_settings import SetupInvalid, analysis_setup, normalize_setup
+from kalos.campaigns.campaign import CampaignNotFound
+from kalos.campaigns.campaign_settings import get_setting
+from kalos.campaigns.clone_registry import lead_clone_label
 
 log = logging.getLogger("kalos.portal")
 
@@ -64,7 +64,7 @@ def with_campaign_setup(
     if setup is None:
         return analyze
     if analyze is None:
-        from kalos.portal.analysis import _analyze as analyze
+        from kalos.analysis.run import _analyze as analyze
     return functools.partial(analyze, setup=setup)
 
 

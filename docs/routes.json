@@ -2,7 +2,7 @@
   {
     "method": "POST",
     "path": "/api/assist/ask",
-    "module": "kalos.assist.routes",
+    "module": "kalos.api.routers.assist",
     "endpoint": "assist_ask",
     "scopes": [
       "read"
@@ -15,7 +15,7 @@
   {
     "method": "POST",
     "path": "/api/assist/index/rebuild",
-    "module": "kalos.assist.routes",
+    "module": "kalos.api.routers.assist",
     "endpoint": "assist_index_rebuild",
     "scopes": [
       "write"
@@ -28,7 +28,7 @@
   {
     "method": "GET",
     "path": "/api/assist/index/status",
-    "module": "kalos.assist.routes",
+    "module": "kalos.api.routers.assist",
     "endpoint": "assist_index_status",
     "scopes": [
       "read"
@@ -41,7 +41,7 @@
   {
     "method": "GET",
     "path": "/api/assist/next",
-    "module": "kalos.assist.routes",
+    "module": "kalos.api.routers.assist",
     "endpoint": "assist_next",
     "scopes": [
       "read"
@@ -54,7 +54,7 @@
   {
     "method": "POST",
     "path": "/api/assist/review",
-    "module": "kalos.assist.routes",
+    "module": "kalos.api.routers.assist",
     "endpoint": "assist_review",
     "scopes": [
       "read"
@@ -67,7 +67,7 @@
   {
     "method": "GET",
     "path": "/api/assist/review/roles",
-    "module": "kalos.assist.routes",
+    "module": "kalos.api.routers.assist",
     "endpoint": "assist_review_roles",
     "scopes": [
       "read"
@@ -80,7 +80,7 @@
   {
     "method": "GET",
     "path": "/api/assist/sop",
-    "module": "kalos.assist.sop_routes",
+    "module": "kalos.api.routers.sop",
     "endpoint": "list_sops",
     "scopes": [
       "read"
@@ -93,7 +93,7 @@
   {
     "method": "POST",
     "path": "/api/assist/sop/draft",
-    "module": "kalos.assist.sop_routes",
+    "module": "kalos.api.routers.sop",
     "endpoint": "draft_sop",
     "scopes": [
       "write"
@@ -106,7 +106,7 @@
   {
     "method": "GET",
     "path": "/api/assist/sop/{draft_id}",
-    "module": "kalos.assist.sop_routes",
+    "module": "kalos.api.routers.sop",
     "endpoint": "get_sop",
     "scopes": [
       "read"
@@ -119,7 +119,7 @@
   {
     "method": "GET",
     "path": "/api/assist/sop/{draft_id}/export",
-    "module": "kalos.assist.sop_routes",
+    "module": "kalos.api.routers.sop",
     "endpoint": "export_sop",
     "scopes": [
       "read"
@@ -132,7 +132,7 @@
   {
     "method": "POST",
     "path": "/api/assist/sop/{draft_id}/fill",
-    "module": "kalos.assist.sop_routes",
+    "module": "kalos.api.routers.sop",
     "endpoint": "fill_sop",
     "scopes": [
       "write"
@@ -145,7 +145,7 @@
   {
     "method": "POST",
     "path": "/api/assist/sop/{draft_id}/revise",
-    "module": "kalos.assist.sop_routes",
+    "module": "kalos.api.routers.sop",
     "endpoint": "revise_sop",
     "scopes": [
       "write"
@@ -158,7 +158,7 @@
   {
     "method": "GET",
     "path": "/api/campaign",
-    "module": "kalos.portal.campaign_routes",
+    "module": "kalos.api.routers.campaign_routes",
     "endpoint": "get_campaign",
     "scopes": [
       "read"
@@ -171,7 +171,7 @@
   {
     "method": "POST",
     "path": "/api/campaign/reanalyze",
-    "module": "kalos.portal.campaign_routes",
+    "module": "kalos.api.routers.campaign_routes",
     "endpoint": "reanalyze_campaign",
     "scopes": [
       "write"
@@ -184,7 +184,7 @@
   {
     "method": "POST",
     "path": "/api/campaign/result",
-    "module": "kalos.portal.campaign_routes",
+    "module": "kalos.api.routers.campaign_routes",
     "endpoint": "log_campaign_result",
     "scopes": [
       "write"
@@ -197,7 +197,7 @@
   {
     "method": "POST",
     "path": "/api/campaign/start",
-    "module": "kalos.portal.campaign_routes",
+    "module": "kalos.api.routers.campaign_routes",
     "endpoint": "start_campaign",
     "scopes": [
       "write"
@@ -210,7 +210,7 @@
   {
     "method": "GET",
     "path": "/api/campaigns",
-    "module": "kalos.portal.campaigns_api",
+    "module": "kalos.api.routers.campaigns",
     "endpoint": "list_campaigns",
     "scopes": [
       "read"
@@ -223,7 +223,7 @@
   {
     "method": "POST",
     "path": "/api/campaigns",
-    "module": "kalos.portal.campaigns_api",
+    "module": "kalos.api.routers.campaigns",
     "endpoint": "create_campaign",
     "scopes": [
       "write"
@@ -236,7 +236,7 @@
   {
     "method": "GET",
     "path": "/api/campaigns/{campaign_id}",
-    "module": "kalos.portal.campaigns_api",
+    "module": "kalos.api.routers.campaigns",
     "endpoint": "get_campaign",
     "scopes": [
       "read"
@@ -249,7 +249,7 @@
   {
     "method": "PATCH",
     "path": "/api/campaigns/{campaign_id}",
-    "module": "kalos.portal.campaigns_api",
+    "module": "kalos.api.routers.campaigns",
     "endpoint": "update_campaign",
     "scopes": [
       "write"
@@ -268,7 +268,7 @@
   {
     "method": "GET",
     "path": "/api/campaigns/{campaign_id}/analyses",
-    "module": "kalos.portal.history_api",
+    "module": "kalos.api.routers.history",
     "endpoint": "analysis_history",
     "scopes": [
       "read"
@@ -281,7 +281,7 @@
   {
     "method": "GET",
     "path": "/api/campaigns/{campaign_id}/analyses/{snapshot_id}",
-    "module": "kalos.portal.history_api",
+    "module": "kalos.api.routers.history",
     "endpoint": "analysis_snapshot",
     "scopes": [
       "read"
@@ -294,7 +294,7 @@
   {
     "method": "GET",
     "path": "/api/campaigns/{campaign_id}/analysis",
-    "module": "kalos.portal.campaigns_api",
+    "module": "kalos.api.routers.campaigns",
     "endpoint": "campaign_analysis",
     "scopes": [
       "read"
@@ -307,7 +307,7 @@
   {
     "method": "GET",
     "path": "/api/campaigns/{campaign_id}/clones",
-    "module": "kalos.portal.clones_api",
+    "module": "kalos.api.routers.clones",
     "endpoint": "get_clones",
     "scopes": [
       "read"
@@ -320,7 +320,7 @@
   {
     "method": "GET",
     "path": "/api/campaigns/{campaign_id}/clones/summary",
-    "module": "kalos.portal.clones_api",
+    "module": "kalos.api.routers.clones",
     "endpoint": "get_clones_summary",
     "scopes": [
       "read"
@@ -333,7 +333,7 @@
   {
     "method": "PUT",
     "path": "/api/campaigns/{campaign_id}/clones/{label}",
-    "module": "kalos.portal.clones_api",
+    "module": "kalos.api.routers.clones",
     "endpoint": "put_clone_route",
     "scopes": [
       "write"
@@ -346,7 +346,7 @@
   {
     "method": "GET",
     "path": "/api/campaigns/{campaign_id}/clones/{label}/titer-history",
-    "module": "kalos.portal.clones_api",
+    "module": "kalos.api.routers.clones",
     "endpoint": "get_titer_history",
     "scopes": [
       "read"
@@ -359,7 +359,7 @@
   {
     "method": "POST",
     "path": "/api/campaigns/{campaign_id}/clones/{label}/titer-history",
-    "module": "kalos.portal.clones_api",
+    "module": "kalos.api.routers.clones",
     "endpoint": "post_titer_history",
     "scopes": [
       "write"
@@ -372,7 +372,7 @@
   {
     "method": "GET",
     "path": "/api/campaigns/{campaign_id}/export/rows",
-    "module": "kalos.portal.exports_api",
+    "module": "kalos.api.routers.exports",
     "endpoint": "export_rows",
     "scopes": [
       "read"
@@ -385,7 +385,7 @@
   {
     "method": "GET",
     "path": "/api/campaigns/{campaign_id}/gates",
-    "module": "kalos.portal.gates_api",
+    "module": "kalos.api.routers.gates",
     "endpoint": "get_gates",
     "scopes": [
       "read"
@@ -398,7 +398,7 @@
   {
     "method": "PUT",
     "path": "/api/campaigns/{campaign_id}/gates/{gate}",
-    "module": "kalos.portal.gates_api",
+    "module": "kalos.api.routers.gates",
     "endpoint": "put_gate_decision",
     "scopes": [
       "write"
@@ -411,7 +411,7 @@
   {
     "method": "GET",
     "path": "/api/campaigns/{campaign_id}/gates/{gate}/history",
-    "module": "kalos.portal.gates_api",
+    "module": "kalos.api.routers.gates",
     "endpoint": "get_gate_history",
     "scopes": [
       "read"
@@ -424,7 +424,7 @@
   {
     "method": "GET",
     "path": "/api/campaigns/{campaign_id}/jobs",
-    "module": "kalos.portal.jobs_api",
+    "module": "kalos.api.routers.jobs",
     "endpoint": "list_campaign_jobs",
     "scopes": [
       "read"
@@ -437,7 +437,7 @@
   {
     "method": "POST",
     "path": "/api/campaigns/{campaign_id}/jobs",
-    "module": "kalos.portal.jobs_api",
+    "module": "kalos.api.routers.jobs",
     "endpoint": "submit_job",
     "scopes": [
       "write"
@@ -450,7 +450,7 @@
   {
     "method": "GET",
     "path": "/api/campaigns/{campaign_id}/operating-ranges",
-    "module": "kalos.portal.exports_api",
+    "module": "kalos.api.routers.exports",
     "endpoint": "operating_ranges_get",
     "scopes": [
       "write"
@@ -463,7 +463,7 @@
   {
     "method": "POST",
     "path": "/api/campaigns/{campaign_id}/operating-ranges",
-    "module": "kalos.portal.exports_api",
+    "module": "kalos.api.routers.exports",
     "endpoint": "operating_ranges_post",
     "scopes": [
       "write"
@@ -476,7 +476,7 @@
   {
     "method": "POST",
     "path": "/api/campaigns/{campaign_id}/reanalyze",
-    "module": "kalos.portal.campaigns_api",
+    "module": "kalos.api.routers.campaigns",
     "endpoint": "reanalyze",
     "scopes": [
       "write"
@@ -489,7 +489,7 @@
   {
     "method": "POST",
     "path": "/api/campaigns/{campaign_id}/reanalyze/jobs",
-    "module": "kalos.portal.jobs_api",
+    "module": "kalos.api.routers.jobs",
     "endpoint": "submit_reanalyze_job",
     "scopes": [
       "write"
@@ -502,7 +502,7 @@
   {
     "method": "GET",
     "path": "/api/campaigns/{campaign_id}/results/history",
-    "module": "kalos.portal.exports_api",
+    "module": "kalos.api.routers.exports",
     "endpoint": "results_history",
     "scopes": [
       "read"
@@ -515,7 +515,7 @@
   {
     "method": "POST",
     "path": "/api/campaigns/{campaign_id}/runs",
-    "module": "kalos.portal.campaigns_api",
+    "module": "kalos.api.routers.campaigns",
     "endpoint": "start_runs",
     "scopes": [
       "write"
@@ -528,7 +528,7 @@
   {
     "method": "GET",
     "path": "/api/campaigns/{campaign_id}/runs/{run_id}/history",
-    "module": "kalos.portal.history_api",
+    "module": "kalos.api.routers.history",
     "endpoint": "run_history",
     "scopes": [
       "read"
@@ -541,7 +541,7 @@
   {
     "method": "POST",
     "path": "/api/campaigns/{campaign_id}/runs/{run_id}/result",
-    "module": "kalos.portal.campaigns_api",
+    "module": "kalos.api.routers.campaigns",
     "endpoint": "log_run_result",
     "scopes": [
       "write"
@@ -554,7 +554,7 @@
   {
     "method": "GET",
     "path": "/api/campaigns/{campaign_id}/search",
-    "module": "kalos.assist.routes",
+    "module": "kalos.api.routers.assist",
     "endpoint": "campaign_search",
     "scopes": [
       "read"
@@ -567,7 +567,7 @@
   {
     "method": "GET",
     "path": "/api/campaigns/{campaign_id}/setup",
-    "module": "kalos.portal.setup_api",
+    "module": "kalos.api.routers.setup",
     "endpoint": "get_setup",
     "scopes": [
       "read"
@@ -580,7 +580,7 @@
   {
     "method": "PUT",
     "path": "/api/campaigns/{campaign_id}/setup",
-    "module": "kalos.portal.setup_api",
+    "module": "kalos.api.routers.setup",
     "endpoint": "put_setup",
     "scopes": [
       "write"
@@ -593,7 +593,7 @@
   {
     "method": "POST",
     "path": "/api/campaigns/{campaign_id}/setup/suggestions",
-    "module": "kalos.assist.routes",
+    "module": "kalos.api.routers.assist",
     "endpoint": "setup_suggestions",
     "scopes": [
       "read"
@@ -606,7 +606,7 @@
   {
     "method": "GET",
     "path": "/api/campaigns/{campaign_id}/stages",
-    "module": "kalos.portal.gates_api",
+    "module": "kalos.api.routers.gates",
     "endpoint": "get_stages",
     "scopes": [
       "read"
@@ -619,7 +619,7 @@
   {
     "method": "PUT",
     "path": "/api/campaigns/{campaign_id}/stages",
-    "module": "kalos.portal.gates_api",
+    "module": "kalos.api.routers.gates",
     "endpoint": "put_stages",
     "scopes": [
       "write"
@@ -632,7 +632,7 @@
   {
     "method": "GET",
     "path": "/api/campaigns/{campaign_id}/track-record",
-    "module": "kalos.portal.history_api",
+    "module": "kalos.api.routers.history",
     "endpoint": "track_record",
     "scopes": [
       "read"
@@ -645,7 +645,7 @@
   {
     "method": "GET",
     "path": "/api/campaigns/{campaign_id}/track-record/runs",
-    "module": "kalos.portal.history_api",
+    "module": "kalos.api.routers.history",
     "endpoint": "track_record_runs",
     "scopes": [
       "read"
@@ -658,7 +658,7 @@
   {
     "method": "POST",
     "path": "/api/campaigns/{campaign_id}/upload",
-    "module": "kalos.portal.campaigns_api",
+    "module": "kalos.api.routers.campaigns",
     "endpoint": "upload_to_campaign",
     "scopes": [
       "write"
@@ -671,7 +671,7 @@
   {
     "method": "GET",
     "path": "/api/jobs/{job_id}",
-    "module": "kalos.portal.jobs_api",
+    "module": "kalos.api.routers.jobs",
     "endpoint": "get_job",
     "scopes": [
       "read"
@@ -684,7 +684,7 @@
   {
     "method": "POST",
     "path": "/api/jobs/{job_id}/cancel",
-    "module": "kalos.portal.jobs_api",
+    "module": "kalos.api.routers.jobs",
     "endpoint": "cancel_job",
     "scopes": [
       "write"
@@ -697,7 +697,7 @@
   {
     "method": "GET",
     "path": "/api/latest",
-    "module": "kalos.portal.app",
+    "module": "kalos.api.app",
     "endpoint": "latest",
     "scopes": [
       "read"
@@ -710,7 +710,7 @@
   {
     "method": "GET",
     "path": "/api/multi",
-    "module": "kalos.portal.app",
+    "module": "kalos.api.app",
     "endpoint": "run_multi",
     "scopes": [
       "read"
@@ -723,7 +723,7 @@
   {
     "method": "GET",
     "path": "/api/providers",
-    "module": "kalos.portal.app",
+    "module": "kalos.api.app",
     "endpoint": "providers",
     "scopes": [
       "read"
@@ -736,7 +736,7 @@
   {
     "method": "POST",
     "path": "/api/run",
-    "module": "kalos.portal.app",
+    "module": "kalos.api.app",
     "endpoint": "run_uploaded",
     "scopes": [
       "write"
@@ -749,7 +749,7 @@
   {
     "method": "POST",
     "path": "/api/scale/readout",
-    "module": "kalos.portal.scale_routes",
+    "module": "kalos.api.routers.scale",
     "endpoint": "scale_readout",
     "scopes": [
       "write"
@@ -762,7 +762,7 @@
   {
     "method": "POST",
     "path": "/api/scale/readout.json",
-    "module": "kalos.portal.scale_routes",
+    "module": "kalos.api.routers.scale",
     "endpoint": "scale_readout_json",
     "scopes": [
       "write"
@@ -775,7 +775,7 @@
   {
     "method": "GET",
     "path": "/api/single",
-    "module": "kalos.portal.app",
+    "module": "kalos.api.app",
     "endpoint": "run_single",
     "scopes": [
       "read"
@@ -788,7 +788,7 @@
   {
     "method": "GET",
     "path": "/healthz",
-    "module": "kalos.portal.app",
+    "module": "kalos.api.app",
     "endpoint": "healthz",
     "scopes": [],
     "auth": "public",
@@ -799,7 +799,7 @@
   {
     "method": "GET",
     "path": "/readyz",
-    "module": "kalos.portal.app",
+    "module": "kalos.api.app",
     "endpoint": "readyz",
     "scopes": [],
     "auth": "public",

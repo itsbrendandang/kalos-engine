@@ -16,8 +16,8 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from kalos.portal.analysis_parts import strain_block as sb
-from kalos.portal.analysis_parts.strain_roles import StrainPlan, normalize_label
+from kalos.analysis.parts import strain_block as sb
+from kalos.analysis.parts.strain_roles import StrainPlan, normalize_label
 
 
 @dataclass

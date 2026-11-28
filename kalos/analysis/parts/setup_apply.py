@@ -11,7 +11,7 @@ from typing import Any
 
 import numpy as np
 
-from kalos.portal.setup_settings import SetupPlan, withheld_notice
+from kalos.analysis.setup_settings import SetupPlan, withheld_notice
 
 log = logging.getLogger("kalos.portal")
 

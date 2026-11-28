@@ -27,8 +27,8 @@ import os
 from dataclasses import dataclass
 from typing import Literal
 
+from kalos.config.settings import llm_provider_setting
 from kalos.paid import no_paid_calls
-from kalos.portal.config import llm_provider_setting
 from kalos.providers.ollama_provider import DEFAULT_MODEL as _DEFAULT_OLLAMA_MODEL
 
 _MODEL_ENV_VAR = "KALOS_NORMALIZE_MODEL"

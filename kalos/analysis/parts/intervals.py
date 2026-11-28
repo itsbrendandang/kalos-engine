@@ -48,8 +48,7 @@ from typing import Any
 import numpy as np
 from scipy.special import ndtr, ndtri
 
-from kalos.core.conformal import normalized_conformal_quantile, normalized_scores
-from kalos.portal.analysis_parts.coverage_evidence import (
+from kalos.analysis.parts.coverage_evidence import (
     BASIS_HELD_OUT,
     BASIS_MODEL,
     BASIS_SELECTION_AWARE,
@@ -58,6 +57,7 @@ from kalos.portal.analysis_parts.coverage_evidence import (
     coverage_at_proposals_estimate,
     proposal_caveat,
 )
+from kalos.core.conformal import normalized_conformal_quantile, normalized_scores
 
 METHOD_CONFORMAL = "conformal_normalized"
 CALIBRATED_ON = "grouped_cv_oof"

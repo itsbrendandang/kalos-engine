@@ -17,6 +17,21 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from kalos.analysis.parts.categorical_effects import categorical_effects
+from kalos.analysis.parts.intervals import (
+    proposal_interval_fields,
+    proposal_predictive_std,
+)
+from kalos.analysis.parts.noise_blocks import _alternative_scale_block
+from kalos.analysis.parts.policy import (
+    ANALYZE_SEED,
+    DRIVER_FDR_Q,
+    DRIVER_TOP_K,
+    INTERVAL_LEVELS,
+    RELIABILITY_SPEARMAN_FLOOR,
+)
+from kalos.analysis.parts.strain_state import strain_outputs
+from kalos.analysis.parts.units import target_unit_block
 from kalos.analysis.stages.prepare import PreparedAnalysis
 from kalos.analysis.stages.trust import TrustEvaluation
 from kalos.core.drivers import (
@@ -26,22 +41,7 @@ from kalos.core.drivers import (
 )
 from kalos.core.gp_shape import gp_shape_report
 from kalos.core.replicates import aggregate_replicates
-from kalos.portal.analysis_parts.categorical_effects import categorical_effects
-from kalos.portal.analysis_parts.intervals import (
-    proposal_interval_fields,
-    proposal_predictive_std,
-)
-from kalos.portal.analysis_parts.noise_blocks import _alternative_scale_block
-from kalos.portal.analysis_parts.policy import (
-    ANALYZE_SEED,
-    DRIVER_FDR_Q,
-    DRIVER_TOP_K,
-    INTERVAL_LEVELS,
-    RELIABILITY_SPEARMAN_FLOOR,
-)
-from kalos.portal.analysis_parts.strain_state import strain_outputs
-from kalos.portal.analysis_parts.units import target_unit_block
-from kalos.portal.cells import cell_labels
+from kalos.ingest.cells import cell_labels
 
 if TYPE_CHECKING:
     from kalos.analysis.stages.propose import ProposalResult
@@ -120,8 +120,8 @@ def explain_surrogate(
     gp_shape_fn: Callable[..., Any] = gp_shape_report,
 ) -> SurrogateExplanation:
     """Compute GP shapes, PCA/Spearman/surface/slice viz, and per-clone predictions, then free GP."""
-    from kalos.portal.analysis_parts.slices import compute_slices
-    from kalos.portal.viz_utils import (
+    from kalos.analysis.parts.slices import compute_slices
+    from kalos.analysis.viz_utils import (
         _correlation_spearman,
         _embedding_pca,
         _response_surface_gp,

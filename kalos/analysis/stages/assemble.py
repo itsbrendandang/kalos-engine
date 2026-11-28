@@ -9,6 +9,39 @@ from collections.abc import Mapping
 from typing import Any
 
 from kalos import __version__ as ENGINE_VERSION
+from kalos.analysis.parts.anonymize import _anonymize_result
+from kalos.analysis.parts.categorical_effects import (
+    skipped as categorical_skipped,
+)
+from kalos.analysis.parts.columns import is_outcome_name
+from kalos.analysis.parts.diagnostics import (
+    _data_drops_block,
+    _data_findings,
+    _with_data_findings,
+    derived_output_findings,
+)
+from kalos.analysis.parts.identifiers import is_identifier_name
+from kalos.analysis.parts.intervals import (
+    conformal_band_caveat,
+    interval_method_summary,
+    proposal_interval_fields,
+)
+from kalos.analysis.parts.noise_blocks import _noise_block
+from kalos.analysis.parts.policy import (
+    ANALYZE_SEED,
+    CONFORMAL_ALPHA,
+    DRIVER_FDR_Q,
+    DRIVER_TOP_K,
+    INTERVAL_LEVELS,
+)
+from kalos.analysis.parts.proposals import (
+    _annotate,
+    nearest_training_distance,
+    training_nn_distance_median,
+)
+from kalos.analysis.parts.strain_state import covariates_block
+from kalos.analysis.parts.trust_gate import label_proposals, proposal_trust
+from kalos.analysis.parts.units import target_unit_block
 from kalos.analysis.stages.explain import (
     DriversResult,
     PostFitDiagnostics,
@@ -17,42 +50,9 @@ from kalos.analysis.stages.explain import (
 from kalos.analysis.stages.prepare import PreparedAnalysis
 from kalos.analysis.stages.propose import ProposalResult
 from kalos.analysis.stages.trust import TrustEvaluation
+from kalos.analysis.validate import column_provenance, provenance_dicts
+from kalos.analysis.verdict import refusal_notice
 from kalos.domains import ColumnRoles, DomainProfile
-from kalos.portal.analysis_parts.anonymize import _anonymize_result
-from kalos.portal.analysis_parts.categorical_effects import (
-    skipped as categorical_skipped,
-)
-from kalos.portal.analysis_parts.columns import is_outcome_name
-from kalos.portal.analysis_parts.diagnostics import (
-    _data_drops_block,
-    _data_findings,
-    _with_data_findings,
-    derived_output_findings,
-)
-from kalos.portal.analysis_parts.identifiers import is_identifier_name
-from kalos.portal.analysis_parts.intervals import (
-    conformal_band_caveat,
-    interval_method_summary,
-    proposal_interval_fields,
-)
-from kalos.portal.analysis_parts.noise_blocks import _noise_block
-from kalos.portal.analysis_parts.policy import (
-    ANALYZE_SEED,
-    CONFORMAL_ALPHA,
-    DRIVER_FDR_Q,
-    DRIVER_TOP_K,
-    INTERVAL_LEVELS,
-)
-from kalos.portal.analysis_parts.proposals import (
-    _annotate,
-    nearest_training_distance,
-    training_nn_distance_median,
-)
-from kalos.portal.analysis_parts.strain_state import covariates_block
-from kalos.portal.analysis_parts.trust_gate import label_proposals, proposal_trust
-from kalos.portal.analysis_parts.units import target_unit_block
-from kalos.portal.validate import column_provenance, provenance_dicts
-from kalos.portal.verdict import refusal_notice
 from kalos.validation import report_dict
 
 

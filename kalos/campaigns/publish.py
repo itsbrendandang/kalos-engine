@@ -7,9 +7,9 @@ from typing import Any
 
 import pandas as pd
 
-from kalos.portal.campaign import CampaignError
-from kalos.portal.pipeline import stored_dataset_label
-from kalos.portal.uploads import scrubbed_failure
+from kalos.analysis.pipeline import stored_dataset_label
+from kalos.campaigns.campaign import CampaignError
+from kalos.ingest.uploads import scrubbed_failure
 
 log = logging.getLogger("kalos.portal")
 
