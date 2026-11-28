@@ -6,8 +6,16 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from kalos.config.env import ConfigError
+from kalos.config.settings import check_env_settings
 from kalos.core import evaluation
 from kalos.core.evaluation import cv_workers, grouped_cv_report
+
+
+@pytest.fixture(autouse=True)
+def _shut_the_fold_pool():
+    yield
+    evaluation._reset_fold_pool()
 
 
 def _data(n=36, seed=0):
@@ -106,13 +114,23 @@ def test_broken_pool_falls_back_to_serial(monkeypatch):
 
 
 def test_cv_workers_env(monkeypatch):
-    monkeypatch.setenv("KALOS_CV_WORKERS", "1")
-    assert cv_workers() == 1
-    monkeypatch.setenv("KALOS_CV_WORKERS", "0")
-    assert cv_workers() == 1
-    monkeypatch.setenv("KALOS_CV_WORKERS", "many")
-    with pytest.raises(ValueError, match="KALOS_CV_WORKERS"):
-        cv_workers()
+    import os
+
+    import torch
+
+    monkeypatch.delenv("KALOS_CV_WORKERS", raising=False)
+    assert cv_workers() == max(1, (os.cpu_count() or 1) // torch.get_num_threads())
+    check_env_settings()
+    for ok in ("1", "64"):
+        monkeypatch.setenv("KALOS_CV_WORKERS", ok)
+        assert cv_workers() == int(ok)
+        check_env_settings()
+    for bad in ("0", "-2", "65", "many"):
+        monkeypatch.setenv("KALOS_CV_WORKERS", bad)
+        with pytest.raises(ConfigError, match="KALOS_CV_WORKERS"):
+            check_env_settings()
+        with pytest.raises(ConfigError, match="KALOS_CV_WORKERS"):
+            cv_workers()
 
 
 def test_analysis_numbers_do_not_change_with_parallel_cv(monkeypatch):

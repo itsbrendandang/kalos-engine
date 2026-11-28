@@ -19,6 +19,8 @@ import numpy as np
 import pandas as pd
 from scipy.stats import norm, spearmanr
 
+from kalos.config.settings import cv_workers_setting
+
 from .splits import make_splits, row_hash_groups
 from .surrogate import Surrogate
 
@@ -32,17 +34,15 @@ _POOL_LOCK = threading.Lock()
 
 
 def cv_workers() -> int:
-    """KALOS_CV_WORKERS, else as many workers as fit on the CPUs at this
-    process's torch thread count (each worker fits on that many threads)."""
-    raw = os.environ.get("KALOS_CV_WORKERS", "").strip()
-    if not raw:
-        import torch
+    """KALOS_CV_WORKERS (`cv_workers_setting`), else as many workers as fit on the
+    CPUs at this process's torch thread count (each worker fits on that many
+    threads)."""
+    workers = cv_workers_setting()
+    if workers is not None:
+        return workers
+    import torch
 
-        return max(1, (os.cpu_count() or 1) // max(1, torch.get_num_threads()))
-    try:
-        return max(1, int(raw))
-    except ValueError:
-        raise ValueError(f"KALOS_CV_WORKERS must be a whole number; got {raw!r}") from None
+    return max(1, (os.cpu_count() or 1) // max(1, torch.get_num_threads()))
 
 
 def _fold_pool() -> ProcessPoolExecutor:

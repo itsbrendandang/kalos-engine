@@ -86,6 +86,8 @@ STRICT_CV_CANDIDATES_VAR = "KALOS_CV_STRICT_CANDIDATES"
 FEAS_ONEHOT_CAT_VAR = "KALOS_FEAS_ONEHOT_CAT"
 SPACE_FILLING_SMALL_N_VAR = "KALOS_SPACE_FILLING_SMALL_N"
 FRONTIER_ENGINE_VAR = "KALOS_FRONTIER_ENGINE"
+CV_WORKERS_VAR = "KALOS_CV_WORKERS"
+CV_WORKERS_MAX = 64
 _STRICT_ON = ("1", "true", "yes", "on")
 _STRICT_OFF = ("0", "false", "no", "off")
 
@@ -116,6 +118,16 @@ def frontier_engine_setting() -> bool:
     On uses the torch-free `WarpedSparseGP` + `JointQLogNEI` / `AdaptiveTuRBO`
     frontier stack on eligible continuous single-objective analyses."""
     return env_enum(FRONTIER_ENGINE_VAR, _STRICT_ON + _STRICT_OFF, "0") in _STRICT_ON
+
+
+def cv_workers_setting() -> int | None:
+    """`KALOS_CV_WORKERS`: worker processes for grouped-CV fold fits (1..64), or
+    None when unset (the CV then sizes the pool from the CPUs and torch threads).
+    The bound is fixed, not the CPU count, so a value valid on one machine is
+    valid on every machine."""
+    if not os.environ.get(CV_WORKERS_VAR, "").strip():
+        return None
+    return env_int(CV_WORKERS_VAR, 1, minimum=1, maximum=CV_WORKERS_MAX)
 
 
 def audit_retention_days() -> int | None:
@@ -150,6 +162,7 @@ def check_env_settings() -> None:
     strict_cv_candidates_setting()
     feas_onehot_cat_setting()
     space_filling_small_n_setting()
+    cv_workers_setting()
     audit_retention_days()
     llm_provider_setting()
 
