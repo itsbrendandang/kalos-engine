@@ -21,6 +21,30 @@ This repository is the engine: a Python package and a FastAPI service with no UI
 The scientist-facing app is [kalos-web](https://github.com/itsbrendandang/kalos-web).
 It is early software, run self-hosted. It has not been validated in a live lab.
 
+## Run locally with Docker
+
+```bash
+./scripts/kalos-up.sh
+```
+
+Requires Docker running and **Docker Compose 2.27.2 or newer** (including newer
+major versions). [`config --environment` arrived in 2.27.2](https://github.com/docker/compose/releases/tag/v2.27.2);
+[`up --wait` arrived in 2.1.1](https://github.com/docker/compose/releases/tag/v2.1.1).
+The script supports macOS Bash 3.2 and generates missing local configuration,
+signing keys and service-account credentials without replacing existing values.
+No host Node or Python installation is needed. It uses the sibling `kalos-web`
+checkout, or clones a pinned revision when absent (`KALOS_WEB_DIR` / `KALOS_WEB_REF`
+override the location / new-clone revision).
+
+On first run, fill the blank Google OAuth credentials in ignored `deploy/.env`
+and rerun. Register `http://localhost:3000/api/auth/callback/google` as the Google
+redirect URI. Then open **http://localhost:3000** and follow the
+[onboarding steps](deploy/RUNBOOK.md#onboarding). For engine + backups without
+Google credentials or a web checkout, use `./scripts/kalos-up.sh --engine-only`.
+See the [runbook](deploy/RUNBOOK.md#run-locally-with-docker) for generated files,
+key rotation and verification, and the [environment template](deploy/.env.example)
+for production configuration. Real Google sign-in requires your own OAuth keys.
+
 ## Status
 
 **Works today (on `main`, with tests):**

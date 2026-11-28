@@ -115,6 +115,17 @@ def test_compose_engine_has_no_replicas_override():
     assert deploy.get("replicas", 1) == 1
 
 
+def test_compose_local_knobs_and_web_migration():
+    services = _load_compose()["services"]
+    assert services["engine"]["cpus"] == "${KALOS_ENGINE_CPUS:-0}"
+    assert "KALOS_TORCH_THREADS=${KALOS_TORCH_THREADS:-0}" in services["engine"]["environment"]
+    web = services["web"]
+    assert web["build"]["context"] == "${KALOS_WEB_DIR:-../../kalos-web}"
+    assert "AUTH_MIGRATE=1" in web["environment"]
+    assert "AUTH_TRUSTED_PROXIES=${AUTH_TRUSTED_PROXIES}" in web["environment"]
+    assert "AUTH_ACCEPT_NO_PROXY=${AUTH_ACCEPT_NO_PROXY:-}" in web["environment"]
+
+
 def test_compose_engine_binds_state_dir_to_engine_home_and_backup_reads_it_readonly():
     """kalos/store/sqlite_store.py's SqliteStore and
     kalos/runner/singleton.py's DEFAULT_LOCK_PATH both hardcode

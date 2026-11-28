@@ -36,6 +36,7 @@ services:
       context: ..
       dockerfile: deploy/engine/Containerfile
     image: kalos-engine:${KALOS_IMAGE_TAG:-local}
+    cpus: ${KALOS_ENGINE_CPUS:-0}
     restart: unless-stopped
     environment:
       # 0.0.0.0, not the image's loopback default: the `web` service reaches
@@ -92,7 +93,7 @@ services:
 
   web:
     build:
-      context: ../../kalos-web
+      context: ${KALOS_WEB_DIR:-../../kalos-web}
       dockerfile: Dockerfile
     image: kalos-web:${KALOS_IMAGE_TAG:-local}
     restart: unless-stopped
@@ -118,6 +119,7 @@ services:
       - AUTH_TRUSTED_PROXIES=${AUTH_TRUSTED_PROXIES}
       - AUTH_ACCEPT_NO_PROXY=${AUTH_ACCEPT_NO_PROXY:-}
       - AUTH_DB_PATH=/data/auth.db
+      - AUTH_MIGRATE=1
       # Proxy timeout for engine calls, ms (default 120000). Raise it if a
       # cold analysis takes longer on your hardware.
       - KALOS_ENGINE_TIMEOUT_MS=${KALOS_ENGINE_TIMEOUT_MS:-}

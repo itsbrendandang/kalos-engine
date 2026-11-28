@@ -11,6 +11,84 @@ auth configured to start at all.
 TLS termination is out of scope: put a host-level reverse proxy in front of
 the one published port. Nothing here does TLS itself.
 
+## Run locally with Docker
+
+From the kalos-engine repository root:
+
+```bash
+./scripts/kalos-up.sh
+```
+
+Requires Docker running and Compose **2.27.2+** (newer majors also work):
+[`config --environment` was added in 2.27.2](https://github.com/docker/compose/releases/tag/v2.27.2),
+[`up --wait` in 2.1.1](https://github.com/docker/compose/releases/tag/v2.1.1).
+The Bash 3.2-compatible script uses Node inside Docker to generate Ed25519 keys;
+neither host Node nor Python is required. The first build downloads dependencies
+and may take several minutes.
+
+It uses a sibling kalos-web checkout, cloning it if missing. New clones default
+to tested main commit `f0a02a0fd751958b8fbfc19d799c7cc874032480`;
+`KALOS_WEB_REF` overrides the new-clone ref, and `KALOS_WEB_DIR` overrides its path.
+Existing checkouts are never updated or switched automatically. Export
+`KALOS_WEB_DIR` when running Compose directly with a non-sibling checkout too.
+
+The script creates or backfills `deploy/.env` one missing entry at a time,
+without replacing any existing value, even blank ones. It generates a Better
+Auth secret, anonymization salt, local URLs/CORS, an optional ops token
+(`KALOS_ENGINE_TOKEN`, with matching SHA-256 `KALOS_AUTH_TOKENS`) and these files:
+
+- `deploy/secrets/engine-jwt-ed25519.pem`: private Ed25519 signing key, readable
+  by web uid 10001 only; mounted read-only into web, never engine.
+- `deploy/secrets/engine-kid`: durable signing key ID, preserved if `.env` is lost.
+- `deploy/engine-config/engine-jwks.json`: public JWKS derived from that key and
+  KID, mounted read-only into engine. A malformed or mismatched JWKS is repaired
+  atomically from the private key on rerun. A missing private key alongside an
+  existing JWKS is an error: restore it or perform the local rotation below.
+- `deploy/web-config/tenants.json`: initially `{}`; real organization IDs do
+  not exist until onboarding. Existing mappings are never replaced. This
+  directory is owned by uid 10001, writable by the onboarding CLI for atomic
+  rename; the serving container keeps its read-only mount. Use the one-shot
+  command under "Onboarding" to edit it, rather than editing as the host user.
+- `deploy/backups/`: writable by backup uid 10001, outside the named volumes.
+
+All generated paths are gitignored. Losing `.env` does not replace keys, KID or
+tenant mappings. Existing static-token records are retained; their original
+plaintext cannot be recovered. Back up `.env`, keys, maps and data securely.
+
+First startup intentionally stops on blank (or example-placeholder) Google
+OAuth values. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `deploy/.env`,
+register **http://localhost:3000/api/auth/callback/google** with Google, then
+rerun. No credentials are requested interactively. The local `.env` explicitly
+sets `AUTH_TRUSTED_PROXIES=none` and `AUTH_ACCEPT_NO_PROXY=1` for loopback-only
+use; Compose supplies no permissive defaults. Do not reuse those settings for
+a publicly reachable deployment. Torch threads default to `0` (unpinned);
+`KALOS_ENGINE_CPUS=0` means no CPU quota; set a positive value to limit CPUs.
+
+```bash
+./scripts/kalos-up.sh --engine-only  # engine + backup; no web checkout or clone
+./scripts/kalos-up.sh logs --tail 30 engine web
+./scripts/kalos-up.sh down           # keeps volumes, keys and configuration
+# Equivalent Compose command, from the repository root:
+docker compose --env-file deploy/.env -f deploy/compose.yaml up --build -d --wait --wait-timeout 180
+```
+
+Web starts with `AUTH_MIGRATE=1` so a fresh auth database is migrated before
+serving. Engine-only mode does not stop a web container already running.
+
+**Local key rotation (invalidates existing engine tokens):** delete `deploy/secrets/engine-*` (including `engine-kid`) and `deploy/engine-config/engine-jwks.json`, remove only the `KALOS_ENGINE_JWT_KID` entry from `deploy/.env`, rerun `./scripts/kalos-up.sh`, then `docker compose --env-file deploy/.env -f deploy/compose.yaml up -d --force-recreate engine web`.
+
+The JWKS lives outside `secrets/` in this topology, and an existing `.env` entry
+is deliberately never overwritten; both removal steps above are needed for a
+new signing identity. Preserve the tenant map. For overlap without downtime,
+use the production rotation procedure under "Keys" instead.
+
+Local checks cover engine `/healthz`, web `/api/health` and `/sign-in` (200),
+and a token with kalos-web's claims signed by the generated key reaching
+`GET http://engine:8050/api/campaigns` over the Compose network (200); a
+foreign-key signature returns 401. Static bearer service-account access also
+remains supported. These probes do not prove a Google login: Google OAuth and
+TOTP require real credentials and an onboarded organization. Fake credentials
+can exercise boot and the sign-in page only, not complete authentication.
 
 ## Verified quickstart (first real deployment, 2026-09-10)
 
@@ -44,13 +122,13 @@ Env knobs that exist because this deployment found the need for them:
 
 ## Prerequisites
 
-- Docker with Compose v2 (`docker compose version`, not the standalone
+- Docker with Compose 2.27.2+ (`docker compose version`, not the standalone
   `docker-compose` v1 binary).
 - This repo (`kalos-engine`) and `kalos-web` checked out as SIBLING directories,
   e.g. both under `~/GitHub/`. `deploy/compose.yaml`'s `web.build`
   section resolves `kalos-web`'s path as `../../kalos-web` relative to this
-  file - if your checkout layout differs, that one path is the thing to
-  edit, nothing else in this pack assumes a particular layout.
+  file - if your checkout layout differs, export `KALOS_WEB_DIR` with the
+  absolute path instead.
   The web image is built from kalos-web's own `Dockerfile`, at the root of
   that checkout.
 
@@ -355,7 +433,12 @@ it only works against an open local engine; never use it in this stack.
 
 ## What was verified vs. not
 
-**Engine-token setup (this revision):** `docker compose config` resolves the
+**Local bootstrap (this revision):** the checks described under "Run locally
+with Docker" exercise real engine/web containers and JWT authentication.
+Google login, TOTP enrollment and visual UI behavior are not verified by those
+probes. The following records describe earlier revisions, not current limits.
+
+**Engine-token setup (prior manual-deployment revision):** `docker compose config` resolves the
 stack with a filled-in `.env`; a JWKS printed by kalos-web's
 `scripts/engine-jwks.mjs` from a fresh Ed25519 key was accepted by the
 engine, which then served a token signed with that key and refused an
