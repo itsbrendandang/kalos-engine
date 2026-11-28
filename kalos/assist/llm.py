@@ -19,7 +19,7 @@ import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
-from kalos.paid import PaidCallsOff, refuse_paid
+from kalos.config.paid import PaidCallsOff, refuse_paid
 from kalos.providers.info import (
     _ANTHROPIC_MODEL_ENV,
     _DEFAULT_ANTHROPIC_MODEL,

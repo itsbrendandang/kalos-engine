@@ -47,6 +47,8 @@ from types import ModuleType
 MOVED: dict[str, str] = {
     "kalos.assist.routes": "kalos.api.routers.assist",
     "kalos.assist.sop_routes": "kalos.api.routers.sop",
+    "kalos.envconfig": "kalos.config.env",
+    "kalos.paid": "kalos.config.paid",
     "kalos.portal.analysis": "kalos.analysis.run",
     "kalos.portal.analysis_parts": "kalos.analysis.parts",
     "kalos.portal.app": "kalos.api.app",

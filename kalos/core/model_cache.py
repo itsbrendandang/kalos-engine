@@ -126,7 +126,7 @@ class SurrogateCache:
     ) -> str:
         """Compute the content-addressed SHA-256 cache key for a fit configuration."""
         if engine_version is None:
-            from kalos import __version__
+            from kalos.versions import __version__
 
             engine_version = __version__
         Xa, ya, ba, cats, noise_arr = _canonical_inputs(X_fit, y_fit, bounds, cat_dims, noise)
@@ -281,7 +281,7 @@ class SurrogateCache:
         if self.max_entries <= 0:
             return None
         if engine_version is None:
-            from kalos import __version__
+            from kalos.versions import __version__
 
             engine_version = __version__
 

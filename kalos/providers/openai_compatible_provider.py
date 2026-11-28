@@ -30,7 +30,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlparse
 
-from kalos.paid import no_paid_calls
+from kalos.config.paid import no_paid_calls
 from kalos.providers.base import ProviderStatus
 from kalos.providers.text import strip_thinking
 

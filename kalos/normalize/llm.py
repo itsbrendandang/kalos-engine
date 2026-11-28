@@ -49,8 +49,8 @@ from typing import Any
 
 import pandas as pd
 
+from kalos.config.paid import no_paid_calls, refuse_paid
 from kalos.data.anonymizer import Anonymizer
-from kalos.paid import no_paid_calls, refuse_paid
 from kalos.providers.text import strip_thinking
 
 from .config import NormalizeConfig, load_config

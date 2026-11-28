@@ -21,6 +21,7 @@ from typing import IO
 import uvicorn
 
 from kalos.api.auth import AuthConfigError, get_authenticator
+from kalos.config.env import ConfigError
 from kalos.config.settings import (
     InsecureBindError,
     ProductionConfigError,
@@ -28,7 +29,6 @@ from kalos.config.settings import (
     assert_safe_exposure,
     check_env_settings,
 )
-from kalos.envconfig import ConfigError
 from kalos.jobs.runner import RunnerLocked, check_startup_config
 from kalos.runtime import engine_lock
 

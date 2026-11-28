@@ -4,8 +4,9 @@ from __future__ import annotations
 import os
 from typing import Literal
 
-from kalos.envconfig import env_enum
-from kalos.paid import no_paid_calls
+from kalos.config.env import env_enum
+from kalos.config.paid import no_paid_calls
+from kalos.providers.anthropic_provider import credentials_available
 from kalos.providers.ollama_provider import (
     OllamaProvider,
     is_loopback_url,
@@ -55,8 +56,6 @@ def model_info(*, probe: bool = False) -> dict[str, object]:
             **(OpenAICompatibleProvider().probe() if probe else {}),
         }
     if provider == "anthropic":
-        from kalos.normalize import credentials_available
-
         model = os.environ.get(_ANTHROPIC_MODEL_ENV) or _DEFAULT_ANTHROPIC_MODEL
         return {
             "provider": "anthropic",

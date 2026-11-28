@@ -16,8 +16,8 @@ import ipaddress
 import logging
 import os
 
+from kalos.config.env import ConfigError, env_enum, env_int
 from kalos.data.anonymizer import salt_configured
-from kalos.envconfig import ConfigError, env_enum, env_int
 
 log = logging.getLogger("kalos.portal")
 
