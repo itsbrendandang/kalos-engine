@@ -613,8 +613,8 @@ def _sql_strings(source: str) -> list[str]:
 
 @pytest.mark.parametrize(
     ("module_name", "min_statements"),
-    [("kalos.portal.campaign", 8), ("kalos.portal.campaign_settings", 2),
-     ("kalos.portal.clone_registry", 8)],
+    [("kalos.storage.campaign_repo", 10), ("kalos.campaigns.campaign", 0),
+     ("kalos.portal.campaign_settings", 2), ("kalos.portal.clone_registry", 8)],
 )
 def test_store_source_never_queries_a_tenant_table_without_tenant(module_name, min_statements):
     import importlib
