@@ -11,7 +11,7 @@ Newest first.
 
 ### Fixed - local Docker origins follow the configured port
 
-- Generated auth, public and CORS origins honor `KALOS_WEB_PORT` (default 3000), so the printed URL and invitation links match the published port. Existing explicitly configured origins are preserved.
+- Generated auth, public and CORS origins honor `KALOS_WEB_PORT` (default 3000), including on subsequent runs when the port changes, so the printed URL and invitation links match the published port. Bare `http://localhost:<port>` origins are locally managed; custom origins are preserved.
 
 ### Added - prediction history and the prospective track record (schema v8, BRE-32)
 

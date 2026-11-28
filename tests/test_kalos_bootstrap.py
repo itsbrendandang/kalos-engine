@@ -118,6 +118,27 @@ def test_configured_origins_are_not_replaced_by_web_port_default(tmp_path):
     assert (tmp_path / ".env").read_text().startswith(original)
 
 
+@pytest.mark.parametrize("port", ["", "3000"])
+def test_generated_origins_follow_port_changes_on_subsequent_runs(tmp_path, port):
+    (tmp_path / ".env").touch()
+    bootstrap(tmp_path, "KALOS_WEB_PORT=3001\n")
+    bootstrap(tmp_path, f"KALOS_WEB_PORT={port}\n")
+    values = read_env(tmp_path)
+    for key in ("BETTER_AUTH_URL", "KALOS_PUBLIC_URL", "KALOS_CORS_ORIGINS"):
+        assert unquote(values, key) == "http://localhost:3000"
+    before = (tmp_path / ".env").read_bytes()
+    bootstrap(tmp_path, f"KALOS_WEB_PORT={port}\n")
+    assert (tmp_path / ".env").read_bytes() == before
+
+
+@pytest.mark.parametrize("origin", ["https://localhost:3001", "http://localhost:3001/custom", "http://127.0.0.1:3001", "http://app.example.com:3001"])
+def test_custom_origin_shapes_are_not_rewritten(tmp_path, origin):
+    original = f"BETTER_AUTH_URL='{origin}'\nKALOS_PUBLIC_URL='{origin}'\nKALOS_CORS_ORIGINS='{origin}'\n"
+    (tmp_path / ".env").write_text(original)
+    bootstrap(tmp_path, "KALOS_WEB_PORT=3000\n")
+    assert (tmp_path / ".env").read_text().startswith(original)
+
+
 @pytest.mark.parametrize("damage", ["foreign-key", "wrong-kid", "invalid-json"])
 def test_repairs_jwks_from_private_key_and_kid(tmp_path, damage):
     (tmp_path / ".env").touch()

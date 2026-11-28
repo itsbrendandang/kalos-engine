@@ -12,10 +12,13 @@ process.stdin.on('end', () => {
   }));
   const envPath = `${directory}/.env`;
   const original = fs.readFileSync(envPath, 'utf8');
+  const localOrigin = `http://localhost:${effective.KALOS_WEB_PORT || '3000'}`;
   const localGoogle = 'google-sign-in-not-configured';
   const googleLabel = '# Inert local value: Google sign-in is not configured.\n';
   let updated = original.replace(/^[ \t]*(?:export[ \t]+)?(GOOGLE_CLIENT_ID|GOOGLE_CLIENT_SECRET)[ \t]*=[ \t]*(?:'[ \t]*'|"[ \t]*")?[ \t]*(?:#.*)?\r?$/gm,
     (_, key) => `${googleLabel}${key}='${localGoogle}'`);
+  updated = updated.replace(/^([ \t]*(?:export[ \t]+)?(?:BETTER_AUTH_URL|KALOS_PUBLIC_URL|KALOS_CORS_ORIGINS)[ \t]*=[ \t]*)(['"]?)(http:\/\/localhost:\d+)\2([ \t]*(?:#.*)?\r?)$/gm,
+    (_, assignment, quote, origin, suffix) => `${assignment}${quote}${localOrigin}${quote}${suffix}`);
   const present = new Set([...original.matchAll(/^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=/gm)].map(match => match[1]));
   const secret = () => crypto.randomBytes(32).toString('hex');
   const privatePath = `${directory}/secrets/engine-jwt-ed25519.pem`;
@@ -62,7 +65,6 @@ process.stdin.on('end', () => {
     own(tenantsPath);
   }
   const token = effective.KALOS_ENGINE_TOKEN || secret();
-  const localOrigin = `http://localhost:${effective.KALOS_WEB_PORT || '3000'}`;
   const defaults = {
     KALOS_ENGINE_JWT_KID: kid,
     KALOS_ANON_SALT: secret(), BETTER_AUTH_SECRET: secret(),

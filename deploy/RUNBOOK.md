@@ -33,8 +33,8 @@ Existing checkouts are never updated or switched automatically. Export
 `KALOS_WEB_DIR` when running Compose directly with a non-sibling checkout too.
 
 The script creates or backfills `deploy/.env` one missing entry at a time,
-without replacing configured values, except blank Google entries as described
-below. It generates a Better
+without replacing configured values, except blank Google entries and managed
+localhost origins as described below. It generates a Better
 Auth secret, anonymization salt, local URLs/CORS, an optional ops token
 (`KALOS_ENGINE_TOKEN`, with matching SHA-256 `KALOS_AUTH_TOKENS`) and these files:
 
@@ -77,10 +77,11 @@ sets `AUTH_TRUSTED_PROXIES=none` and `AUTH_ACCEPT_NO_PROXY=1` for loopback-only
 use; Compose supplies no permissive defaults. Do not reuse those settings for
 a publicly reachable deployment. Torch threads default to `0` (unpinned);
 `KALOS_ENGINE_CPUS=0` means no CPU quota; set a positive value to limit CPUs.
-Set `KALOS_WEB_PORT` before the first run (environment or `.env`) to change the
-published port. Generated auth/public/CORS origins and the printed URL use that
-port (default 3000). Existing explicit origins are preserved; when changing the
-port later, update those origins and the Google redirect URI too if applicable.
+Set `KALOS_WEB_PORT` (environment or `.env`) to change the published port.
+Generated auth/public/CORS origins and the printed URL follow that port on
+every run (default 3000). Bare `http://localhost:<port>` origins are locally
+managed; other origins (custom hosts, HTTPS, paths or CORS lists) are preserved.
+Update custom origins and the Google redirect URI yourself if applicable.
 
 ```bash
 ./scripts/kalos-up.sh --engine-only  # engine + backup; no web checkout or clone
