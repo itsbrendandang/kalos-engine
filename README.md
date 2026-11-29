@@ -21,6 +21,8 @@ This repository is the engine: a Python package and a FastAPI service with no UI
 The scientist-facing app is [kalos-web](https://github.com/itsbrendandang/kalos-web).
 It is early software, run self-hosted. It has not been validated in a live lab.
 
+**Contents:** [Status](#status) · [Quick start](#quick-start) · [API overview](#api-overview) · [Architecture](#architecture) · [Validation and its limits](#validation-and-its-limits) · [Deployment](#deployment) · [Development](#development) · [Language models](#language-models) · [Related repositories](#related-repositories)
+
 ## Status
 
 **Works today (on `main`, with tests):**
@@ -140,7 +142,7 @@ test keeps it equal to the code). `{id}` is a campaign id.
 | Jobs | `POST .../{id}/jobs` (upload), `POST .../{id}/reanalyze/jobs`, `GET .../{id}/jobs`, `GET /api/jobs/{job_id}`, `POST /api/jobs/{job_id}/cancel` | read / write | [`docs/JOBS.md`](docs/JOBS.md) |
 | Stages and gates | `GET`/`PUT .../{id}/stages`, `GET .../{id}/gates`, `PUT .../{id}/gates/{gate}`, `GET .../{id}/gates/{gate}/history` | read / write | [`docs/CAMPAIGNS_API.md`](docs/CAMPAIGNS_API.md) |
 | Exports | `GET .../{id}/export/rows`, `GET .../{id}/results/history` | read | [`docs/CAMPAIGNS_API.md`](docs/CAMPAIGNS_API.md) |
-| Operating ranges | `GET`/`POST .../{id}/operating-ranges` (both refit the model) | write | `kalos/portal/operating_ranges.py` |
+| Operating ranges | `GET`/`POST .../{id}/operating-ranges` (both refit the model) | write | `kalos/analysis/operating_ranges.py` |
 | Clones | `GET .../{id}/clones`, `GET .../{id}/clones/summary`, `PUT .../{id}/clones/{label}`, `GET`/`POST .../{id}/clones/{label}/titer-history` | read / write | [`docs/CLONES.md`](docs/CLONES.md) |
 | Scale-up | `POST /api/scale/readout` (HTML), `POST /api/scale/readout.json` | write | [`docs/SCALE_READOUT.md`](docs/SCALE_READOUT.md) |
 | Assistant | `/api/assist/next`, `/ask`, `/index/*`, `/sop/*`, `GET .../{id}/search` (semantic search), `POST .../{id}/setup/suggestions` | read / write | [`docs/ASSISTANT.md`](docs/ASSISTANT.md) |
@@ -177,11 +179,14 @@ browser ── kalos-web (Next.js, sign-in, proxy) ──EdDSA JWT──▶ kalo
               └── run in the request, or as a background job in a local worker process
 ```
 
-- `kalos/core/`: GP surrogate, acquisition, grouped CV, conformal bands, gates.
-- `kalos/portal/`: the FastAPI service, campaigns, jobs, auth, storage.
-- `kalos/validation/`, `kalos/normalize/`: data checks, units and header mapping.
-- `kalos/scale/`, `kalos/assist/`: scale-up readout and the grounded assistant.
+- `kalos/core/`: GP surrogate, acquisition, grouped CV, conformal bands, feasibility gates.
+- `kalos/analysis/`: analysis pipeline, operating ranges, visualization helpers, trust policy (`kalos/portal/analysis.py` orchestrator).
+- `kalos/api/`, `kalos/campaigns/`, `kalos/jobs/`: FastAPI routers, campaign state & stage-gate service, background worker runner.
+- `kalos/storage/`, `kalos/config/`, `kalos/runtime/`: SQLite schema & versioned migrations (`kalos/storage/migrations/`), env/paid-call config, thread/slot limits.
+- `kalos/validation/`, `kalos/normalize/`: data checks, unit bounds, and header mapping.
+- `kalos/scale/`, `kalos/assist/`, `kalos/providers/`: scale-up readout, grounded assistant (`embeddings.sqlite`), local/cloud LLM providers.
 - `kalos/kit/`: torch-free helpers (splits, drivers, conformal, gates, anonymizer).
+- `kalos/portal/`: compatibility shims (`kalos._moved`) forwarding legacy imports to the target layer packages.
 - `kalos/bench/`: benchmark harness and the planted-fault suite (`kalos/bench/faults/`).
   `experiments/` is research code outside the package.
 
@@ -310,6 +315,12 @@ For LM Studio or llama.cpp, start its OpenAI-compatible server and set
 supports assistant chat; normalization stays offline. A remote URL sends your
 prompts to that host. See [assistant settings](docs/ASSISTANT.md).
 
+
+## Related repositories
+
+- **[kalos-web](https://github.com/itsbrendandang/kalos-web)** — Next.js scientist-facing workbench talking to `kalos-engine` over an authenticated proxy.
+- **[research-agent](https://github.com/itsbrendandang/research-agent)** — Long-running AI scientist (PaperQA2 + Docker sandbox) that reads campaign exports and exports `kalos-literature/1` packs.
+- **kalos-workspace** *(private)* — Working notes, reviews, plans, and cross-machine handoff.
 
 ## License
 
