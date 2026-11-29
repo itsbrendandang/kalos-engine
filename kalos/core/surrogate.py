@@ -296,10 +296,10 @@ def _multi_start_fit(mll, *, restarts: int, seed: int) -> tuple[dict, object]:
     default start wins the returned model is the untouched first-fit object.
     (Measured: even reloading identical parameters with `load_state_dict` moved
     the downstream acquisition optimum, so the default path must not be
-    touched.) The extra starts also run inside `fork_rng` with the numpy state
-    restored, so the global RNGs after this call match a one-start fit. A
-    restart that fails numerically is skipped and recorded as None; the default
-    start failing raises as before."""
+    touched.) Each restart uses an explicit local `torch.Generator` seeded with
+    `seed + k` and does not touch global torch or numpy RNG state. A restart
+    that fails numerically is skipped and recorded as None; the default start
+    failing raises as before."""
     model = mll.model
     pristine = copy.deepcopy(model)
     t0 = time.perf_counter()
@@ -308,22 +308,19 @@ def _multi_start_fit(mll, *, restarts: int, seed: int) -> tuple[dict, object]:
     best_model = model
     values: list[float | None] = [round(best_val, 6)]
     chosen = 0
-    np_state = np.random.get_state()
-    with torch.random.fork_rng():
-        for k in range(1, restarts):
-            cand = copy.deepcopy(pristine)
-            cand_mll = ExactMarginalLogLikelihood(cand.likelihood, cand)
-            _randomize_hyperparameters(cand, torch.Generator().manual_seed(seed + k))
-            try:
-                rec = dict(_fit_mll_with_retry(cand_mll))
-            except FitError:
-                values.append(None)
-                continue
-            val = _mll_value(cand_mll)
-            values.append(round(val, 6))
-            if val > best_val + 1e-6:
-                best, best_val, chosen, best_model = rec, val, k, cand
-    np.random.set_state(np_state)
+    for k in range(1, restarts):
+        cand = copy.deepcopy(pristine)
+        cand_mll = ExactMarginalLogLikelihood(cand.likelihood, cand)
+        _randomize_hyperparameters(cand, torch.Generator().manual_seed(seed + k))
+        try:
+            rec = dict(_fit_mll_with_retry(cand_mll))
+        except FitError:
+            values.append(None)
+            continue
+        val = _mll_value(cand_mll)
+        values.append(round(val, 6))
+        if val > best_val + 1e-6:
+            best, best_val, chosen, best_model = rec, val, k, cand
     best_model.eval()
     return {
         **best,

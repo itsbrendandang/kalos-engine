@@ -37,6 +37,7 @@ def _build_svgp_botorch_model(
     *,
     yvar_std: Any = None,
     fixed_noise_std_val: float | None = None,
+    seed: int = 0,
 ):
     """Build the GPyTorch `ApproximateGP` + BoTorch `ApproximateGPyTorchModel`."""
     import gpytorch
@@ -51,9 +52,31 @@ def _build_svgp_botorch_model(
 
     d = int(inducing_points.shape[-1])
 
+    class _SeededCholeskyVariationalDistribution(CholeskyVariationalDistribution):
+        """`CholeskyVariationalDistribution` initialized with a local `torch.Generator`
+        so the first forward pass does not draw from or mutate global torch RNG."""
+
+        def __init__(self, num_inducing_points: int, *, init_seed: int) -> None:
+            super().__init__(num_inducing_points)
+            self._init_seed = int(init_seed)
+
+        def initialize_variational_distribution(self, prior_dist) -> None:
+            gen = torch.Generator(device=prior_dist.mean.device).manual_seed(self._init_seed)
+            noise = torch.randn(
+                prior_dist.mean.shape,
+                generator=gen,
+                dtype=prior_dist.mean.dtype,
+                device=prior_dist.mean.device,
+            )
+            self.variational_mean.data.copy_(prior_dist.mean)
+            self.variational_mean.data.add_(noise, alpha=self.mean_init_std)
+            self.chol_variational_covar.data.copy_(
+                prior_dist.lazy_covariance_matrix.cholesky().to_dense()
+            )
+
     class _SVGP(ApproximateGP):
-        def __init__(self, z: torch.Tensor) -> None:
-            vd = CholeskyVariationalDistribution(z.size(0))
+        def __init__(self, z: torch.Tensor, *, init_seed: int) -> None:
+            vd = _SeededCholeskyVariationalDistribution(z.size(0), init_seed=init_seed)
             vs = VariationalStrategy(self, z, vd, learn_inducing_locations=True)
             super().__init__(vs)
             self.mean_module = gpytorch.means.ConstantMean()
@@ -118,7 +141,7 @@ def _build_svgp_botorch_model(
                 posterior_transform=posterior_transform,
             )
 
-    gp = _SVGP(inducing_points)
+    gp = _SVGP(inducing_points, init_seed=int(seed))
     if yvar_std is not None:
         likelihood: Any = FixedNoiseGaussianLikelihood(noise=yvar_std, learn_additional_noise=False)
     else:
@@ -201,47 +224,46 @@ class SparseVariationalSurrogate:
         with torch.no_grad():
             Xt_norm = in_tf(Xt)
 
-        with torch.random.fork_rng(devices=[]):
-            torch.manual_seed(int(seed))
-            inducing = _select_inducing_points(Xt_norm, int(num_inducing), int(seed))
-            m_inducing = int(inducing.shape[0])
-            botorch_model, gp, likelihood = _build_svgp_botorch_model(
-                inducing,
-                in_tf,
-                out_tf,
-                yvar_std=yvar_std_1d,
-                fixed_noise_std_val=fixed_std_val,
-            )
-            botorch_model.to(dtype=DTYPE, device=DEVICE)
-            gp.train()
-            likelihood.train()
+        inducing = _select_inducing_points(Xt_norm, int(num_inducing), int(seed))
+        m_inducing = int(inducing.shape[0])
+        botorch_model, gp, likelihood = _build_svgp_botorch_model(
+            inducing,
+            in_tf,
+            out_tf,
+            yvar_std=yvar_std_1d,
+            fixed_noise_std_val=fixed_std_val,
+            seed=int(seed),
+        )
+        botorch_model.to(dtype=DTYPE, device=DEVICE)
+        gp.train()
+        likelihood.train()
 
-            params: list[dict[str, Any]] = [{"params": gp.parameters()}]
-            if yvar_std_1d is None:
-                params.append({"params": likelihood.parameters()})
-            optimizer = torch.optim.Adam(params, lr=float(lr))
-            mll = VariationalELBO(likelihood, gp, num_data=n)
+        params: list[dict[str, Any]] = [{"params": gp.parameters()}]
+        if yvar_std_1d is None:
+            params.append({"params": likelihood.parameters()})
+        optimizer = torch.optim.Adam(params, lr=float(lr))
+        mll = VariationalELBO(likelihood, gp, num_data=n)
 
-            batch_size = min(256, n)
-            gen = torch.Generator(device=DEVICE).manual_seed(int(seed))
-            final_elbo = float("nan")
-            for _ in range(int(max_iter)):
-                if batch_size < n:
-                    b_idx = torch.randint(0, n, (batch_size,), generator=gen, device=DEVICE)
-                    xb = Xt_norm[b_idx]
-                    yb = yt_std_1d[b_idx]
-                    nb = yvar_std_1d[b_idx] if yvar_std_1d is not None else None
-                else:
-                    xb = Xt_norm
-                    yb = yt_std_1d
-                    nb = yvar_std_1d
-                optimizer.zero_grad()
-                out = gp(xb)
-                elbo = mll(out, yb, noise=nb) if nb is not None else mll(out, yb)
-                loss = -elbo
-                loss.backward()
-                optimizer.step()
-                final_elbo = float(elbo.detach().item())
+        batch_size = min(256, n)
+        gen = torch.Generator(device=DEVICE).manual_seed(int(seed))
+        final_elbo = float("nan")
+        for _ in range(int(max_iter)):
+            if batch_size < n:
+                b_idx = torch.randint(0, n, (batch_size,), generator=gen, device=DEVICE)
+                xb = Xt_norm[b_idx]
+                yb = yt_std_1d[b_idx]
+                nb = yvar_std_1d[b_idx] if yvar_std_1d is not None else None
+            else:
+                xb = Xt_norm
+                yb = yt_std_1d
+                nb = yvar_std_1d
+            optimizer.zero_grad()
+            out = gp(xb)
+            elbo = mll(out, yb, noise=nb) if nb is not None else mll(out, yb)
+            loss = -elbo
+            loss.backward()
+            optimizer.step()
+            final_elbo = float(elbo.detach().item())
 
         botorch_model.eval()
         self.model = botorch_model

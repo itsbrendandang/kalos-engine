@@ -87,24 +87,21 @@ def _multi_start_fit_list(
     best_model = model
     values: list[float | None] = [round(best_val, 6)]
     chosen = 0
-    np_state = np.random.get_state()
-    with torch.random.fork_rng(devices=[]):
-        for k in range(1, restarts):
-            cand = copy.deepcopy(pristine)
-            cand_mll = SumMarginalLogLikelihood(cand.likelihood, cand)
-            gen = torch.Generator().manual_seed(seed + k)
-            for sub in cand.models:
-                _randomize_hyperparameters(sub, gen)
-            try:
-                rec = dict(_fit_mll_with_retry(cand_mll))
-            except FitError:
-                values.append(None)
-                continue
-            val = _sum_mll_value(cand_mll)
-            values.append(round(val, 6))
-            if val > best_val + 1e-6:
-                best, best_val, chosen, best_model = rec, val, k, cand
-    np.random.set_state(np_state)
+    for k in range(1, restarts):
+        cand = copy.deepcopy(pristine)
+        cand_mll = SumMarginalLogLikelihood(cand.likelihood, cand)
+        gen = torch.Generator().manual_seed(seed + k)
+        for sub in cand.models:
+            _randomize_hyperparameters(sub, gen)
+        try:
+            rec = dict(_fit_mll_with_retry(cand_mll))
+        except FitError:
+            values.append(None)
+            continue
+        val = _sum_mll_value(cand_mll)
+        values.append(round(val, 6))
+        if val > best_val + 1e-6:
+            best, best_val, chosen, best_model = rec, val, k, cand
     best_model.eval()
     return {
         **best,
@@ -298,6 +295,38 @@ class MultiObjectiveSurrogate:
         return rp_signed * signs
 
 
+def _prune_baseline_mo(
+    model: ModelListGP,
+    X: torch.Tensor,
+    ref_point: torch.Tensor,
+    *,
+    seed: int,
+    num_samples: int = 2048,
+) -> torch.Tensor:
+    """Seeded multi-objective baseline pruning without touching global torch RNG.
+
+    Matches BoTorch's `prune_inferior_points_multi_objective` logic using an
+    explicitly seeded `SobolQMCNormalSampler`. Falls back to `X` if no point
+    dominates the reference point in any sample.
+    """
+    if X.shape[0] <= 1:
+        return X
+    with torch.no_grad():
+        posterior = model.posterior(X)
+        sampler = SobolQMCNormalSampler(
+            sample_shape=torch.Size([num_samples]), seed=int(seed)
+        )
+        samples = sampler(posterior)
+        pareto_mask = is_non_dominated(samples, deduplicate=False) & (
+            samples > ref_point
+        ).all(dim=-1)
+        probs = pareto_mask.to(dtype=X.dtype).mean(dim=0)
+        idcs = probs.nonzero().view(-1)
+    if idcs.numel() == 0:
+        return X
+    return X[idcs]
+
+
 def propose_multiobjective(
     surrogate: MultiObjectiveSurrogate,
     bounds,
@@ -316,16 +345,17 @@ def propose_multiobjective(
 ) -> np.ndarray:
     """Return q proposed points (q x d) that best expand the Pareto front.
 
-    `seed` governs the stochastic work: the qLogNEHVI sampler's Sobol draws
-    (`SobolQMCNormalSampler(seed=seed)`) and the multi-start acquisition
-    optimization's raw-sample initial conditions inside `optimize_acqf`. `None`
-    (the default) seeds nothing here, byte-identical to the historical
-    behavior - reproducibility remains the caller's responsibility via seeding
-    the global torch RNG beforehand, as the portal and bench already do. When
-    given, the seed is applied inside `torch.random.fork_rng()`, which snapshots
-    the caller's RNG state and restores it on exit, so a seeded call is
-    reproducible without clobbering the caller's global RNG state as a side
-    effect.
+    `seed` governs the stochastic work: baseline pruning, the qLogNEHVI
+    sampler's Sobol draws (`SobolQMCNormalSampler(seed=seed)`), and the
+    multi-start acquisition optimization's initial conditions inside
+    `optimize_acqf` / `optimize_acqf_mixed` (`options={"seed": seed, "topn": True}`).
+    `None` (the default) leaves these unseeded, preserving the historical
+    contract where callers seed global torch RNG beforehand. When `seed` is
+    given, continuous and exact-mixed paths use explicit local seeds without
+    touching process-global torch/numpy RNG state. (Note: BoTorch's
+    `optimize_acqf_mixed_alternating`, reached only when categorical
+    combinations exceed `MAX_MIXED_COMBOS`, does not accept a seed option in
+    BoTorch 0.18 and still draws from global torch RNG.)
 
     Every returned coordinate is clamped into `[lower, upper]` per feature so a
     proposal can never fall outside the observed design box. This mirrors the
@@ -372,16 +402,29 @@ def propose_multiobjective(
 
     def _run_acqf_optimization() -> torch.Tensor:
         clear_stale_extension_lock()  # an abandoned JIT lock would block the fused-kernel load
+        if seed is not None:
+            assert surrogate.model is not None and surrogate._X is not None
+            X_baseline = _prune_baseline_mo(
+                surrogate.model, surrogate._X, rp_t, seed=int(seed)
+            )
+            prune_baseline = False
+        else:
+            X_baseline = surrogate._X
+            prune_baseline = True
         acq_kwargs: dict = {
             "model": surrogate.model,
             "ref_point": rp_t,
-            "X_baseline": surrogate._X,
-            "prune_baseline": True,
+            "X_baseline": X_baseline,
+            "prune_baseline": prune_baseline,
             "sampler": SobolQMCNormalSampler(sample_shape=torch.Size([mc_samples]), seed=seed),
         }
         if X_pending is not None:
             acq_kwargs["X_pending"] = X_pending
         acq = qLogNoisyExpectedHypervolumeImprovement(**acq_kwargs)
+
+        opt_seed_kwargs: dict = (
+            {"options": {"seed": int(seed), "topn": True}} if seed is not None else {}
+        )
 
         if free_cats:
             n_combos = 1
@@ -392,7 +435,7 @@ def propose_multiobjective(
                     {**fixed, **{dim: float(code) for dim, code in zip(free_cats, combo)}}
                     for combo in itertools.product(*(range(max(k, 1)) for k in free_cards))
                 ]
-                opt_kwargs: dict = {}
+                opt_kwargs: dict = dict(opt_seed_kwargs)
                 if ineq:
                     opt_kwargs["inequality_constraints"] = ineq
                 candidates, _ = optimize_acqf_mixed(
@@ -414,6 +457,8 @@ def propose_multiobjective(
                 opt_kwargs["fixed_features"] = fixed
             if ineq:
                 opt_kwargs["inequality_constraints"] = ineq
+            # Note: BoTorch 0.18's `optimize_acqf_mixed_alternating` does not
+            # accept a `seed` option and still draws from global torch RNG.
             candidates, _ = optimize_acqf_mixed_alternating(
                 acq_function=acq,
                 bounds=b,
@@ -425,7 +470,7 @@ def propose_multiobjective(
             )
             return candidates
 
-        opt_kwargs = {}
+        opt_kwargs = dict(opt_seed_kwargs)
         if ineq:
             opt_kwargs["inequality_constraints"] = ineq
         if fixed:
@@ -440,15 +485,7 @@ def propose_multiobjective(
         )
         return candidates
 
-    if seed is None:
-        candidates = _run_acqf_optimization()
-    else:
-        # devices=[] restricts the fork to CPU RNG state (DEVICE is always CPU
-        # here), avoiding an unnecessary probe of CUDA RNG state on machines
-        # without a GPU.
-        with torch.random.fork_rng(devices=[]):
-            torch.manual_seed(seed)
-            candidates = _run_acqf_optimization()
+    candidates = _run_acqf_optimization()
     out = np.clip(candidates.detach().cpu().numpy(), lower, upper)
     for j in cats:
         out[:, j] = np.rint(out[:, j])
