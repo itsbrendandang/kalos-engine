@@ -10,11 +10,9 @@ and re-exports legacy helpers imported by callers and tests.
 from __future__ import annotations
 
 import contextlib
-import threading
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from typing import Any
 
-import numpy as np
 import pandas as pd
 
 from kalos.analysis.parts.anonymize import (
@@ -97,24 +95,19 @@ __all__ = [
 # NOTE: `kalos.core.evaluation`, `kalos.core.optimize`, `kalos.core.surrogate`,
 # and `torch` are intentionally NOT imported at module level here or in
 # `kalos.analysis.stages.*` so importing `kalos.portal.analysis` stays torch-free.
-_RNG_LOCK = threading.RLock()
 PROPOSAL_FIT_RESTARTS = 3
 
 
 @contextlib.contextmanager
-def _seeded_analysis(seed: int = ANALYZE_SEED) -> Iterator[None]:
-    """Run one analysis with torch and numpy seeded to `seed`, then restore them."""
-    import torch  # local: deferred to keep portal boot torch-free
+def _seeded_analysis(seed: int = ANALYZE_SEED) -> Iterator[int]:
+    """Lock-free execution scope for a seeded analysis.
 
-    with _RNG_LOCK:
-        np_state = np.random.get_state()
-        try:
-            with torch.random.fork_rng(devices=[]):
-                torch.manual_seed(seed)
-                np.random.seed(seed)
-                yield
-        finally:
-            np.random.set_state(np_state)
+    All stochastic analysis stages use explicit local RNGs (`np.random.default_rng`,
+    `torch.Generator`, seeded BoTorch samplers/initializers) rather than mutating
+    process-global numpy/torch RNG state, so concurrent analyses across threads
+    run in parallel without a global lock.
+    """
+    yield int(seed)
 
 
 def _analyze(
@@ -157,11 +150,11 @@ def _analyze_body(
     user_target_unit: str | None = None,
     setup: Mapping[str, Any] | None = None,
 ) -> dict:
-    """Orchestrate the five analysis stages in fixed RNG-preserving order.
+    """Orchestrate the five analysis stages deterministically and lock-free.
 
-    Only the RNG-consuming ML stages (trust, drivers, propose, explain,
-    post-fit diagnostics) hold `_RNG_LOCK` via `_seeded_analysis`; data
-    preparation and final assembly run lock-free.
+    Every stochastic operation receives an explicit local seed rather than
+    mutating process-global torch/numpy RNG state, allowing concurrent
+    analyses across worker threads to overlap without serialization.
     """
     _progress = progress if progress is not None else (lambda _stage, _fraction: None)
     prep = prepare_analysis(

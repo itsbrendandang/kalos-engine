@@ -566,7 +566,6 @@ def fit_and_score(plan: FitPlan, cache_dir: Path | None = None) -> dict[str, Any
     from kalos.analysis.run import (
         ANALYZE_SEED,
         PROPOSAL_FIT_RESTARTS,
-        _seeded_analysis,
     )
     from kalos.core.surrogate import FitError, Surrogate, proposal_restarts
 
@@ -613,12 +612,11 @@ def fit_and_score(plan: FitPlan, cache_dir: Path | None = None) -> dict[str, Any
         )
     if model is None:
         try:
-            with _seeded_analysis(ANALYZE_SEED):
-                model = Surrogate().fit(
-                    X_fit, y_fit, bounds=bounds, noise=noise_arg, cat_dims=cat_dims,
-                    check_conditioning=True,
-                    restarts=restarts, restart_seed=ANALYZE_SEED,
-                )
+            model = Surrogate().fit(
+                X_fit, y_fit, bounds=bounds, noise=noise_arg, cat_dims=cat_dims,
+                check_conditioning=True,
+                restarts=restarts, restart_seed=ANALYZE_SEED,
+            )
         except (FitError, ValueError) as exc:
             raise NotComputed(
                 "model_fit_failed", "the model could not be refit on the campaign's rows",
