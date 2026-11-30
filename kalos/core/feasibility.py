@@ -19,6 +19,7 @@ from collections.abc import Sequence
 from typing import Any
 
 import numpy as np
+from scipy.special import expit
 from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import roc_auc_score
 from sklearn.model_selection import StratifiedGroupKFold, StratifiedKFold
@@ -80,6 +81,7 @@ class FeasibilityClassifier:
         self._pipeline: Pipeline | None = None
         self._scaler: StandardScaler | None = None
         self._clf: LogisticRegression | None = None
+        self._prior_logit_shift: float = 0.0
         self._fallback: bool = True
 
     @property
@@ -122,8 +124,16 @@ class FeasibilityClassifier:
             self._pipeline = None
             self._scaler = None
             self._clf = None
+            self._prior_logit_shift = 0.0
             return self
         self._fallback = False
+        # Analytical Bayes prior-odds intercept correction for `class_weight="balanced"`:
+        # balanced reweighting shifts the log-odds intercept by -log(n_pos / n_neg), so
+        # adding +log(n_pos / n_neg) back restores calibrated P(feasible) matching the
+        # empirical base rate while preserving minority-class recall during training.
+        n_neg = int(counts[0]) if len(counts) > 0 else 0
+        n_pos = int(counts[1]) if len(counts) > 1 else 0
+        self._prior_logit_shift = float(np.log(n_pos / n_neg)) if (n_pos > 0 and n_neg > 0) else 0.0
         if not self._cat_dims:
             self._scaler = None
             self._clf = None
@@ -158,16 +168,17 @@ class FeasibilityClassifier:
         if not self._cat_dims:
             if self._pipeline is None:
                 return np.ones(n, dtype=float)
-            proba = self._pipeline.predict_proba(Xa)
+            logit = np.asarray(self._pipeline.decision_function(Xa), dtype=float).reshape(-1)
             classes = self._pipeline.named_steps["clf"].classes_
         else:
             if self._clf is None:
                 return np.ones(n, dtype=float)
             X_enc = self._encode_mixed(Xa, fit_scaler=False)
-            proba = self._clf.predict_proba(X_enc)
+            logit = np.asarray(self._clf.decision_function(X_enc), dtype=float).reshape(-1)
             classes = self._clf.classes_
-        pos_idx = int(np.where(classes == 1)[0][0])
-        return np.asarray(proba[:, pos_idx], dtype=float).reshape(-1)
+        if len(classes) >= 2 and int(classes[0]) == 1:
+            logit = -logit
+        return np.asarray(expit(logit + self._prior_logit_shift), dtype=float).reshape(-1)
 
     @property
     def fitted(self) -> bool:
@@ -209,7 +220,7 @@ class FeasibilityClassifier:
         mean = np.asarray(scaler.mean_, dtype=float).reshape(-1)
         scale = np.asarray(scaler.scale_, dtype=float).reshape(-1)
         coef = np.asarray(clf.coef_, dtype=float).reshape(-1)
-        intercept = float(np.asarray(clf.intercept_, dtype=float).reshape(-1)[0])
+        intercept = float(np.asarray(clf.intercept_, dtype=float).reshape(-1)[0]) + self._prior_logit_shift
         return mean, scale, coef, intercept
 
     def torch_gate_spec(self) -> dict[str, Any]:
@@ -247,7 +258,7 @@ class FeasibilityClassifier:
         else:
             mean = np.empty(0, dtype=float)
             scale = np.empty(0, dtype=float)
-        intercept = float(np.asarray(self._clf.intercept_, dtype=float).reshape(-1)[0])
+        intercept = float(np.asarray(self._clf.intercept_, dtype=float).reshape(-1)[0]) + self._prior_logit_shift
         return {
             "cont_dims": list(self._cont_dims),
             "mean": mean,

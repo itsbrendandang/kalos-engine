@@ -380,6 +380,7 @@ class WarpedSparseGP:
         self._S_laplace: np.ndarray | None = None
         self._is_laplace: bool = False
         self._fixed_noise: bool = False
+        self._fixed_noise_orig_var: float = 0.0
         self._active_input_warp: bool = False
 
         self.fit_diagnostics: dict[str, Any] = {}
@@ -1089,6 +1090,9 @@ class WarpedSparseGP:
         self._censored_mask = censored
         self._lod = lod_arr
         self._fixed_noise = noise_arr is not None
+        self._fixed_noise_orig_var = (
+            float(np.median(noise_arr)) if noise_arr is not None and noise_arr.size else 0.0
+        )
 
         self._m = float(fit_state["m"])
         self._log_sf = float(fit_state["log_sf"])
@@ -1169,15 +1173,26 @@ class WarpedSparseGP:
             )
             cov_std = K_ss - v.T @ v
 
+        mean_g = self._g_mean + self._g_std * mean_std
         cov_std = 0.5 * (cov_std + cov_std.T)
         if observation_noise and not self._fixed_noise:
             sn2 = float(np.exp(2.0 * self._log_sn))
             cov_std[np.diag_indices(Xq.shape[0])] += sn2
         elif observation_noise and self._fixed_noise:
-            # Small floor when fixed training noise was supplied without test noise
-            cov_std[np.diag_indices(Xq.shape[0])] += 1e-6
+            if self.use_output_warp:
+                y_hat_pos = _boxcox_inverse(mean_g, self._lam, self._max_y_pos)
+                deriv = np.power(np.maximum(y_hat_pos, 1e-12), self._lam - 1.0)
+                obs_var_std = np.maximum(
+                    self._fixed_noise_orig_var * (deriv / self._g_std) ** 2, 1e-6
+                )
+            else:
+                obs_var_std = np.full(
+                    Xq.shape[0],
+                    max(self._fixed_noise_orig_var / (self._g_std * self._g_std), 1e-6),
+                    dtype=np.float64,
+                )
+            cov_std[np.diag_indices(Xq.shape[0])] += obs_var_std
 
-        mean_g = self._g_mean + self._g_std * mean_std
         scale2 = self._g_std * self._g_std
         cov_g = scale2 * cov_std
         # Ensure PSD against tiny float64 roundoff

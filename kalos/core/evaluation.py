@@ -9,7 +9,8 @@ more precise than it is, so `grouped_cv_report` is the number to quote.
 """
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -92,6 +93,7 @@ def _oof(
     X, y, groups, n_splits, bounds, cat_dims=None, shuffle: bool = False, random_state: int = 42,
     index_out: list[int] | None = None, fold_out: list[int] | None = None,
     n_workers: int = 1,
+    surrogate_factory: Callable[[], Any] | None = None,
 ):
     """Pooled out-of-fold predictions under one fixed normalization box.
     Returns (pred, std, actual, group, n_folds).
@@ -134,7 +136,8 @@ def _oof(
 
     def _fit_fold(split: tuple[np.ndarray, np.ndarray]) -> tuple[np.ndarray, np.ndarray]:
         tr, te = split
-        s = Surrogate().fit(X[tr], y[tr], bounds=bounds, cat_dims=cat_dims)
+        factory = surrogate_factory if surrogate_factory is not None else Surrogate
+        s = factory().fit(X[tr], y[tr], bounds=bounds, cat_dims=cat_dims)
         mean, std = s.posterior(X[te], observation_noise=True)
         return np.asarray(mean).ravel(), np.asarray(std).ravel()
 
@@ -183,6 +186,7 @@ def grouped_cv_spearman(X, y, groups=None, n_splits: int = 5, bounds=None) -> fl
 def grouped_cv_report(
     X, y, groups=None, n_splits: int = 5, bounds=None, n_boot: int = 1000, random_state: int = 0,
     cat_dims=None, n_repeats: int = 1, n_workers: int = 1,
+    surrogate_factory: Callable[[], Any] | None = None,
 ) -> dict:
     """The honest CV number: pooled OOF Spearman plus a group-level bootstrap 95%
     CI, the count of held-out points and groups, and the fold count. The CI is
@@ -261,7 +265,7 @@ def grouped_cv_report(
             fold_r: list[int] = []
             pred, sd, actual, grp, n_folds = _oof(
                 X_arr, y, groups, n_splits, bounds, cat_dims=cat_dims, index_out=index0,
-                fold_out=fold_r, n_workers=n_workers,
+                fold_out=fold_r, n_workers=n_workers, surrogate_factory=surrogate_factory,
             )
             n_folds0 = n_folds
         else:
@@ -270,6 +274,7 @@ def grouped_cv_report(
             pred, sd, actual, grp, _n_folds = _oof(
                 X_arr, y, groups, n_splits, bounds, cat_dims=cat_dims,
                 shuffle=True, random_state=seed_r, fold_out=fold_r, n_workers=n_workers,
+                surrogate_factory=surrogate_factory,
             )
         preds.append(pred)
         sds.append(sd)
@@ -477,7 +482,10 @@ def interval_calibration(
     }
 
 
-def logo_report(X, y, groups, *, bounds=None, cat_dims=None) -> dict:
+def logo_report(
+    X, y, groups, *, bounds=None, cat_dims=None,
+    surrogate_factory: Callable[[], Any] | None = None,
+) -> dict:
     """Leave-one-group-out CV: every fold holds out exactly one group.
 
     Delegates to `_oof` with `n_splits` set to the number of distinct groups,
@@ -529,7 +537,10 @@ def logo_report(X, y, groups, *, bounds=None, cat_dims=None) -> dict:
     n_groups = len(np.unique(g_arr)) if len(g_arr) else 0
     if n_groups < 2:
         return {"spearman": float("nan"), "n_groups": n_groups, "n_oof": 0}
-    pred, _sd, actual, _grp, _n_folds = _oof(X_arr, y, g_arr, n_groups, bounds, cat_dims=cat_dims)
+    pred, _sd, actual, _grp, _n_folds = _oof(
+        X_arr, y, g_arr, n_groups, bounds, cat_dims=cat_dims,
+        surrogate_factory=surrogate_factory,
+    )
     return {
         "spearman": _spearman(pred, actual),
         "n_groups": n_groups,

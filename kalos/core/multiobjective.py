@@ -365,6 +365,7 @@ def propose_multiobjective(
     """
     assert surrogate.model is not None and surrogate._X is not None, "fit the surrogate first"
     lower, upper = sanitize_bounds(bounds)  # widen zero-width dims so optimize_acqf sees a valid box
+    raw_lower, raw_upper = lower.copy(), upper.copy()
     cats = list(cat_dims) if cat_dims is not None else list(surrogate._cat_dims or [])
     fixed = {int(k): float(v) for k, v in (fixed_features or {}).items()}
     for j, v in fixed.items():
@@ -381,12 +382,22 @@ def propose_multiobjective(
     free_cats = [j for j in cats if j not in fixed]
     free_cards = [int(k) for j, k in zip(cats, cards) if j not in fixed]
 
+    if inequality_constraints and free_cats:
+        n_free_combos = 1
+        for k in free_cards:
+            n_free_combos *= max(k, 1)
+        if n_free_combos > MAX_MIXED_COMBOS:
+            raise ValueError(
+                "inequality_constraints are not supported together with categorical dimensions "
+                "when combinations exceed MAX_MIXED_COMBOS"
+            )
+
     lin = _validate_linear_constraints(inequality_constraints, lower, upper)
     ineq = [
         (torch.as_tensor(idx, dtype=torch.long), torch.as_tensor(coef, dtype=DTYPE), rhs)
         for idx, coef, rhs in lin
     ] or None
-    X_pending = _sanitize_pending(pending, lower, upper, cats or None)
+    X_pending = _sanitize_pending(pending, raw_lower, raw_upper, cats or None)
 
     b = torch.stack(
         [
@@ -448,6 +459,11 @@ def propose_multiobjective(
                     **opt_kwargs,
                 )
                 return candidates
+            if ineq:  # guarded above; optimize_acqf_mixed_alternating does not support constraints
+                raise ValueError(
+                    "inequality_constraints are not supported together with categorical dimensions "
+                    "when combinations exceed MAX_MIXED_COMBOS"
+                )
             cat_map = {
                 dim: [float(code) for code in range(max(k, 1))]
                 for dim, k in zip(free_cats, free_cards)
@@ -455,8 +471,6 @@ def propose_multiobjective(
             opt_kwargs = {}
             if fixed:
                 opt_kwargs["fixed_features"] = fixed
-            if ineq:
-                opt_kwargs["inequality_constraints"] = ineq
             # Note: BoTorch 0.18's `optimize_acqf_mixed_alternating` does not
             # accept a `seed` option and still draws from global torch RNG.
             candidates, _ = optimize_acqf_mixed_alternating(

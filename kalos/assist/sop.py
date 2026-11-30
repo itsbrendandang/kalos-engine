@@ -51,9 +51,12 @@ DRAFT_ID_RE = re.compile(r"sop_[0-9a-f]{32}")
 PLACEHOLDER_RE = re.compile(r"\[\[TO FILL: ([a-z][a-z0-9_]*)\]\]")
 
 
+_ISO_DATE_RE = re.compile(r"\b\d{4}-\d{2}-\d{2}\b")
+
+
 def _numbers(text: str) -> set[str]:
-    """The numbers in `text`, ignoring the digits inside record ids."""
-    return raw_number_tokens(text)
+    """The numbers in `text`, ignoring digits inside record ids and ISO dates."""
+    return raw_number_tokens(_ISO_DATE_RE.sub("", text))
 HEADER_PREFIX = "> Draft prepared with Kalos from campaign records on "
 HEADER_SUFFIX = ". Not reviewed. Not an approved procedure."
 MAX_FILL_CHARS = 500

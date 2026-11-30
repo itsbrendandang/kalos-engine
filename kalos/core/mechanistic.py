@@ -219,8 +219,10 @@ class HybridSurrogate:
         self._cat_dims: list[int] | None = None
         self._bounds: np.ndarray | None = None
         self._botorch_model: Any = None
+        self._mech_fallback: float = 0.0
+        self.nan_fallback_count: int = 0
 
-    def _mech(self, X) -> np.ndarray:
+    def _mech(self, X, *, update_fallback: bool = False) -> np.ndarray:
         Xa = np.atleast_2d(np.asarray(X, float))
         m = np.asarray(self.mechanistic.evaluate(Xa), float)
         # No silent broadcasting: a scalar or wrong-length output would shift every
@@ -229,14 +231,25 @@ class HybridSurrogate:
             raise ValueError(
                 f"mechanistic model must return one value per row: expected shape ({Xa.shape[0]},), got {m.shape}"
             )
-        return np.where(np.isfinite(m), m, 0.0)
+        finite = np.isfinite(m)
+        if update_fallback:
+            self._mech_fallback = float(np.nanmedian(m[finite])) if finite.any() else 0.0
+        if finite.all():
+            return m
+        self.nan_fallback_count += int((~finite).sum())
+        fallback = self._mech_fallback
+        if not update_fallback and self.residual is None and finite.any():
+            fallback = float(np.nanmedian(m[finite]))
+        return np.where(finite, m, fallback)
 
     def fit(self, X, y, bounds, **kwargs) -> HybridSurrogate:
         from kalos.core.surrogate import Surrogate
 
         Xa = np.atleast_2d(np.asarray(X, float))
         ya = np.asarray(y, float).reshape(-1)
-        self.residual = Surrogate().fit(Xa, ya - self._mech(Xa), bounds=bounds, **kwargs)
+        self.nan_fallback_count = 0
+        mech_train = self._mech(Xa, update_fallback=True)
+        self.residual = Surrogate().fit(Xa, ya - mech_train, bounds=bounds, **kwargs)
         self._X = self.residual._X
         self._y = ya
         self._cat_dims = self.residual._cat_dims
@@ -280,7 +293,7 @@ class HybridSurrogate:
     def fit_diagnostics(self) -> dict:
         if self.residual is None:
             return {}
-        return self.residual.fit_diagnostics
+        return {**self.residual.fit_diagnostics, "nan_fallback_count": self.nan_fallback_count}
 
 
 def monod_example(t_end: float = 24.0) -> ODEModel:
