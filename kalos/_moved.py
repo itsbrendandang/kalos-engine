@@ -27,7 +27,8 @@ How a move uses it, in one PR:
 
 Entry points that are run as a path (the job worker spawned as
 `python -m kalos.portal.job_worker`, `python -m kalos.portal`) stay real files
-that delegate; they are not aliased.
+that delegate. The migration entry point delegates as `__main__` and only
+aliases the legacy path on import.
 
 Torch-free and dependency-free: importing this module imports nothing else.
 """
