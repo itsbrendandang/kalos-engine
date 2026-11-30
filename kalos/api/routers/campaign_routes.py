@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import functools
 import logging
+import time
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends
@@ -21,6 +22,7 @@ from pydantic import AllowInfNan, BaseModel, ConfigDict, Field, StringConstraint
 from pydantic import Strict as _Strict
 
 from kalos.api.auth import READ, WRITE, Principal, require_scope
+from kalos.api.governance import QuotaExceededError, TenantGovernance
 from kalos.assist.hooks import after_write as _assist_after_write
 from kalos.campaigns.campaign import (
     CampaignArchived,
@@ -39,10 +41,18 @@ from kalos.ingest.uploads import (
     scrubbed_failure,
 )
 from kalos.runtime.busy import RETRY_AFTER_SECONDS, AnalysisBusy, run_in_slot
+from kalos.runtime.metrics import record_fit_duration
 
 log = logging.getLogger("kalos.portal")
 
 router = APIRouter()
+
+
+def _auth_method(principal: Principal) -> str:
+    method = getattr(principal, "auth_method", None)
+    if isinstance(method, str) and method:
+        return method
+    return "anonymous" if principal.anonymous else "bearer"
 
 
 def audit(
@@ -53,14 +63,17 @@ def audit(
     method), which tenant and campaign (the tenant default), what, and the HTTP
     outcome. Never the token, the body, or any uploaded data. A failure to
     audit is logged and never fails the request it describes."""
+    from kalos.api.app import current_request_id
+
     try:
         store.record_audit(
             tenant=principal.tenant,
             subject=principal.subject,
-            auth_method="anonymous" if principal.anonymous else "bearer",
+            auth_method=_auth_method(principal),
             action=action,
             campaign_id=store.default_campaign_id(tenant=principal.tenant),
             outcome="ok" if status_code < 400 else f"http_{status_code}",
+            request_id=current_request_id(),
             detail=detail,
         )
     except Exception:  # noqa: BLE001 - auditing must not break the audited request
@@ -221,7 +234,7 @@ def log_campaign_result(
         run = store.set_result(
             body.id, body.value, tenant=principal.tenant, reason=body.reason,
             actor=principal.subject,
-            auth_method="anonymous" if principal.anonymous else "bearer",
+            auth_method=_auth_method(principal),
             audit=True,
         )
     except CampaignArchived as exc:
@@ -304,6 +317,12 @@ async def _reanalyze(
         return JSONResponse({"error": "the campaign has no data to analyze", "code": "no_data"}, status_code=400)
 
     try:
+        TenantGovernance.from_env().check_row_quota(tenant, len(df))
+    except QuotaExceededError as quota_err:
+        return JSONResponse({"error": str(quota_err), **quota_err.to_dict()}, status_code=429)
+
+    t0 = time.monotonic()
+    try:
         # Same single analysis slot /api/run holds (kalos/portal/busy.py): a
         # reanalyze racing an upload - or another reanalyze - gets an honest
         # 503 instead of contending for the CPU with an unfinished fit.
@@ -332,6 +351,8 @@ async def _reanalyze(
         # untouched and a retry is meaningful.
         log.error("failed to re-analyze the campaign: code=analysis_failed %s", scrubbed_failure(exc))
         return JSONResponse({"error": "could not analyze the campaign data", "code": "analysis_failed"}, status_code=400)
+    finally:
+        record_fit_duration(time.monotonic() - t0)
 
     # The provenance block (kind=reanalyze): the same fields an upload gets, so
     # the record of a campaign's current analysis says what produced it.

@@ -14,6 +14,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
+from kalos.config.settings import job_backend_setting
 from kalos.util.tenancy import validate_tenant_id
 
 ACTIVE_JOB_STATUSES = ("queued", "running")
@@ -457,6 +458,26 @@ class PostgresJobQueue:
             return int(row[0]) if row is not None else 0
 
 
+def job_queue_from_env(
+    conn_factory: Callable[[], Any] | None = None,
+    *,
+    clock: Callable[[], float] = time.time,
+) -> PostgresJobQueue | None:
+    """Build a `PostgresJobQueue` when `KALOS_JOB_BACKEND=postgres`, else `None` (`sqlite`)."""
+    backend = job_backend_setting()
+    if backend == "sqlite":
+        return None
+    if backend == "postgres":
+        if conn_factory is None:
+            raise ValueError(
+                "conn_factory must be provided when KALOS_JOB_BACKEND=postgres"
+            )
+        return PostgresJobQueue(conn_factory, clock=clock)
+    raise ValueError(
+        f"unsupported KALOS_JOB_BACKEND={backend!r}; expected 'sqlite' or 'postgres'"
+    )
+
+
 __all__ = [
     "ACTIVE_JOB_STATUSES",
     "PG_JOBS_DDL",
@@ -465,4 +486,5 @@ __all__ = [
     "JobRecord",
     "PostgresJobQueue",
     "ReclaimResult",
+    "job_queue_from_env",
 ]

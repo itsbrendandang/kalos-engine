@@ -798,6 +798,19 @@
   },
   {
     "method": "GET",
+    "path": "/metrics",
+    "module": "kalos.api.app",
+    "endpoint": "prometheus_metrics",
+    "scopes": [
+      "read"
+    ],
+    "auth": "required",
+    "in_schema": true,
+    "status_code": null,
+    "response_model": null
+  },
+  {
+    "method": "GET",
     "path": "/readyz",
     "module": "kalos.api.app",
     "endpoint": "readyz",

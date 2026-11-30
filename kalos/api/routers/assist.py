@@ -26,6 +26,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, StringConstraints
 
 from kalos.api.auth import READ, WRITE, Principal, require_scope
+from kalos.api.governance import QuotaExceededError, TenantGovernance
 from kalos.api.routers.campaign_routes import campaign_not_found_response
 from kalos.api.routers.campaigns import _audit, _valid_campaign_id
 from kalos.assist import ratelimit
@@ -70,6 +71,17 @@ class _ReviewBody(BaseModel):
     campaign_id: str | None = None
 
 
+def _external_llm_denied_response(tenant: str, model: ChatModel | None) -> JSONResponse | None:
+    """Return HTTP 403 if `model` uses an external/remote LLM and `tenant` disallows it."""
+    if model is None or getattr(model, "local", True):
+        return None
+    try:
+        TenantGovernance.from_env().check_external_llm_allowed(tenant)
+    except QuotaExceededError as exc:
+        return JSONResponse(exc.to_dict(), status_code=403)
+    return None
+
+
 @router.get("/api/assist/review/roles")
 def assist_review_roles(principal: Principal = Depends(require_scope(READ))) -> JSONResponse:
     return JSONResponse(catalog())
@@ -84,6 +96,8 @@ def assist_review(
 ) -> JSONResponse:
     if model is None or assist_disabled():
         return assist_disabled_response()
+    if (denied := _external_llm_denied_response(principal.tenant, model)) is not None:
+        return denied
     wait = ratelimit.check(principal.tenant, principal.subject,
                            cost=min(3, ratelimit.per_minute() or 3))
     if wait:
@@ -144,6 +158,8 @@ def assist_ask(
     found or the reply fails the checks."""
     if assist_disabled() or model is None:
         return assist_disabled_response()
+    if (denied := _external_llm_denied_response(principal.tenant, model)) is not None:
+        return denied
     wait = ratelimit.check(principal.tenant, principal.subject)
     if wait:
         return JSONResponse(
@@ -244,6 +260,8 @@ def setup_suggestions(
         )
     import pandas as pd
 
+    if not assist_disabled() and (denied := _external_llm_denied_response(principal.tenant, model)) is not None:
+        return denied
     target = (body.target if body is not None else None) or (state or {}).get("target")
     cascade = None if assist_disabled() else cascade_for(model)
     out = suggest(pd.DataFrame(rows), target=target, cascade=cascade)

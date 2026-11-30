@@ -16,6 +16,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
+from kalos.config.settings import (
+    blob_store_setting,
+    s3_bucket_setting,
+    s3_endpoint_url_setting,
+    s3_prefix_setting,
+    s3_region_setting,
+)
 from kalos.util.tenancy import validate_tenant_id
 
 MAX_BLOB_KEY_LENGTH = 512
@@ -478,18 +485,18 @@ class S3BlobStore:
 
 def blob_store_from_env(state_dir: Path) -> BlobStore:
     """Build a `BlobStore` from `KALOS_BLOB_STORE` (`local` default, `memory`, `s3`)."""
-    backend = os.environ.get("KALOS_BLOB_STORE", "local").strip().lower() or "local"
+    backend = blob_store_setting()
     if backend == "local":
         return LocalBlobStore(Path(state_dir) / "blobs")
     if backend == "memory":
         return MemoryBlobStore()
     if backend == "s3":
-        bucket = os.environ.get("KALOS_S3_BUCKET", "").strip()
+        bucket = s3_bucket_setting()
         if not bucket:
             raise ValueError("KALOS_S3_BUCKET must be set when KALOS_BLOB_STORE=s3")
-        prefix = os.environ.get("KALOS_S3_PREFIX", "").strip()
-        region = os.environ.get("KALOS_S3_REGION", "").strip() or None
-        endpoint = os.environ.get("KALOS_S3_ENDPOINT_URL", "").strip() or None
+        prefix = s3_prefix_setting()
+        region = s3_region_setting()
+        endpoint = s3_endpoint_url_setting()
         return S3BlobStore(bucket, prefix=prefix, region_name=region, endpoint_url=endpoint)
     raise ValueError(
         f"unsupported KALOS_BLOB_STORE={backend!r}; expected 'local', 'memory', or 's3'"

@@ -88,11 +88,14 @@ def _stages_body(**over):
 
 
 def _audit_rows(store: CampaignStore, tenant: str) -> list[tuple]:
+    from kalos.storage.campaign_repo import _decode_chained_detail
+
     with store._txn(write=False) as conn:
-        return conn.execute(
+        rows = conn.execute(
             "SELECT action, outcome, subject, auth_method, campaign_id, detail FROM audit_log "
             "WHERE tenant = ? ORDER BY id", (tenant,),
         ).fetchall()
+    return [(*r[:-1], _decode_chained_detail(r[-1])[0]) for r in rows]
 
 
 # --- stages ------------------------------------------------------------------- #
@@ -410,7 +413,8 @@ def _routes():
 
 
 def _raw(resp):
-    return resp.status_code, sorted(resp.headers.items()), resp.content
+    headers = sorted((k, v) for k, v in resp.headers.items() if k.lower() != "x-request-id")
+    return resp.status_code, headers, resp.content
 
 
 def test_cross_tenant_byte_identical_404_and_untouched(env):

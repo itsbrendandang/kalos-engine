@@ -493,6 +493,14 @@
   },
   {
     "method": "GET",
+    "path": "/metrics",
+    "scopes": [
+      "read"
+    ],
+    "auth": "required"
+  },
+  {
+    "method": "GET",
     "path": "/readyz",
     "scopes": [],
     "auth": "public"

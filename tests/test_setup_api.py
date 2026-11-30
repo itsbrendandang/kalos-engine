@@ -283,7 +283,9 @@ def test_cross_tenant_ids_are_byte_identical_to_missing(env):
         assert foreign.json() == {"error": "campaign not found", "code": "not_found"}
         assert (foreign.status_code, foreign.content) == (miss.status_code, miss.content) \
             == (bad.status_code, bad.content)
-        assert sorted(foreign.headers.items()) == sorted(miss.headers.items())
+        f_hdrs = sorted((k, v) for k, v in foreign.headers.items() if k.lower() != "x-request-id")
+        m_hdrs = sorted((k, v) for k, v in miss.headers.items() if k.lower() != "x-request-id")
+        assert f_hdrs == m_hdrs
     assert tc.get(f"/api/campaigns/{b_cid}/setup", headers=H("b-admin")).json() == before
     # globex's setup does not leak into acme's default view of its own campaigns
     a_cid = _campaign(store)

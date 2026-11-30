@@ -50,6 +50,7 @@ from kalos.api.auth import (
     conditional_scope,
     require_scope,
 )
+from kalos.api.governance import QuotaExceededError, TenantGovernance
 from kalos.api.routers.campaign_routes import (
     _reanalyze,
     _StartBody,
@@ -138,6 +139,8 @@ def _audit(
     """Best-effort audit row. `campaign_id` is recorded only when the request
     resolved to one of the caller's campaigns (never for a 404, so probe input
     is not persisted). A failure to audit never fails the request."""
+    from kalos.api.app import current_request_id
+
     outcome = "ok" if status_code < 400 else f"http_{status_code}"
     # Server log: action + outcome only (no ids, names, or payloads).
     log.info("campaigns api: %s -> %s", action, outcome)
@@ -149,6 +152,7 @@ def _audit(
             action=action,
             campaign_id=campaign_id if status_code != 404 else None,
             outcome=outcome,
+            request_id=current_request_id(),
             detail=detail,
         )
     except Exception:  # noqa: BLE001 - auditing must not break the audited request
@@ -259,6 +263,12 @@ def create_campaign(
     store: CampaignStore = Depends(get_campaign_store),
 ) -> JSONResponse:
     """Create an empty campaign in the caller's tenant. 201 with its info."""
+    try:
+        existing = store.list_campaigns(tenant=principal.tenant, include_archived=False)
+        TenantGovernance.from_env().check_campaign_quota(principal.tenant, len(existing))
+    except QuotaExceededError as exc:
+        _audit(store, principal, "campaign.create", 429, None, detail=exc.code)
+        return JSONResponse({"error": str(exc), **exc.to_dict()}, status_code=429)
     try:
         info = store.create_campaign(
             tenant=principal.tenant, name=body.name, created_by=principal.subject

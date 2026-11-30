@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator
 
 from kalos.api.auth import READ, WRITE, Principal, require_scope
+from kalos.api.routers.assist import _external_llm_denied_response
 from kalos.api.routers.campaign_routes import campaign_not_found_response
 from kalos.api.routers.campaigns import _audit, _valid_campaign_id
 from kalos.assist import sop
@@ -155,6 +156,8 @@ def revise_sop(
         return _draft_not_found()
     if chat_model is None:
         response = assist_disabled_response()
+    elif (denied := _external_llm_denied_response(principal.tenant, chat_model)) is not None:
+        response = denied
     else:
         try:
             out = sop.revise(store, principal.tenant, draft_id, body.instruction, chat_model, principal.subject)
