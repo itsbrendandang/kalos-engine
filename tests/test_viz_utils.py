@@ -216,7 +216,7 @@ def test_leak_free_cv_duplicate_of_coverage_gap_candidate_does_not_bind() -> Non
     assert block["candidates"][2]["same_partition_as"] == "column"
 
 
-def test_parallel_oof_and_grouped_cv_report_match_sequential() -> None:
+def test_parallel_oof_and_grouped_cv_report_match_sequential(monkeypatch) -> None:
     pytest.importorskip("botorch")
     from kalos.core.evaluation import _oof, grouped_cv_report
 
@@ -229,22 +229,26 @@ def test_parallel_oof_and_grouped_cv_report_match_sequential() -> None:
 
     idx1: list[int] = []
     fold1: list[int] = []
-    p1, s1, a1, g1, nf1 = _oof(X, y, groups, 5, bounds, index_out=idx1, fold_out=fold1, n_workers=1)
+    monkeypatch.setenv("KALOS_CV_WORKERS", "1")
+    p1, s1, a1, g1, nf1 = _oof(X, y, groups, 5, bounds, index_out=idx1, fold_out=fold1)
 
     idx4: list[int] = []
     fold4: list[int] = []
-    p4, s4, a4, g4, nf4 = _oof(X, y, groups, 5, bounds, index_out=idx4, fold_out=fold4, n_workers=4)
+    monkeypatch.setenv("KALOS_CV_WORKERS", "4")
+    p4, s4, a4, g4, nf4 = _oof(X, y, groups, 5, bounds, index_out=idx4, fold_out=fold4)
 
     assert nf1 == nf4 == 5
     assert idx1 == idx4
     assert fold1 == fold4
     assert np.array_equal(a1, a4)
     assert np.array_equal(g1, g4)
-    assert np.allclose(p1, p4, atol=1e-12, rtol=1e-12)
-    assert np.allclose(s1, s4, atol=1e-12, rtol=1e-12)
+    assert np.array_equal(p1, p4)
+    assert np.array_equal(s1, s4)
 
-    rep1 = grouped_cv_report(X, y, groups=groups, n_splits=5, bounds=bounds, n_boot=100, n_repeats=2, n_workers=1)
-    rep4 = grouped_cv_report(X, y, groups=groups, n_splits=5, bounds=bounds, n_boot=100, n_repeats=2, n_workers=4)
+    monkeypatch.setenv("KALOS_CV_WORKERS", "1")
+    rep1 = grouped_cv_report(X, y, groups=groups, n_splits=5, bounds=bounds, n_boot=100, n_repeats=2)
+    monkeypatch.setenv("KALOS_CV_WORKERS", "4")
+    rep4 = grouped_cv_report(X, y, groups=groups, n_splits=5, bounds=bounds, n_boot=100, n_repeats=2)
     assert rep1["spearman"] == pytest.approx(rep4["spearman"], abs=1e-12)
     assert rep1["oof_index"] == rep4["oof_index"]
     assert np.allclose(rep1["oof_pred"], rep4["oof_pred"], atol=1e-12, rtol=1e-12)

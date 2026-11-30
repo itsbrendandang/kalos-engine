@@ -5,7 +5,7 @@
 - **Visualization, caching & CV efficiency (`kalos/portal/viz_utils.py`, `kalos/portal/operating_ranges.py`, `kalos/portal/analysis_parts/cv_grouping.py`, `kalos/core/model_cache.py`, `kalos/core/evaluation.py`, `kalos/analysis/stages/explain.py`)**:
   - Batched `_response_surface_gp` into a single `(441, d)` `Surrogate.posterior` call, fixed `_embedding_pca` categorical code comparisons, and aggregated `_correlation_spearman` on `recipe_key` groups.
   - Added content-addressed `SurrogateCache` (`weights_only=True` `torch.load` + JSON metadata sidecar, atomic writes, bounded LRU eviction) and wired `operating_ranges.py` to support caching, `check_conditioning=True`, and replicate-aware fixed noise.
-  - Deduplicated collapsed partitions in `leak_free_cv` before fitting and added opt-in `n_workers` (`KALOS_CV_WORKERS`, default `1`) parallel fold evaluation to `_oof` / `grouped_cv_report`.
+  - Deduplicated collapsed partitions in `leak_free_cv` before fitting. (Its thread-based `n_workers` fold evaluation was replaced by the process pool in `changes/parallel-cv.md`.)
 - **Mixed-GP shapes, flagged one-hot feasibility & flagged small-N DoE (`kalos/core/gp_shape.py`, `kalos/core/feasibility.py`, `kalos/core/optimize.py`, `kalos/core/space_filling.py`, `kalos/portal/config.py`, `kalos/analysis/stages/{trust,propose}.py`)**:
   - Extended `ard_lengthscales` to read the continuous ARD sub-kernel on `MixedSingleTaskGP`.
   - Added opt-in `KALOS_FEAS_ONEHOT_CAT` (default off) for one-hot categorical encoding in `FeasibilityClassifier` and `_FeasibilityGate`.
