@@ -32,16 +32,23 @@ def cors_origins() -> list[str]:
     return [o.strip() for o in raw.split(",") if o.strip()]
 
 
+_CORS_ALLOW_METHODS = ("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
+_CORS_ALLOW_HEADERS = ("Authorization", "Content-Type", "X-Request-Id")
+
+
 def cors_config() -> dict:
     """The CORS middleware kwargs for `app.add_middleware(CORSMiddleware, ...)`.
 
     With `KALOS_CORS_ORIGINS` set, restrict to that explicit allowlist (the
     production posture). Otherwise fall back to the permissive localhost regex
-    (dev/pilot), preserving today's behavior. Methods/headers stay open so the
-    browser client and its `Authorization` header keep working; tightening those
-    is a documented follow-up.
+    (dev/pilot), preserving today's behavior. Methods and headers are restricted
+    to the explicit safe set needed by the web client (`Authorization`,
+    `Content-Type`, `X-Request-Id`).
     """
-    common = {"allow_methods": ["*"], "allow_headers": ["*"]}
+    common = {
+        "allow_methods": list(_CORS_ALLOW_METHODS),
+        "allow_headers": list(_CORS_ALLOW_HEADERS),
+    }
     origins = cors_origins()
     if origins:
         return {"allow_origins": origins, **common}
@@ -100,10 +107,10 @@ def strict_cv_candidates_setting() -> bool:
 
 
 def feas_onehot_cat_setting() -> bool:
-    """`KALOS_FEAS_ONEHOT_CAT`: off (default) or on (`1`/`true`/`yes`/`on`).
+    """`KALOS_FEAS_ONEHOT_CAT`: on (default) or off (`0`/`false`/`no`/`off`).
     On makes `FeasibilityClassifier` one-hot encode categorical columns instead
     of treating integer level codes as ordinal. Unknown values raise `ConfigError`."""
-    return env_enum(FEAS_ONEHOT_CAT_VAR, _STRICT_ON + _STRICT_OFF, "0") in _STRICT_ON
+    return env_enum(FEAS_ONEHOT_CAT_VAR, _STRICT_ON + _STRICT_OFF, "1") in _STRICT_ON
 
 
 def space_filling_small_n_setting() -> bool:
@@ -150,6 +157,52 @@ def llm_provider_setting() -> str:
     return "none" if value == "openai" else value
 
 
+BLOB_STORE_VAR = "KALOS_BLOB_STORE"
+S3_BUCKET_VAR = "KALOS_S3_BUCKET"
+S3_PREFIX_VAR = "KALOS_S3_PREFIX"
+S3_REGION_VAR = "KALOS_S3_REGION"
+S3_ENDPOINT_URL_VAR = "KALOS_S3_ENDPOINT_URL"
+TENANT_QUOTAS_JSON_VAR = "KALOS_TENANT_QUOTAS_JSON"
+JOB_BACKEND_VAR = "KALOS_JOB_BACKEND"
+JOB_BACKENDS = ("sqlite", "postgres")
+
+
+def job_backend_setting() -> str:
+    """`KALOS_JOB_BACKEND`: background job queue backend (`sqlite` default, or `postgres`).
+    Unknown values raise `ConfigError`."""
+    return env_enum(JOB_BACKEND_VAR, JOB_BACKENDS, "sqlite")
+
+
+def blob_store_setting() -> str:
+    """`KALOS_BLOB_STORE`: storage backend selector (`local` default, `memory`, `s3`)."""
+    return os.environ.get(BLOB_STORE_VAR, "local").strip().lower() or "local"
+
+
+def s3_bucket_setting() -> str:
+    """`KALOS_S3_BUCKET`: S3 bucket name when `KALOS_BLOB_STORE=s3`."""
+    return os.environ.get(S3_BUCKET_VAR, "").strip()
+
+
+def s3_prefix_setting() -> str:
+    """`KALOS_S3_PREFIX`: optional key prefix inside `KALOS_S3_BUCKET`."""
+    return os.environ.get(S3_PREFIX_VAR, "").strip()
+
+
+def s3_region_setting() -> str | None:
+    """`KALOS_S3_REGION`: optional AWS region for `S3BlobStore`."""
+    return os.environ.get(S3_REGION_VAR, "").strip() or None
+
+
+def s3_endpoint_url_setting() -> str | None:
+    """`KALOS_S3_ENDPOINT_URL`: optional S3-compatible endpoint URL."""
+    return os.environ.get(S3_ENDPOINT_URL_VAR, "").strip() or None
+
+
+def tenant_quotas_json_setting() -> str:
+    """`KALOS_TENANT_QUOTAS_JSON`: raw JSON policy string for per-tenant quotas."""
+    return os.environ.get(TENANT_QUOTAS_JSON_VAR, "").strip()
+
+
 def check_env_settings() -> None:
     """Validate every enum-valued and bounded `KALOS_*` setting read at startup.
 
@@ -162,9 +215,11 @@ def check_env_settings() -> None:
     strict_cv_candidates_setting()
     feas_onehot_cat_setting()
     space_filling_small_n_setting()
+    frontier_engine_setting()
     cv_workers_setting()
     audit_retention_days()
     llm_provider_setting()
+    job_backend_setting()
 
 
 def is_production() -> bool:

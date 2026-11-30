@@ -20,10 +20,13 @@ below so existing call sites and tests keep working unchanged.
 """
 from __future__ import annotations
 
+import contextvars
 import functools
 import logging
 import os
 import re
+import secrets
+import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -34,7 +37,7 @@ import pandas as pd
 from fastapi import Depends, FastAPI, File, Form, Query, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
@@ -49,6 +52,7 @@ from kalos.api.auth import (
     require_scope,
 )
 from kalos.api.auth_errors import JwtConfigError
+from kalos.api.governance import QuotaExceededError, TenantGovernance
 from kalos.api.jwt_auth import log_config_error_once
 from kalos.api.routers.assist import router as _assist_router
 from kalos.api.routers.campaign_routes import audit as _audit
@@ -108,6 +112,11 @@ from kalos.runtime.limits import (
     max_request_bytes,
     route_path,
     upload_read_timeout_s,
+)
+from kalos.runtime.metrics import (
+    record_fit_duration,
+    record_http_request,
+    render_prometheus,
 )
 from kalos.storage.migrate import legacy_latest_filename
 from kalos.util.tenancy import validate_tenant_id
@@ -390,7 +399,70 @@ app.add_middleware(
     upload_paths=UPLOAD_PATHS,
     auth_enforced=lambda: get_authenticator().enforces(),
 )
+_REQUEST_ID_VAR: contextvars.ContextVar[str | None] = contextvars.ContextVar(
+    "kalos_request_id", default=None,
+)
+_REQUEST_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+
+
+def current_request_id() -> str | None:
+    """Return the active HTTP request's correlation id, or None outside a request."""
+    return _REQUEST_ID_VAR.get()
+
+
+def _sanitize_request_id(raw: str | None) -> str:
+    if raw:
+        candidate = raw.strip()
+        if _REQUEST_ID_RE.fullmatch(candidate) is not None:
+            return candidate
+    return secrets.token_hex(8)
+
+
+class RequestIdMiddleware:
+    """Pure-ASGI middleware that propagates/generates `X-Request-Id` and records
+    HTTP response counts in `kalos.runtime.metrics`."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+
+        incoming: str | None = None
+        for name, value in scope.get("headers") or ():
+            if name.lower() == b"x-request-id":
+                try:
+                    incoming = value.decode("latin-1")
+                except Exception:  # noqa: BLE001
+                    incoming = None
+                break
+
+        req_id = _sanitize_request_id(incoming)
+        method = str(scope.get("method") or "GET")
+        token = _REQUEST_ID_VAR.set(req_id)
+
+        async def send_wrapper(message: Any) -> None:
+            if message.get("type") == "http.response.start":
+                status_code = int(message.get("status", 500))
+                record_http_request(method, status_code)
+                headers = [
+                    (k, v) for (k, v) in (message.get("headers") or ())
+                    if k.lower() != b"x-request-id"
+                ]
+                headers.append((b"x-request-id", req_id.encode("ascii")))
+                message = {**message, "headers": headers}
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_wrapper)
+        finally:
+            _REQUEST_ID_VAR.reset(token)
+
+
 app.add_middleware(CORSMiddleware, **cors_config())
+app.add_middleware(RequestIdMiddleware)
 
 # Log the effective security posture (auth + CORS) once at import/startup.
 log_security_posture(auth_enforced=_AUTH_ENFORCED_AT_STARTUP)
@@ -562,6 +634,17 @@ def readyz() -> JSONResponse:
             {"status": "unavailable", "reason": "background jobs are not running"}, status_code=503
         )
     return JSONResponse({"status": "ok"})
+
+
+@app.get("/metrics")
+def prometheus_metrics(
+    _principal: Principal = Depends(require_scope(READ)),
+) -> PlainTextResponse:
+    """Prometheus text exposition metrics (requires `read` scope)."""
+    return PlainTextResponse(
+        render_prometheus(),
+        media_type="text/plain; version=0.0.4; charset=utf-8",
+    )
 
 
 # The demo routes take their work size from the URL, so it is capped: each round
@@ -753,9 +836,20 @@ def _run_uploaded_sync(
     setup = setup_for_analysis(
         store if store is not None else get_campaign_store(), tenant=tenant, campaign_id=campaign_id,
     )
+    gov = TenantGovernance.from_env()
+    base_analyze = _analyze if setup is None else functools.partial(_analyze, setup=setup)
+
+    def _guarded_analyze(df_in: pd.DataFrame, *args: Any, **kwargs: Any) -> dict:
+        gov.check_row_quota(tenant, len(df_in))
+        t0 = time.monotonic()
+        try:
+            return base_analyze(df_in, *args, **kwargs)
+        finally:
+            record_fit_duration(time.monotonic() - t0)
+
     df, result = compute_upload_analysis(
         raw, target, anonymize, filename, roles_json, sheet=sheet,
-        analyze=_analyze if setup is None else functools.partial(_analyze, setup=setup),
+        analyze=_guarded_analyze,
     )
     # A fresh upload starts a fresh campaign state (docs/CAMPAIGN_LOOP.md,
     # "Seeding") in THIS tenant's default campaign (or the explicit
@@ -873,6 +967,12 @@ def upload_error_response(error: BaseException) -> JSONResponse:
             status_code=503,
             headers={"Retry-After": str(RETRY_AFTER_SECONDS)},
         )
+    except QuotaExceededError as quota_err:
+        log.warning(
+            "upload rejected by tenant governance: code=%s resource=%s current=%d limit=%d",
+            quota_err.code, quota_err.resource, quota_err.current, quota_err.limit,
+        )
+        return JSONResponse({"error": str(quota_err), **quota_err.to_dict()}, status_code=429)
     except CampaignError as exc:
         # Only raised for an explicit campaign id (see _run_uploaded_sync).
         log.warning("campaign upload not stored: %s", exc)
@@ -1056,10 +1156,12 @@ __all__ = [
     "_ERR_FIT",
     "_ERR_PARSE",
     "_ERR_TOO_MANY_FIT_ROWS",
+    "RequestIdMiddleware",
     "UploadRejected",
     "_analyze",
     "_parse_upload",
     "app",
+    "current_request_id",
     "get_campaign_store",
     "parse_upload",
 ]

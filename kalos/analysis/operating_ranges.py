@@ -557,7 +557,13 @@ def _probability(mean: np.ndarray, sd: np.ndarray, threshold: float, direction: 
     return norm.cdf(z) if direction == "at_least" else norm.cdf(-z)
 
 
-def fit_and_score(plan: FitPlan, cache_dir: Path | None = None) -> dict[str, Any]:
+def fit_and_score(
+    plan: FitPlan,
+    cache_dir: Path | None = None,
+    *,
+    blob_store: Any | None = None,
+    tenant: str = "default",
+) -> dict[str, Any]:
     """The slot-bound part: refit the GP, score the Sobol sample, build the box.
     Raises `NotComputed` for a failed fit or no defensible region."""
     from scipy.stats import qmc
@@ -566,7 +572,6 @@ def fit_and_score(plan: FitPlan, cache_dir: Path | None = None) -> dict[str, Any
     from kalos.analysis.run import (
         ANALYZE_SEED,
         PROPOSAL_FIT_RESTARTS,
-        _seeded_analysis,
     )
     from kalos.core.surrogate import FitError, Surrogate, proposal_restarts
 
@@ -603,22 +608,25 @@ def fit_and_score(plan: FitPlan, cache_dir: Path | None = None) -> dict[str, Any
     restarts = proposal_restarts(len(y_fit), d, PROPOSAL_FIT_RESTARTS)
     model: Surrogate | None = None
     cache = None
-    if cache_dir is not None:
+    if cache_dir is not None or blob_store is not None:
         from kalos.core.model_cache import SurrogateCache
 
-        cache = SurrogateCache(Path(cache_dir))
+        cache = SurrogateCache(
+            Path(cache_dir) if cache_dir is not None else Path("."),
+            blob_store=blob_store,
+            tenant=tenant,
+        )
         model = cache.get(
             X_fit, y_fit, bounds=bounds, cat_dims=cat_dims, noise=noise_arg,
             restarts=restarts, restart_seed=ANALYZE_SEED, check_conditioning=True,
         )
     if model is None:
         try:
-            with _seeded_analysis(ANALYZE_SEED):
-                model = Surrogate().fit(
-                    X_fit, y_fit, bounds=bounds, noise=noise_arg, cat_dims=cat_dims,
-                    check_conditioning=True,
-                    restarts=restarts, restart_seed=ANALYZE_SEED,
-                )
+            model = Surrogate().fit(
+                X_fit, y_fit, bounds=bounds, noise=noise_arg, cat_dims=cat_dims,
+                check_conditioning=True,
+                restarts=restarts, restart_seed=ANALYZE_SEED,
+            )
         except (FitError, ValueError) as exc:
             raise NotComputed(
                 "model_fit_failed", "the model could not be refit on the campaign's rows",

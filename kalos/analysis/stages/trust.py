@@ -26,6 +26,7 @@ from kalos.analysis.parts.intervals import (
     calibrate_selection_aware,
 )
 from kalos.analysis.parts.policy import (
+    ANALYZE_SEED,
     CONFORMAL_ALPHA,
     CONSTRAINT_MIN_ROWS,
     CV_N_REPEATS,
@@ -39,11 +40,46 @@ from kalos.analysis.parts.policy import (
 from kalos.analysis.parts.trust_gate import clears_floor as trust_clears_floor
 from kalos.analysis.stages.prepare import PreparedAnalysis
 from kalos.analysis.verdict import model_verdict, refusal_for
-from kalos.config.settings import feas_onehot_cat_setting
+from kalos.config.settings import (
+    feas_onehot_cat_setting,
+    frontier_engine_setting,
+)
 from kalos.core.conformal import q_from_residuals
 from kalos.core.splits import row_hash_groups
 from kalos.domains import ColumnRoles
 from kalos.ingest.cells import cell_labels, to_numbers
+
+
+class _FrontierCVSurrogate:
+    """Thin adapter exposing `Surrogate.fit`/`posterior` over `WarpedSparseGP` for CV."""
+
+    def __init__(self, seed: int = ANALYZE_SEED) -> None:
+        self._seed = int(seed)
+        self._model: Any = None
+
+    def fit(
+        self,
+        X: np.ndarray,
+        y: np.ndarray,
+        *,
+        bounds: np.ndarray | None = None,
+        cat_dims: Any = None,
+    ) -> _FrontierCVSurrogate:
+        from kalos.core.frontier import WarpedSparseGP
+
+        _ = cat_dims
+        b = bounds if bounds is not None else np.vstack([np.min(X, axis=0), np.max(X, axis=0)])
+        self._model = WarpedSparseGP(
+            use_input_warp=True, use_output_warp=True, robust=True
+        ).fit(X, y, b, seed=self._seed)
+        return self
+
+    def posterior(
+        self, X: np.ndarray, *, observation_noise: bool = False
+    ) -> tuple[np.ndarray, np.ndarray]:
+        assert self._model is not None
+        mean, std = self._model.posterior(X, observation_noise=observation_noise)
+        return np.asarray(mean, dtype=float), np.asarray(std, dtype=float)
 
 
 @dataclass
@@ -199,10 +235,36 @@ def evaluate_trust(
         if len(set(merged_gcol.tolist())) >= MIN_GROUPS_FOR_CV:
             groups = merged_gcol.tolist()
 
+    _feas_cat_kw: dict[str, Any] = (
+        {"cat_dims": cat_dims, "cat_cardinalities": prep.cat_cardinalities}
+        if feas_onehot_cat_setting() and cat_dims and prep.cat_cardinalities
+        else {}
+    )
+    _use_frontier_cv = False
+    if frontier_engine_setting() and not cat_dims and not constraint_applied:
+        _n_inf_pre = int((feasible_labels(y) == 0).sum())
+        if _minimize or _n_inf_pre < gate_min_n_infeasible:
+            _use_frontier_cv = True
+        else:
+            _feas_pre = feasibility_cv_report(X, y, groups=groups, **_feas_cat_kw)
+            _feas_clf_pre = FeasibilityClassifier(**_feas_cat_kw).fit(X, feasible_labels(y))
+            _auc_pre = _feas_pre["auc"]
+            _gated_pre = (
+                _feas_clf_pre.fitted
+                and _n_inf_pre >= gate_min_n_infeasible
+                and _auc_pre == _auc_pre
+                and _auc_pre >= GatesConfig().min_feasibility_auc
+            )
+            _use_frontier_cv = not _gated_pre
+    cv_surrogate_factory: Callable[[], Any] | None = (
+        (lambda: _FrontierCVSurrogate(seed=ANALYZE_SEED)) if _use_frontier_cv else None
+    )
+
     progress("fitting", 0.15)
     rep = grouped_cv_report(
         X, y, groups=groups, n_splits=5, bounds=bounds, cat_dims=cat_dims,
         n_repeats=CV_N_REPEATS,
+        surrogate_factory=cv_surrogate_factory,
     )
     primary_basis = (
         ("declared_column" if roles is not None and roles.groups else "group_column") if gcol
@@ -220,6 +282,7 @@ def evaluate_trust(
         lambda g: grouped_cv_report(
             X, y, groups=g, n_splits=5, bounds=bounds, cat_dims=cat_dims,
             n_repeats=CV_N_REPEATS,
+            surrogate_factory=cv_surrogate_factory,
         ),
         n_exact_recipes=len(set(np.asarray(recipe_key).tolist())),
         n_clusters=len(set(rep_clusters.tolist())),
@@ -296,11 +359,6 @@ def evaluate_trust(
         )
     )
 
-    _feas_cat_kw: dict[str, Any] = (
-        {"cat_dims": cat_dims, "cat_cardinalities": prep.cat_cardinalities}
-        if feas_onehot_cat_setting() and cat_dims and prep.cat_cardinalities
-        else {}
-    )
     feas = feasibility_cv_report(X, y, groups=groups, **_feas_cat_kw)
     feas_clf = FeasibilityClassifier(**_feas_cat_kw).fit(X, feasible_labels(y))
     n_infeasible = int((feasible_labels(y) == 0).sum())
@@ -411,7 +469,15 @@ def evaluate_trust(
                 ),
             }
         else:
-            logo = logo_report(X, y, groups, bounds=bounds, cat_dims=cat_dims)
+            logo_factory: Callable[[], Any] | None = (
+                (lambda: _FrontierCVSurrogate(seed=ANALYZE_SEED))
+                if (frontier_engine_setting() and not cat_dims and not gated and not constraint_applied)
+                else None
+            )
+            logo = logo_report(
+                X, y, groups, bounds=bounds, cat_dims=cat_dims,
+                surrogate_factory=logo_factory,
+            )
             logo_rho = logo["spearman"]
             cv_logo = {
                 "spearman": None if logo_rho != logo_rho else round(float(logo_rho), 3),

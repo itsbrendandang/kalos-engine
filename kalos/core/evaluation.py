@@ -11,9 +11,10 @@ from __future__ import annotations
 
 import os
 import threading
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -65,9 +66,9 @@ def _reset_fold_pool() -> None:
         _POOL = None
 
 
-def _fit_fold(X_tr, y_tr, X_te, bounds, cat_dims):
+def _fit_fold(X_tr, y_tr, X_te, bounds, cat_dims, surrogate_factory=None):
     """Fit one fold and return its held-out predictive mean and sd."""
-    s = Surrogate().fit(X_tr, y_tr, bounds=bounds, cat_dims=cat_dims)
+    s = (surrogate_factory or Surrogate)().fit(X_tr, y_tr, bounds=bounds, cat_dims=cat_dims)
     mean, std = s.posterior(X_te, observation_noise=True)
     return np.asarray(mean).ravel(), np.asarray(std).ravel()
 
@@ -93,7 +94,9 @@ def cv_uses_pool() -> bool:
     return cv_workers() > 1 and not mp.current_process().daemon
 
 
-def _fit_folds(tasks: list[tuple]) -> list[tuple[np.ndarray, np.ndarray]]:
+def _fit_folds(
+    tasks: list[tuple], surrogate_factory: Callable[[], Any] | None = None,
+) -> list[tuple[np.ndarray, np.ndarray]]:
     """Every fold's (mean, sd), in fold order, byte-identical to fitting them one
     after another in this process.
 
@@ -101,7 +104,13 @@ def _fit_folds(tasks: list[tuple]) -> list[tuple[np.ndarray, np.ndarray]]:
     from the torch RNG (a retry) moves the state the next fold would start from in
     a one-after-another run, so the folds after it are refit here, and the RNG is
     left where that run leaves it. A pool that breaks (a worker killed) is dropped
-    and the folds rerun here."""
+    and the folds rerun here. A custom `surrogate_factory` (often a closure, which
+    a worker cannot receive) fits every fold here."""
+    if surrogate_factory is not None:
+        return [
+            _fit_fold(X_tr, y_tr, X_te, bounds, cat_dims, surrogate_factory)
+            for X_tr, y_tr, X_te, bounds, cat_dims in tasks
+        ]
     if not tasks or not cv_uses_pool():
         return [_fit_fold(*t) for t in tasks]
     import torch
@@ -195,6 +204,7 @@ def cv_partitions(
 def _oof(
     X, y, groups, n_splits, bounds, cat_dims=None, shuffle: bool = False, random_state: int = 42,
     index_out: list[int] | None = None, fold_out: list[int] | None = None,
+    surrogate_factory: Callable[[], Any] | None = None,
 ):
     """Pooled out-of-fold predictions under one fixed normalization box.
     Returns (pred, std, actual, group, n_folds).
@@ -238,7 +248,9 @@ def _oof(
         )
         if len(tr) >= 4 and len(te) >= 1
     ]
-    fits = _fit_folds([(X[tr], y[tr], X[te], bounds, cat_dims) for tr, te in folds])
+    fits = _fit_folds(
+        [(X[tr], y[tr], X[te], bounds, cat_dims) for tr, te in folds], surrogate_factory,
+    )
     pred, sd, actual, grp = [], [], [], []
     n_folds = len(folds)
     for k, ((_tr, te), (mean, std)) in enumerate(zip(folds, fits)):
@@ -277,6 +289,7 @@ def grouped_cv_spearman(X, y, groups=None, n_splits: int = 5, bounds=None) -> fl
 def grouped_cv_report(
     X, y, groups=None, n_splits: int = 5, bounds=None, n_boot: int = 1000, random_state: int = 0,
     cat_dims=None, n_repeats: int = 1,
+    surrogate_factory: Callable[[], Any] | None = None,
 ) -> dict:
     """The honest CV number: pooled OOF Spearman plus a group-level bootstrap 95%
     CI, the count of held-out points and groups, and the fold count. The CI is
@@ -355,6 +368,7 @@ def grouped_cv_report(
             fold_r: list[int] = []
             pred, sd, actual, grp, n_folds = _oof(
                 X_arr, y, groups, n_splits, bounds, cat_dims=cat_dims, index_out=index0, fold_out=fold_r,
+                surrogate_factory=surrogate_factory,
             )
             n_folds0 = n_folds
         else:
@@ -363,6 +377,7 @@ def grouped_cv_report(
             pred, sd, actual, grp, _n_folds = _oof(
                 X_arr, y, groups, n_splits, bounds, cat_dims=cat_dims,
                 shuffle=True, random_state=seed_r, fold_out=fold_r,
+                surrogate_factory=surrogate_factory,
             )
         preds.append(pred)
         sds.append(sd)
@@ -570,7 +585,10 @@ def interval_calibration(
     }
 
 
-def logo_report(X, y, groups, *, bounds=None, cat_dims=None) -> dict:
+def logo_report(
+    X, y, groups, *, bounds=None, cat_dims=None,
+    surrogate_factory: Callable[[], Any] | None = None,
+) -> dict:
     """Leave-one-group-out CV: every fold holds out exactly one group.
 
     Delegates to `_oof` with `n_splits` set to the number of distinct groups,
@@ -622,7 +640,10 @@ def logo_report(X, y, groups, *, bounds=None, cat_dims=None) -> dict:
     n_groups = len(np.unique(g_arr)) if len(g_arr) else 0
     if n_groups < 2:
         return {"spearman": float("nan"), "n_groups": n_groups, "n_oof": 0}
-    pred, _sd, actual, _grp, _n_folds = _oof(X_arr, y, g_arr, n_groups, bounds, cat_dims=cat_dims)
+    pred, _sd, actual, _grp, _n_folds = _oof(
+        X_arr, y, g_arr, n_groups, bounds, cat_dims=cat_dims,
+        surrogate_factory=surrogate_factory,
+    )
     return {
         "spearman": _spearman(pred, actual),
         "n_groups": n_groups,

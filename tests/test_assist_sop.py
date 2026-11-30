@@ -292,7 +292,7 @@ def test_digits_inside_record_ids_are_not_numbers_the_draft_held():
                       created_at="", created_by="", sha256="", model=None, source_ids=[], markdown=old)
     assert any("number" in r for r in sop.check_revision(draft, old + "Hold for 30 minutes.\n"))
     assert sop._numbers(old) == {"2.5"}
-    assert sop._numbers("sheet:" + "ab" * 32 + " proposal:0.1 on 2026-11-23") == {"0.1", "2026", "11", "23"}
+    assert sop._numbers("sheet:" + "ab" * 32 + " proposal:0.1 on 2026-11-23") == {"0.1"}
 
 
 def test_revise_refuses_a_missing_or_changed_header(env):
@@ -420,7 +420,9 @@ def test_other_tenants_draft_is_the_same_404_and_lists_are_scoped(env):
         foreign = tc.request(method, path.format(id=b["draft_id"]), headers=H("a-write"), **kw)
         absent = tc.request(method, path.format(id=missing), headers=H("a-write"), **kw)
         assert foreign.status_code == 404, (path, foreign.text)
-        assert (foreign.content, sorted(foreign.headers.items())) == (absent.content, sorted(absent.headers.items()))
+        f_hdrs = sorted((k, v) for k, v in foreign.headers.items() if k.lower() != "x-request-id")
+        a_hdrs = sorted((k, v) for k, v in absent.headers.items() if k.lower() != "x-request-id")
+        assert (foreign.content, f_hdrs) == (absent.content, a_hdrs)
         for odd in ("sop_x", "SOP_" + "A" * 32, "sop_" + "g" * 32, a["draft_id"] + "x"):
             malformed = tc.request(method, path.format(id=odd), headers=H("a-write"), **kw)
             assert malformed.status_code == 404 and malformed.content == absent.content, odd

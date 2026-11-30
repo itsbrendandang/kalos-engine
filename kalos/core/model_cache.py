@@ -16,6 +16,7 @@ Security model:
 from __future__ import annotations
 
 import hashlib
+import io
 import json
 import logging
 import math
@@ -86,12 +87,24 @@ def _hash_array(h: Any, tag: bytes, arr: np.ndarray) -> None:
 class SurrogateCache:
     """Content-addressed, bounded-LRU disk cache for fitted ``Surrogate`` models."""
 
-    def __init__(self, cache_dir: Path | str, max_entries: int = 64) -> None:
+    def __init__(
+        self,
+        cache_dir: Path | str,
+        max_entries: int = 64,
+        *,
+        blob_store: Any | None = None,
+        tenant: str = "default",
+    ) -> None:
         if int(max_entries) < 0:
             raise ValueError("max_entries must be non-negative")
         self.cache_dir = Path(cache_dir)
         self.max_entries = int(max_entries)
+        self.blob_store = blob_store
+        self.tenant = tenant
         self._last_ns = 0
+
+    def _blob_keys(self, key: str) -> tuple[str, str]:
+        return f"models/{key}.pt", f"models/{key}.json"
 
     def _next_ns(self) -> int:
         now = time.time_ns()
@@ -168,7 +181,9 @@ class SurrogateCache:
         engine_version: str | None = None,
     ) -> Any | None:
         """Load and reconstruct a cached ``Surrogate``, or return ``None`` on miss/error."""
-        if self.max_entries <= 0 or not self.cache_dir.exists():
+        if self.max_entries <= 0:
+            return None
+        if self.blob_store is None and not self.cache_dir.exists():
             return None
         try:
             Xa, ya, ba, cats, noise_arr = _canonical_inputs(X_fit, y_fit, bounds, cat_dims, noise)
@@ -182,11 +197,22 @@ class SurrogateCache:
             return None
 
         weights_path, meta_path = self._paths(key)
-        if not meta_path.exists() or not weights_path.exists():
+        raw_meta: str | None = None
+        raw_weights: bytes | None = None
+        if self.blob_store is not None:
+            weights_key, meta_key = self._blob_keys(key)
+            try:
+                raw_meta = self.blob_store.get(self.tenant, meta_key).decode("utf-8")
+                raw_weights = self.blob_store.get(self.tenant, weights_key)
+            except Exception:
+                return None
+        elif not meta_path.exists() or not weights_path.exists():
             return None
 
         try:
-            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            meta = json.loads(
+                raw_meta if raw_meta is not None else meta_path.read_text(encoding="utf-8")
+            )
             if not isinstance(meta, dict):
                 raise ValueError("cache metadata is not a JSON object")
             if meta.get("version") != _CACHE_FORMAT_VERSION or meta.get("key") != key:
@@ -219,7 +245,8 @@ class SurrogateCache:
                 sanitize_bounds,
             )
 
-            state_dict = torch.load(weights_path, map_location="cpu", weights_only=True)
+            load_src: Any = io.BytesIO(raw_weights) if raw_weights is not None else weights_path
+            state_dict = torch.load(load_src, map_location="cpu", weights_only=True)
             if not isinstance(state_dict, dict):
                 raise ValueError("loaded weights are not a state_dict mapping")
 
@@ -255,7 +282,8 @@ class SurrogateCache:
             surrogate._cat_dims = cats or None
             diag = meta.get("fit_diagnostics")
             surrogate.fit_diagnostics = dict(diag) if isinstance(diag, dict) else {}
-            self._touch(meta_path, weights_path)
+            if self.blob_store is None:
+                self._touch(meta_path, weights_path)
             return surrogate
         except Exception as exc:
             log.warning("SurrogateCache miss due to corrupt/incompatible entry %s: %s", key, exc)
@@ -316,6 +344,15 @@ class SurrogateCache:
         try:
             import torch
 
+            payload = json.dumps(meta, allow_nan=False, separators=(",", ":"))
+            if self.blob_store is not None:
+                buf = io.BytesIO()
+                torch.save(surrogate.model.state_dict(), buf)
+                weights_key, meta_key = self._blob_keys(key)
+                self.blob_store.put(self.tenant, weights_key, buf.getvalue())
+                self.blob_store.put(self.tenant, meta_key, payload.encode("utf-8"))
+                return key
+
             self.cache_dir.mkdir(parents=True, exist_ok=True)
             with tempfile.NamedTemporaryFile(
                 dir=self.cache_dir, prefix=f".{key}.", suffix=".pt.tmp", delete=False
@@ -326,7 +363,6 @@ class SurrogateCache:
             os.replace(w_tmp, weights_path)
             w_tmp = None
 
-            payload = json.dumps(meta, allow_nan=False, separators=(",", ":"))
             with tempfile.NamedTemporaryFile(
                 mode="w", encoding="utf-8", dir=self.cache_dir,
                 prefix=f".{key}.", suffix=".json.tmp", delete=False,

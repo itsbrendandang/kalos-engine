@@ -52,6 +52,12 @@ _MIN_STD = 1e-12
 _ChoFactor = tuple[NDArray[np.float64], bool]
 
 
+def _sym_cho_factor(matrix: NDArray[np.float64]) -> _ChoFactor:
+    """Symmetrize and Cholesky-factor a float64 matrix with portable typing."""
+    c, lower = cho_factor(0.5 * (matrix + matrix.T), lower=True)
+    return np.asarray(c, dtype=np.float64), bool(lower)
+
+
 def _sanitize_bounds(
     bounds: ArrayLike,
     expected_d: int,
@@ -177,7 +183,7 @@ def _solve_gls_mean(
     gram = design.T @ K_inv_D
     rhs = design.T @ K_inv_y
     try:
-        gram_cho = cho_factor(0.5 * (gram + gram.T), lower=True)
+        gram_cho = _sym_cho_factor(gram)
         c_hat = cho_solve(gram_cho, rhs)
     except LinAlgError:
         p = gram.shape[0]
@@ -201,7 +207,7 @@ def _mll_and_intermediates(
 ]:
     """Factor K, evaluate exact profile MLL, and return W = alpha alpha^T - K^{-1}."""
     n = K.shape[0]
-    cho = cho_factor(0.5 * (K + K.T), lower=True)
+    cho = _sym_cho_factor(K)
     c_hat, residual, alpha = _solve_gls_mean(cho, design, y_std)
     log_det = 2.0 * float(np.sum(np.log(np.diag(cho[0]))))
     mll = -0.5 * (float(residual @ alpha) + log_det + n * _LOG_2PI)
@@ -427,7 +433,7 @@ class HierarchicalBatchGP:
         sa2 = sigma_a * sigma_a
         K_f, _, _ = _matern52_ard_train(diff, ls)
         K_final = sf2 * K_f + tau2 * M_batch + (sa2 + best_jitter) * eye_n
-        cho = cho_factor(0.5 * (K_final + K_final.T), lower=True)
+        cho = _sym_cho_factor(K_final)
         c_hat_arr, _, alpha = _solve_gls_mean(cho, design, y_std)
 
         self._X = Xa
@@ -797,7 +803,7 @@ class MultiScaleTransferGP:
         K_final = K_x * B_std[s_idx[:, None], s_idx[None, :]]
         diag_idx = np.arange(n)
         K_final[diag_idx, diag_idx] += sigma2[s_idx] + best_jitter
-        cho = cho_factor(0.5 * (K_final + K_final.T), lower=True)
+        cho = _sym_cho_factor(K_final)
         c_hat, _, alpha = _solve_gls_mean(cho, D, y_std)
 
         B_orig = B_std * np.outer(scale_factor, scale_factor)

@@ -56,12 +56,14 @@ import torch
 from botorch.acquisition.acquisition import AcquisitionFunction
 from botorch.acquisition.logei import qLogNoisyExpectedImprovement
 from botorch.acquisition.objective import GenericMCObjective
+from botorch.acquisition.utils import prune_inferior_points
 from botorch.models.model_list_gp_regression import ModelListGP
 from botorch.optim import (
     optimize_acqf,
     optimize_acqf_mixed,
     optimize_acqf_mixed_alternating,
 )
+from botorch.sampling.normal import SobolQMCNormalSampler
 from botorch.utils.sampling import draw_sobol_samples
 
 from .feasibility import FeasibilityClassifier
@@ -356,20 +358,18 @@ def propose_batch(
     optimizer from proposing anything at all. Pass `None` (the default) when
     nothing is running, which leaves the acquisition unchanged.
 
-    `seed` governs the stochastic multi-start acquisition optimization (the
-    raw-sample initial condition draws inside `optimize_acqf` /
-    `optimize_acqf_mixed*`). `None` (the default) seeds nothing here, which is
-    byte-identical to the historical behavior: reproducibility is entirely the
-    caller's responsibility, via seeding the global torch RNG before calling
-    (as the portal's `_seeded_analysis` and the bench harness already do). A
-    library consumer that never seeds the global RNG gets silently
-    non-reproducible proposals under that contract - passing an explicit `seed`
-    here closes that gap. It is applied inside `torch.random.fork_rng()`, which
-    snapshots the caller's RNG state, seeds only within the block, and restores
-    the snapshot on exit - so a seeded call is reproducible without clobbering
-    the caller's own global RNG state as a side effect (a library function that
-    resets global state on the caller behind their back is a separate bug, not
-    a fix for this one).
+    `seed` governs the stochastic acquisition work: baseline pruning, the MC
+    Sobol sampler (`SobolQMCNormalSampler(seed=seed)`), and the multi-start
+    initial condition draws inside `optimize_acqf` / `optimize_acqf_mixed`
+    (`options={"seed": seed, "topn": True}`) plus the Sobol repair pool. `None`
+    (the default) leaves these unseeded, preserving the historical contract
+    where callers seed global torch RNG beforehand. When `seed` is given, all
+    continuous and exact-mixed paths use explicit local seeds without touching
+    or mutating process-global torch/numpy RNG state, so concurrent calls across
+    threads are deterministic and lock-free. (Note: BoTorch's
+    `optimize_acqf_mixed_alternating`, reached only when categorical
+    combinations exceed `MAX_MIXED_COMBOS`, does not accept a seed option in
+    BoTorch 0.18 and still draws from global torch RNG.)
 
     Every returned coordinate is clamped into `[lower, upper]` per feature so a
     proposal can never fall outside the observed design box. This guards against
@@ -488,15 +488,17 @@ def propose_batch(
         [] if X_pending is None else list(X_pending.detach().cpu().numpy().reshape(-1, len(lower)))
     )
 
-    def _build_acq(X_pending_t: torch.Tensor | None) -> AcquisitionFunction:
+    def _build_acq(
+        X_pending_t: torch.Tensor | None,
+        local_seed: int | None,
+    ) -> AcquisitionFunction:
         # Noisy EI over the observed baseline (titer/yield are noisy), pruning
         # baseline points that cannot be optimal so the acquisition stays cheap.
         # X_baseline is the raw training design; the model applies its input
-        # transform internally. `prune_baseline=True` draws posterior samples to
-        # decide what to prune, so building `acq` is itself stochastic - it must
-        # live inside this closure (and therefore inside the `seed` fork below)
-        # alongside `optimize_acqf`'s own raw-sample draws, or a seeded call
-        # would still leak unseeded randomness into the caller's global RNG.
+        # transform internally. When `local_seed` is given, we prune explicitly
+        # with a seeded `SobolQMCNormalSampler` and pass a seeded sampler into
+        # `qLogNoisyExpectedImprovement(..., prune_baseline=False)` so global
+        # torch RNG is never touched.
         if constraint_surrogate is not None:
             assert constraint_surrogate.model is not None, "fit constraint_surrogate first"
             # ModelListGP explicitly supports differently-shaped training data per
@@ -522,14 +524,41 @@ def propose_batch(
             # Minimizing: negate the single output's samples (see `maximize`).
             objective = None if maximize else GenericMCObjective(lambda Y, X=None: -Y[..., 0])
             constraints = None
-        acq: AcquisitionFunction = qLogNoisyExpectedImprovement(
-            model,
-            X_baseline=surrogate._X,
-            prune_baseline=True,
-            X_pending=X_pending_t,
-            objective=objective,
-            constraints=constraints,
-        )
+        if local_seed is not None:
+            X_baseline = surrogate._X
+            if X_baseline is not None and X_baseline.shape[0] > 1:
+                prune_sampler = SobolQMCNormalSampler(
+                    sample_shape=torch.Size([2048]), seed=local_seed
+                )
+                pruned = prune_inferior_points(
+                    model=model,
+                    X=X_baseline,
+                    objective=objective,
+                    constraints=constraints,
+                    sampler=prune_sampler,
+                )
+                if pruned.shape[0] > 0:
+                    X_baseline = pruned
+            acq: AcquisitionFunction = qLogNoisyExpectedImprovement(
+                model,
+                X_baseline=X_baseline,
+                prune_baseline=False,
+                sampler=SobolQMCNormalSampler(
+                    sample_shape=torch.Size([512]), seed=local_seed
+                ),
+                X_pending=X_pending_t,
+                objective=objective,
+                constraints=constraints,
+            )
+        else:
+            acq = qLogNoisyExpectedImprovement(
+                model,
+                X_baseline=surrogate._X,
+                prune_baseline=True,
+                X_pending=X_pending_t,
+                objective=objective,
+                constraints=constraints,
+            )
         if feasibility_classifier is not None and feasibility_classifier.fitted:
             if getattr(feasibility_classifier, "cat_dims", ()):
                 gate = _FeasibilityGate.from_spec(feasibility_classifier.torch_gate_spec())
@@ -557,17 +586,22 @@ def propose_batch(
             int(k) for j, k in zip(cat_dims or [], cat_cardinalities or []) if j not in fixed
         ]
 
-    def _run_acqf_optimization() -> torch.Tensor:
-        acq = _build_acq(X_pending)
+    def _opt_options(local_seed: int | None) -> dict[str, Any]:
+        if local_seed is None:
+            return {}
+        return {"options": {"seed": local_seed, "topn": True}}
+
+    def _run_acqf_optimization(local_seed: int | None) -> torch.Tensor:
+        acq = _build_acq(X_pending, local_seed)
         if free_cats:
             if not fixed:
                 return _optimize_mixed(
                     acq, b, q, num_restarts, raw_samples, cat_dims or [], cat_cardinalities or [],
-                    ineq=ineq,
+                    ineq=ineq, seed=local_seed,
                 )
             return _optimize_mixed(
                 acq, b, q, num_restarts, raw_samples, free_cats, _free_cards(),
-                fixed=fixed, ineq=ineq,
+                fixed=fixed, ineq=ineq, seed=local_seed,
             )
         if fixed:
             candidates, _ = optimize_acqf(
@@ -578,6 +612,7 @@ def propose_batch(
                 raw_samples=raw_samples,
                 inequality_constraints=ineq,
                 fixed_features=fixed,
+                **_opt_options(local_seed),
             )
             return candidates
         candidates, _ = optimize_acqf(
@@ -587,10 +622,11 @@ def propose_batch(
             num_restarts=num_restarts,
             raw_samples=raw_samples,
             inequality_constraints=ineq,
+            **_opt_options(local_seed),
         )
         return candidates
 
-    def _candidate_pool(acq: AcquisitionFunction) -> np.ndarray:
+    def _candidate_pool(acq: AcquisitionFunction, local_seed: int | None) -> np.ndarray:
         """Candidates for ONE more batch slot: the optimizer's local optima plus a
         quasi-random sweep of the box (or every point of a small discrete space)."""
         d = len(lower)
@@ -600,12 +636,15 @@ def propose_batch(
         parts: list[np.ndarray] = []
         if cats and not fixed:
             parts.append(
-                _finish(_optimize_mixed(acq, b, 1, num_restarts, raw_samples, cats, cards, ineq=ineq))
+                _finish(_optimize_mixed(
+                    acq, b, 1, num_restarts, raw_samples, cats, cards,
+                    ineq=ineq, seed=local_seed,
+                ))
             )
         elif free_cats:
             parts.append(_finish(_optimize_mixed(
                 acq, b, 1, num_restarts, raw_samples, free_cats, _free_cards(),
-                fixed=fixed, ineq=ineq,
+                fixed=fixed, ineq=ineq, seed=local_seed,
             )))
         else:
             local, _ = optimize_acqf(
@@ -617,6 +656,7 @@ def propose_batch(
                 return_best_only=False,
                 inequality_constraints=ineq,
                 **({"fixed_features": fixed} if fixed else {}),
+                **_opt_options(local_seed),
             )
             parts.append(_finish(local))
         n_combos = int(np.prod(cards)) if cats else 1
@@ -626,7 +666,9 @@ def propose_batch(
             full[:, cats] = grid
             parts.append(_finish(torch.as_tensor(full)))  # clipped into the box like every candidate
         else:
-            sob = draw_sobol_samples(bounds=b, n=max(int(raw_samples), 1), q=1)
+            sob = draw_sobol_samples(
+                bounds=b, n=max(int(raw_samples), 1), q=1, seed=local_seed
+            )
             sob_np = sob.detach().cpu().numpy().reshape(-1, d)
             for j, k in zip(cats, cards):
                 # level codes uniformly from the Sobol coordinate's unit position
@@ -648,7 +690,10 @@ def propose_batch(
                 vals.append(acq(chunk).detach().cpu().numpy().reshape(-1))
         return np.concatenate(vals) if vals else np.empty(0)
 
-    def _next_distinct(accepted: list[np.ndarray]) -> np.ndarray | None:
+    def _next_distinct(
+        accepted: list[np.ndarray],
+        step_seed: int | None,
+    ) -> np.ndarray | None:
         """Best-acquisition candidate at least `min_separation` from every accepted
         row, with the accepted rows treated as pending (fantasised) points."""
         pend: torch.Tensor | None
@@ -657,8 +702,8 @@ def propose_batch(
             pend = acc if X_pending is None else torch.cat([X_pending, acc], dim=0)
         else:  # every joint row was dropped: only the in-flight runs are pending
             pend = X_pending
-        acq = _build_acq(pend)
-        pool = _candidate_pool(acq)
+        acq = _build_acq(pend, step_seed)
+        pool = _candidate_pool(acq, step_seed)
         scores = _score(acq, pool)
         for i in np.argsort(-scores, kind="stable"):
             if not np.isfinite(scores[i]):
@@ -669,8 +714,8 @@ def propose_batch(
                 return pool[i]
         return None
 
-    def _run() -> ProposalBatch:
-        out = _finish(_run_acqf_optimization())
+    def _run(local_seed: int | None) -> ProposalBatch:
+        out = _finish(_run_acqf_optimization(local_seed))
         accepted: list[np.ndarray] = []
         feasible = _linear_ok(out, lin)
         for row, ok in zip(out, feasible):
@@ -686,7 +731,8 @@ def propose_batch(
         )
         n_replaced = 0
         while len(accepted) < q:
-            nxt = _next_distinct(accepted)
+            step_seed = None if local_seed is None else local_seed + 1000 + n_replaced
+            nxt = _next_distinct(accepted, step_seed)
             if nxt is None:
                 break
             accepted.append(nxt)
@@ -696,14 +742,7 @@ def propose_batch(
         return ProposalBatch(X, q, n_replaced, float(min_separation), notice)
 
     def _attempt(attempt: int) -> ProposalBatch:
-        if seed is None:
-            return _run()
-        # devices=[] restricts the fork to CPU RNG state (DEVICE is always CPU
-        # here), avoiding an unnecessary and potentially warning-raising probe
-        # of CUDA RNG state on machines without a GPU.
-        with torch.random.fork_rng(devices=[]):
-            torch.manual_seed(seed + attempt)
-            return _run()
+        return _run(None if seed is None else int(seed) + attempt)
 
     if not lin:
         return _attempt(0)
@@ -788,6 +827,7 @@ def _optimize_mixed(
     *,
     fixed: dict[int, float] | None = None,
     ineq: list | None = None,
+    seed: int | None = None,
 ) -> torch.Tensor:
     """Optimize a mixed continuous/categorical acquisition.
 
@@ -811,17 +851,11 @@ def _optimize_mixed(
             {**(fixed or {}), **{dim: float(code) for dim, code in zip(cat_dims, combo)}}
             for combo in itertools.product(*(range(k) for k in cardinalities))
         ]
+        opt_kwargs: dict[str, Any] = {}
+        if seed is not None:
+            opt_kwargs["options"] = {"seed": seed, "topn": True}
         if ineq:
-            candidates, _ = optimize_acqf_mixed(
-                acq_function=acq,
-                bounds=b,
-                q=q,
-                num_restarts=num_restarts,
-                raw_samples=raw_samples,
-                fixed_features_list=fixed_features_list,
-                inequality_constraints=ineq,
-            )
-            return candidates
+            opt_kwargs["inequality_constraints"] = ineq
         candidates, _ = optimize_acqf_mixed(
             acq_function=acq,
             bounds=b,
@@ -829,6 +863,7 @@ def _optimize_mixed(
             num_restarts=num_restarts,
             raw_samples=raw_samples,
             fixed_features_list=fixed_features_list,
+            **opt_kwargs,
         )
         return candidates
     if ineq:  # guarded by propose_batch; never reached with constraints
@@ -837,6 +872,8 @@ def _optimize_mixed(
         dim: [float(code) for code in range(k)]
         for dim, k in zip(cat_dims, cardinalities)
     }
+    # Note: BoTorch 0.18's `optimize_acqf_mixed_alternating` does not accept a
+    # `seed` option and still draws from global torch RNG internally.
     if fixed:
         candidates, _ = optimize_acqf_mixed_alternating(
             acq_function=acq,

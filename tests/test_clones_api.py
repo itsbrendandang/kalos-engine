@@ -77,11 +77,14 @@ def _titer(tc, cid, label="CHO-A12", token="a-write", **body):
 
 
 def _audit_rows(store: CampaignStore, tenant: str = "acme") -> list[tuple]:
+    from kalos.storage.campaign_repo import _decode_chained_detail
+
     with store._txn(write=False) as conn:
-        return conn.execute(
+        rows = conn.execute(
             "SELECT action, outcome, subject, campaign_id, detail FROM audit_log WHERE tenant = ? "
             "ORDER BY id", (tenant,),
         ).fetchall()
+    return [(*r[:-1], _decode_chained_detail(r[-1])[0]) for r in rows]
 
 
 def _analysis(store, cid, strain=STRAIN, *, anonymize=False, tenant="acme"):

@@ -539,8 +539,23 @@ async def _operating_ranges(
             state, analysis, threshold=threshold, probability=body.probability,
             goal=goal, goal_source=goal_source, column_for=column_for, display_level=display_level,
         )
+        from kalos.config.settings import blob_store_setting
+        from kalos.storage.blob_store import blob_store_from_env
+
+        blob_store = (
+            blob_store_from_env(store.state_dir)
+            if blob_store_setting() in ("s3", "memory")
+            else None
+        )
+        fit_kwargs: dict[str, Any] = {"cache_dir": store.state_dir / "models"}
+        if blob_store is not None:
+            fit_kwargs["blob_store"] = blob_store
+            fit_kwargs["tenant"] = tenant
         try:
-            result = await run_in_slot(lambda: orng.fit_and_score(plan), tenant=tenant)
+            result = await run_in_slot(
+                lambda: orng.fit_and_score(plan, **fit_kwargs),
+                tenant=tenant,
+            )
         except AnalysisBusy as busy:
             return JSONResponse({"error": str(busy), "code": "engine_busy"}, status_code=503,
                                 headers={"Retry-After": str(RETRY_AFTER_SECONDS)})

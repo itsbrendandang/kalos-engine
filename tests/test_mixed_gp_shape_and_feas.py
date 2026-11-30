@@ -141,7 +141,7 @@ def test_onehot_feasibility_separates_non_ordinal_middle_category():
 
 def test_feas_onehot_cat_flag_on_and_off_in_analyze(monkeypatch):
     monkeypatch.delenv("KALOS_FEAS_ONEHOT_CAT", raising=False)
-    assert feas_onehot_cat_setting() is False
+    assert feas_onehot_cat_setting() is True
     check_env_settings()
 
     monkeypatch.setenv("KALOS_FEAS_ONEHOT_CAT", "bad")

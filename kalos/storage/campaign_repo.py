@@ -5,12 +5,19 @@ access is refused at the query boundary.
 """
 from __future__ import annotations
 
+import hmac
 import json
 import os
 import sqlite3
 import uuid
 from pathlib import Path
 from typing import Any
+
+from kalos.storage.audit_chain import (
+    GENESIS_HASH,
+    AuditVerificationResult,
+    compute_entry_hash,
+)
 
 MAX_AUDIT_FIELD_CHARS = 512
 _ROW_COLUMNS = "id, name, state, generation, created_by, created_at, updated_at, archived_at"
@@ -330,6 +337,105 @@ def fetch_run_result_history(
     return [dict(zip(names, r)) for r in cur.fetchall()]
 
 
+def _canonical_detail_for_hash(detail: str | None) -> tuple[str | None, dict[str, Any] | None]:
+    """Return `(canonical_raw_detail, parsed_dict_or_none)` for audit hash computation."""
+    if detail is None:
+        return None, None
+    try:
+        parsed = json.loads(detail)
+    except ValueError:
+        return detail, None
+    if isinstance(parsed, dict):
+        canonical = json.dumps(parsed, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+        return canonical, parsed
+    return detail, None
+
+
+def _extract_chain_hash(stored_detail: str | None) -> str:
+    """Read `_chain.entry_hash` from a stored `audit_log.detail` JSON string, or `GENESIS_HASH`."""
+    if not stored_detail:
+        return GENESIS_HASH
+    try:
+        parsed = json.loads(stored_detail)
+    except ValueError:
+        return GENESIS_HASH
+    if not isinstance(parsed, dict):
+        return GENESIS_HASH
+    chain = parsed.get("_chain")
+    if isinstance(chain, dict):
+        entry_hash = chain.get("entry_hash")
+        if isinstance(entry_hash, str) and entry_hash:
+            return entry_hash
+    return GENESIS_HASH
+
+
+def _encode_chained_detail(
+    parsed_dict: dict[str, Any] | None,
+    raw_detail: str | None,
+    prev_hash: str,
+    entry_hash: str,
+) -> str:
+    chain_meta = {"prev_hash": prev_hash, "entry_hash": entry_hash}
+    if parsed_dict is not None:
+        merged = {**parsed_dict, "_chain": chain_meta}
+        return json.dumps(merged, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    if raw_detail is not None:
+        return json.dumps(
+            {"_detail": raw_detail, "_chain": chain_meta},
+            sort_keys=True,
+            separators=(",", ":"),
+            ensure_ascii=False,
+        )
+    return json.dumps({"_chain": chain_meta}, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def _decode_chained_detail(stored_detail: str | None) -> tuple[str | None, dict[str, Any] | None]:
+    """Unwrap `_chain` from a stored `audit_log.detail`, returning `(original_detail, chain_dict)`."""
+    if stored_detail is None:
+        return None, None
+    try:
+        parsed = json.loads(stored_detail)
+    except ValueError:
+        return stored_detail, None
+    if not isinstance(parsed, dict) or "_chain" not in parsed:
+        return stored_detail, None
+    chain = parsed.get("_chain")
+    chain_dict = chain if isinstance(chain, dict) else None
+    rest = {k: v for k, v in parsed.items() if k != "_chain"}
+    if not rest:
+        return None, chain_dict
+    if set(rest.keys()) == {"_detail"} and isinstance(rest["_detail"], str):
+        return rest["_detail"], chain_dict
+    return json.dumps(rest, sort_keys=True, separators=(",", ":"), ensure_ascii=False), chain_dict
+
+
+def _audit_hash_payload(
+    *,
+    ts: float,
+    tenant: str,
+    subject: str | None,
+    auth_method: str | None,
+    action: str | None,
+    campaign_id: str | None,
+    job_id: str | None,
+    outcome: str | None,
+    request_id: str | None,
+    detail: str | None,
+) -> dict[str, Any]:
+    return {
+        "ts": ts,
+        "tenant": tenant,
+        "subject": subject,
+        "auth_method": auth_method,
+        "action": action,
+        "campaign_id": campaign_id,
+        "job_id": job_id,
+        "outcome": outcome,
+        "request_id": request_id,
+        "detail": detail,
+    }
+
+
 def insert_audit_row(
     conn: sqlite3.Connection,
     *,
@@ -344,22 +450,125 @@ def insert_audit_row(
     detail: str | None,
     now: float,
 ) -> None:
+    c_subject = _clip(subject)
+    c_auth_method = _clip(auth_method)
+    c_action = _clip(action, 64)
+    c_campaign_id = _clip(campaign_id, 64)
+    c_job_id = _clip(job_id, 64)
+    c_outcome = _clip(outcome, 64)
+    c_request_id = _clip(request_id, 128)
+
+    prev_row = conn.execute(
+        "SELECT detail FROM audit_log WHERE tenant = ? ORDER BY id DESC LIMIT 1",
+        (tenant,),
+    ).fetchone()
+    prev_hash = _extract_chain_hash(prev_row[0]) if prev_row is not None else GENESIS_HASH
+
+    raw_detail, parsed_dict = _canonical_detail_for_hash(detail)
+    payload = _audit_hash_payload(
+        ts=now,
+        tenant=tenant,
+        subject=c_subject,
+        auth_method=c_auth_method,
+        action=c_action,
+        campaign_id=c_campaign_id,
+        job_id=c_job_id,
+        outcome=c_outcome,
+        request_id=c_request_id,
+        detail=raw_detail,
+    )
+    entry_hash = compute_entry_hash(payload, prev_hash)
+    stored_detail = _encode_chained_detail(parsed_dict, raw_detail, prev_hash, entry_hash)
+
     conn.execute(
         "INSERT INTO audit_log (ts, tenant, subject, auth_method, action, campaign_id, "
         "job_id, outcome, request_id, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         (
             now,
             tenant,
-            _clip(subject),
-            _clip(auth_method),
-            _clip(action, 64),
-            _clip(campaign_id, 64),
-            _clip(job_id, 64),
-            _clip(outcome, 64),
-            _clip(request_id, 128),
-            detail,
+            c_subject,
+            c_auth_method,
+            c_action,
+            c_campaign_id,
+            c_job_id,
+            c_outcome,
+            c_request_id,
+            stored_detail,
         ),
     )
+
+
+def verify_tenant_audit_chain(
+    conn: sqlite3.Connection,
+    tenant: str,
+    *,
+    genesis_hash: str = GENESIS_HASH,
+) -> AuditVerificationResult:
+    """Verify the live SHA-256 hash chain over all `audit_log` rows for `tenant`."""
+    rows = conn.execute(
+        f"SELECT {_AUDIT_COLUMNS} FROM audit_log WHERE tenant = ? ORDER BY id ASC",  # noqa: S608
+        (tenant,),
+    ).fetchall()
+    expected_prev = genesis_hash
+    for i, row in enumerate(rows):
+        (
+            _row_id,
+            ts,
+            row_tenant,
+            subject,
+            auth_method,
+            action,
+            campaign_id,
+            job_id,
+            outcome,
+            request_id,
+            stored_detail,
+        ) = row
+        raw_detail, chain = _decode_chained_detail(stored_detail)
+        if (
+            chain is None
+            or not isinstance(chain.get("prev_hash"), str)
+            or not chain["prev_hash"]
+            or not isinstance(chain.get("entry_hash"), str)
+            or not chain["entry_hash"]
+        ):
+            return AuditVerificationResult(
+                valid=False,
+                checked=i,
+                failed_index=i,
+                reason=f"missing or malformed _chain metadata at index {i}",
+            )
+        prev_hash = chain["prev_hash"]
+        entry_hash = chain["entry_hash"]
+        if not hmac.compare_digest(prev_hash, expected_prev):
+            return AuditVerificationResult(
+                valid=False,
+                checked=i,
+                failed_index=i,
+                reason=f"prev_hash mismatch at index {i}",
+            )
+        payload = _audit_hash_payload(
+            ts=ts,
+            tenant=row_tenant,
+            subject=subject,
+            auth_method=auth_method,
+            action=action,
+            campaign_id=campaign_id,
+            job_id=job_id,
+            outcome=outcome,
+            request_id=request_id,
+            detail=raw_detail,
+        )
+        expected_hash = compute_entry_hash(payload, prev_hash)
+        if not hmac.compare_digest(entry_hash, expected_hash):
+            return AuditVerificationResult(
+                valid=False,
+                checked=i,
+                failed_index=i,
+                reason=f"entry_hash mismatch at index {i}",
+            )
+        expected_prev = entry_hash
+    return AuditVerificationResult(valid=True, checked=len(rows))
 
 
 def fetch_distinct_audit_tenants(conn: sqlite3.Connection) -> list[str]:
@@ -387,7 +596,12 @@ def fetch_audit_entries(
         (tenant, max(1, min(int(limit), 1000))),
     )
     names = [d[0] for d in cur.description]
-    return [dict(zip(names, r)) for r in cur.fetchall()]
+    out: list[dict[str, Any]] = []
+    for r in cur.fetchall():
+        entry = dict(zip(names, r))
+        entry["detail"] = _decode_chained_detail(entry.get("detail"))[0]
+        out.append(entry)
+    return out
 
 
 def ping_schema_migrations(conn: sqlite3.Connection) -> None:

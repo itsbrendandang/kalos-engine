@@ -764,7 +764,8 @@ _LACKS = {"read": "a-writeonly", "write": "a-read"}
 
 
 def _raw(resp) -> tuple:
-    return resp.status_code, sorted(resp.headers.items()), resp.content
+    headers = sorted((k, v) for k, v in resp.headers.items() if k.lower() != "x-request-id")
+    return resp.status_code, headers, resp.content
 
 
 def test_foreign_campaign_is_byte_identical_to_missing_on_every_route(env):

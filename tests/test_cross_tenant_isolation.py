@@ -163,7 +163,8 @@ def _route_matrix(run_id: str) -> list[tuple[str, str, dict]]:
 
 
 def _raw(resp) -> tuple[int, list[tuple[str, str]], bytes]:
-    return resp.status_code, sorted(resp.headers.items()), resp.content
+    headers = sorted((k, v) for k, v in resp.headers.items() if k.lower() != "x-request-id")
+    return resp.status_code, headers, resp.content
 
 
 # --- 1. foreign id == missing id, on every route ------------------------------- #
@@ -200,7 +201,14 @@ def test_foreign_and_missing_ids_run_the_same_sql(env):
             tc.request(method, path.format(cid=cid), headers=H("a-admin"), **kw)
         finally:
             store._conn.set_trace_callback(None)
-        return [re.sub(r"[0-9]+\.[0-9]+", "<num>", s.replace(cid, "<cid>")) for s in seen]
+        def _norm(s: str) -> str:
+            s = s.replace(cid, "<cid>")
+            s = re.sub(r"[0-9]+\.[0-9]+", "<num>", s)
+            s = re.sub(r"[0-9a-f]{64}", "<sha256>", s)
+            s = re.sub(r"'[0-9a-f]{16}'", "'<req_id>'", s)
+            return s
+
+        return [_norm(s) for s in seen]
 
     for method, path, kw in [
         ("GET", "/api/campaigns/{cid}", {}),
@@ -532,8 +540,10 @@ def test_production_mode_serves_the_api_with_the_same_isolation(tmp_path):
             bid = r.json()["id"]
             f = c.get(f"/api/campaigns/{bid}", headers=A)
             m = c.get("/api/campaigns/cmp_" + uuid.uuid4().hex, headers=A)
-            out["same404"] = [f.status_code, f.content.decode(), sorted(f.headers.items())] == \\
-                             [m.status_code, m.content.decode(), sorted(m.headers.items())]
+            def _hdrs(resp):
+                return sorted((k, v) for k, v in resp.headers.items() if k.lower() != "x-request-id")
+            out["same404"] = [f.status_code, f.content.decode(), _hdrs(f)] == \\
+                             [m.status_code, m.content.decode(), _hdrs(m)]
             out["foreign"] = f.status_code
             out["a_list"] = c.get("/api/campaigns", headers=A).json()
             out["docs"] = c.get("/openapi.json").status_code
