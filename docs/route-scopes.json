@@ -262,6 +262,14 @@
     "auth": "required"
   },
   {
+    "method": "POST",
+    "path": "/api/campaigns/{campaign_id}/harmonize",
+    "scopes": [
+      "write"
+    ],
+    "auth": "required"
+  },
+  {
     "method": "GET",
     "path": "/api/campaigns/{campaign_id}/jobs",
     "scopes": [
@@ -408,6 +416,22 @@
   {
     "method": "POST",
     "path": "/api/campaigns/{campaign_id}/upload",
+    "scopes": [
+      "write"
+    ],
+    "auth": "required"
+  },
+  {
+    "method": "POST",
+    "path": "/api/harmonize/apply",
+    "scopes": [
+      "write"
+    ],
+    "auth": "required"
+  },
+  {
+    "method": "POST",
+    "path": "/api/harmonize/draft",
     "scopes": [
       "write"
     ],

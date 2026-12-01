@@ -1,6 +1,96 @@
 {
   "components": {
     "schemas": {
+      "Body_apply_packet_harmonize_api_harmonize_apply_post": {
+        "properties": {
+          "files": {
+            "items": {
+              "contentMediaType": "application/octet-stream",
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "include_csv": {
+            "default": false,
+            "title": "Include Csv",
+            "type": "boolean"
+          },
+          "spec_json": {
+            "title": "Spec Json",
+            "type": "string"
+          }
+        },
+        "required": [
+          "files",
+          "spec_json"
+        ],
+        "title": "Body_apply_packet_harmonize_api_harmonize_apply_post",
+        "type": "object"
+      },
+      "Body_draft_packet_harmonize_api_harmonize_draft_post": {
+        "properties": {
+          "files": {
+            "items": {
+              "contentMediaType": "application/octet-stream",
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "mode": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "offline"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "title": "Body_draft_packet_harmonize_api_harmonize_draft_post",
+        "type": "object"
+      },
+      "Body_harmonize_into_campaign_api_campaigns__campaign_id__harmonize_post": {
+        "properties": {
+          "anonymize": {
+            "default": false,
+            "title": "Anonymize",
+            "type": "boolean"
+          },
+          "files": {
+            "items": {
+              "contentMediaType": "application/octet-stream",
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "replace": {
+            "default": false,
+            "title": "Replace",
+            "type": "boolean"
+          },
+          "spec_json": {
+            "title": "Spec Json",
+            "type": "string"
+          },
+          "target": {
+            "default": "",
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "files",
+          "spec_json"
+        ],
+        "title": "Body_harmonize_into_campaign_api_campaigns__campaign_id__harmonize_post",
+        "type": "object"
+      },
       "Body_run_uploaded_api_run_post": {
         "properties": {
           "anonymize": {
@@ -2995,6 +3085,70 @@
         "summary": "Get Gate History"
       }
     },
+    "/api/campaigns/{campaign_id}/harmonize": {
+      "post": {
+        "description": "Harmonize a multi-file packet with an approved spec and analyze/seed the campaign.",
+        "operationId": "harmonize_into_campaign_api_campaigns__campaign_id__harmonize_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "campaign_id",
+            "required": true,
+            "schema": {
+              "title": "Campaign Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_harmonize_into_campaign_api_campaigns__campaign_id__harmonize_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Harmonize Into Campaign"
+      }
+    },
     "/api/campaigns/{campaign_id}/jobs": {
       "get": {
         "description": "This campaign's jobs, newest first.",
@@ -4403,6 +4557,116 @@
           }
         },
         "summary": "Upload To Campaign"
+      }
+    },
+    "/api/harmonize/apply": {
+      "post": {
+        "description": "Execute a `HarmonizeSpec` on an uploaded packet and preview the unified dataset.",
+        "operationId": "apply_packet_harmonize_api_harmonize_apply_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_apply_packet_harmonize_api_harmonize_apply_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Apply Packet Harmonize"
+      }
+    },
+    "/api/harmonize/draft": {
+      "post": {
+        "description": "Inspect a multi-file CSV/Excel packet and draft a replayable `HarmonizeSpec`.",
+        "operationId": "draft_packet_harmonize_api_harmonize_draft_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_draft_packet_harmonize_api_harmonize_draft_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Draft Packet Harmonize"
       }
     },
     "/api/jobs/{job_id}": {

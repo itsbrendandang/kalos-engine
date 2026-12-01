@@ -62,6 +62,7 @@ from kalos.api.routers.campaigns import router as _campaigns_router
 from kalos.api.routers.clones import router as _clones_router
 from kalos.api.routers.exports import router as _exports_router
 from kalos.api.routers.gates import router as _gates_router
+from kalos.api.routers.harmonize import router as _harmonize_router
 from kalos.api.routers.history import router as _history_router
 from kalos.api.routers.jobs import JobUploadAuthPrecheck, JobUploadSizeLimit
 from kalos.api.routers.jobs import router as _jobs_router
@@ -125,7 +126,13 @@ log = logging.getLogger("kalos.portal")
 
 # Routes that accept a multipart file upload, and so get the upload-sized body
 # cap rather than the small JSON one (kalos/portal/limits.py).
-UPLOAD_PATHS = frozenset({"/api/run", "/api/scale/readout", "/api/scale/readout.json"})
+UPLOAD_PATHS = frozenset({
+    "/api/run",
+    "/api/scale/readout",
+    "/api/scale/readout.json",
+    "/api/harmonize/draft",
+    "/api/harmonize/apply",
+})
 
 # --- CPU thread budget ------------------------------------------------------- #
 # The upload handler offloads its CPU-bound body (pandas parse + ~7 GP fits +
@@ -1031,6 +1038,7 @@ app.include_router(_assist_router)  # /api/assist/* (kalos.assist, docs/ASSISTAN
 app.include_router(_assist_sop_router)  # /api/assist/sop* (kalos.assist.sop)
 app.include_router(_gates_router)  # /api/campaigns/{id}/stages|gates (kalos.portal.gates_api)
 app.include_router(_clones_router)  # /api/campaigns/{id}/clones* (kalos.portal.clones_api)
+app.include_router(_harmonize_router)  # /api/harmonize/* + /api/campaigns/{id}/harmonize
 app.include_router(_history_router)  # track record + prediction/analysis history (kalos.portal.history_api)
 
 

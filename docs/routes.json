@@ -422,6 +422,19 @@
     "response_model": null
   },
   {
+    "method": "POST",
+    "path": "/api/campaigns/{campaign_id}/harmonize",
+    "module": "kalos.api.routers.harmonize",
+    "endpoint": "harmonize_into_campaign",
+    "scopes": [
+      "write"
+    ],
+    "auth": "required",
+    "in_schema": true,
+    "status_code": null,
+    "response_model": null
+  },
+  {
     "method": "GET",
     "path": "/api/campaigns/{campaign_id}/jobs",
     "module": "kalos.api.routers.jobs",
@@ -660,6 +673,32 @@
     "path": "/api/campaigns/{campaign_id}/upload",
     "module": "kalos.api.routers.campaigns",
     "endpoint": "upload_to_campaign",
+    "scopes": [
+      "write"
+    ],
+    "auth": "required",
+    "in_schema": true,
+    "status_code": null,
+    "response_model": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/harmonize/apply",
+    "module": "kalos.api.routers.harmonize",
+    "endpoint": "apply_packet_harmonize",
+    "scopes": [
+      "write"
+    ],
+    "auth": "required",
+    "in_schema": true,
+    "status_code": null,
+    "response_model": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/harmonize/draft",
+    "module": "kalos.api.routers.harmonize",
+    "endpoint": "draft_packet_harmonize",
     "scopes": [
       "write"
     ],
