@@ -27,6 +27,7 @@ from kalos.analysis.setup_settings import (
     DEFAULT_SETUP_HASH,
     MAX_BOUND_FEATURES,
     MAX_CONSTRAINT_TERMS,
+    MAX_CQA_CONSTRAINTS,
     MAX_FEATURE_NAME_CHARS,
     MAX_LINEAR_CONSTRAINTS,
     SetupInvalid,
@@ -79,6 +80,22 @@ class _Constraint(BaseModel):
     rhs: _Num
 
 
+class _CqaConstraint(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    column: _Name
+    lower: _Num | None = None
+    upper: _Num | None = None
+    hard: Annotated[bool, _Strict()] = True
+
+
+class _OperatingBound(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    lo: _Num | None = None
+    hi: _Num | None = None
+
+
 class _SetupBody(BaseModel):
     """PUT body: the WHOLE setup (a replace, not a patch). Omitted keys take
     their defaults: goal maximize, no bounds, no constraints, no unit."""
@@ -99,6 +116,13 @@ class _SetupBody(BaseModel):
     strain_policy: Literal["fixed", "factor"] | None = None
     strain_level: Annotated[str, _Strict(), StringConstraints(min_length=1, max_length=64)] | None = None
     covariates: list[_Name] | None = Field(default=None, max_length=32)
+    cqa_constraints: list[_CqaConstraint] | None = Field(
+        default=None, max_length=MAX_CQA_CONSTRAINTS
+    )
+    operating_bounds: dict[_Name, _OperatingBound | tuple[_Num | None, _Num | None]] | None = Field(
+        default=None, max_length=MAX_BOUND_FEATURES
+    )
+    multi_objective: Annotated[bool, _Strict()] | None = None
 
 
 def _view(store: CampaignStore, tenant: str, campaign_id: str) -> dict[str, Any]:
@@ -199,6 +223,8 @@ def put_setup(
         f"goal={doc['goal']} bounds={len(doc['bounds'])} "
         f"constraints={len(doc['linear_constraints'])} unit={'set' if doc['target_unit'] else 'none'}"
     )
+    if doc.get("cqa_constraints"):
+        detail += f" cqa={len(doc['cqa_constraints'])}"
     try:
         # The audit row is written in the same transaction as the change.
         put_setting(

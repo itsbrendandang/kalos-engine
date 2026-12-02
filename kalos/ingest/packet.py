@@ -16,11 +16,13 @@ from pathlib import Path
 
 import pandas as pd
 
+from .cho_parsers import parse_cho_export
 from .uploads import (
     _ZIP_MAGIC,
     MAX_SHEETS_SCANNED,
     MAX_UPLOAD_BYTES,
     UploadRejected,
+    _reject_non_tabular,
     _reject_oversized_xlsx,
     parse_upload,
 )
@@ -36,6 +38,8 @@ class LoadedPacket:
     tables: dict[str, pd.DataFrame]
     source_hashes: dict[str, str]
     warnings: list[str] = field(default_factory=list)
+    detected_instruments: dict[str, str] = field(default_factory=dict)
+    instrument_metadata: dict[str, dict[str, str]] = field(default_factory=dict)
 
 
 def _clean_table_id(stem: str, sheet: str | None = None) -> str:
@@ -63,6 +67,8 @@ def load_packet_bytes(files: Mapping[str, bytes]) -> LoadedPacket:
     tables: dict[str, pd.DataFrame] = {}
     source_hashes: dict[str, str] = {}
     warnings: list[str] = []
+    detected_instruments: dict[str, str] = {}
+    instrument_metadata: dict[str, dict[str, str]] = {}
     total_bytes = 0
 
     for filename in sorted(files.keys()):
@@ -108,14 +114,29 @@ def load_packet_bytes(files: Mapping[str, bytes]) -> LoadedPacket:
                 tid = _unique_id(_clean_table_id(stem, sheet_label), set(tables))
                 tables[tid] = parsed.df
         else:
-            parsed = parse_upload(raw, filename=filename)
+            _reject_non_tabular(raw, filename)
+            cho = parse_cho_export(raw, filename=filename)
             tid = _unique_id(_clean_table_id(stem), set(tables))
-            tables[tid] = parsed.df
+            if cho is not None:
+                tables[tid] = cho.df
+                detected_instruments[tid] = cho.instrument
+                if cho.metadata:
+                    instrument_metadata[tid] = cho.metadata
+                warnings.extend(f"{filename}: {w}" for w in cho.warnings)
+            else:
+                parsed = parse_upload(raw, filename=filename)
+                tables[tid] = parsed.df
 
     if not tables:
         raise UploadRejected("Packet contains no usable tables.", code="empty_packet")
 
-    return LoadedPacket(tables=tables, source_hashes=source_hashes, warnings=warnings)
+    return LoadedPacket(
+        tables=tables,
+        source_hashes=source_hashes,
+        warnings=warnings,
+        detected_instruments=detected_instruments,
+        instrument_metadata=instrument_metadata,
+    )
 
 
 def load_packet_from_dir(directory: Path) -> LoadedPacket:

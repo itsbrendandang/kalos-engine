@@ -30,23 +30,29 @@ from kalos.providers.text import strip_thinking
 from .config import NormalizeConfig, load_config
 from .harmonize_spec import (
     HARMONIZE_SCHEMA_VERSION,
+    VALID_ASSAY_AGGREGATIONS,
     VALID_SEMANTIC_ROLES,
     VALID_TABLE_KINDS,
+    AssayAggregation,
     HarmonizeColumnSpec,
     HarmonizeSpec,
     SemanticRole,
     TableKind,
     TableSpec,
+    parse_wide_timepoint_header,
 )
 from .header_units import parse_header_unit
 from .payload import REDACTED, _is_identity_header, _to_json_safe
 from .synonyms import SYNONYMS, snake_canonical
 from .timeseries import (
+    VALID_FEED_MODES,
     VALID_SIGNAL_KINDS,
     VALID_TIME_UNITS,
+    FeedMode,
     SignalKind,
     TimeUnit,
     canonical_bioprocess_suffix,
+    channel_slug,
     is_censored_token,
     is_known_bioprocess_unit,
     is_null_token,
@@ -57,7 +63,7 @@ log = logging.getLogger("kalos.normalize.harmonize_llm")
 
 _EMAIL_VALUE_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _RUN_ID_HEADER_RE = re.compile(r"(?:^|_)(?:run_?id|vessel|bioreactor|reactor|well_?id|unit_?id|run)(?:$|_)", re.I)
-_TIME_HEADER_RE = re.compile(r"(?:^|_)(?:time|elapsed|day|days|hour|hours|hr|hrs|min|timestamp|culture_time)(?:$|_)", re.I)
+_TIME_HEADER_RE = re.compile(r"(?:^|_)(?:time|elapsed|duration|day|days|hour|hours|hr|hrs|min|timestamp|culture_time)(?:$|_)", re.I)
 _CLONE_HEADER_RE = re.compile(r"(?:^|_)(?:clone|cell_line|subclone|line)(?:$|_)", re.I)
 _SCALE_HEADER_RE = re.compile(r"(?:^|_)(?:scale|working_vol|volume|vol)(?:$|_)", re.I)
 _COVARIATE_HEADER_RE = re.compile(r"(?:passage|pdl|seed_train|inoculum_age|bank_age)", re.I)
@@ -389,6 +395,40 @@ def _has_repeated_non_null_keys(series: pd.Series) -> bool:
     return len(vals) > 0 and len(set(vals)) < len(vals)
 
 
+def _detect_wide_timepoint_columns(
+    df: pd.DataFrame,
+    *,
+    identity_cache: Mapping[tuple[str, str], bool],
+    tid: str,
+) -> dict[str, tuple[SignalKind, str, float, TimeUnit]]:
+    """Detect wide timepoint columns (e.g. `VCD_D0..D14`, `Titer_D3..D14`).
+
+    Returns `{raw_col: (signal_kind, series_prefix, time_value, time_unit)}` only
+    for series prefixes that appear at >= 2 distinct timepoints and map to a
+    known `SignalKind`.
+    """
+    by_prefix: dict[str, list[tuple[str, SignalKind, float, TimeUnit]]] = {}
+    for col_raw in df.columns:
+        col = str(col_raw)
+        if identity_cache.get((tid, col), False):
+            continue
+        parsed = parse_wide_timepoint_header(col)
+        if parsed is None:
+            continue
+        prefix, t_val, t_unit = parsed
+        sig = _infer_signal_kind(prefix)
+        if sig is None:
+            continue
+        by_prefix.setdefault(prefix, []).append((col, sig, t_val, t_unit))
+
+    matched: dict[str, tuple[SignalKind, str, float, TimeUnit]] = {}
+    for prefix, items in by_prefix.items():
+        if len({(t_val, t_unit) for _, _, t_val, t_unit in items}) >= 2:
+            for col, sig, t_val, t_unit in items:
+                matched[col] = (sig, prefix, t_val, t_unit)
+    return matched
+
+
 def _infer_table_kind(
     tid: str,
     df: pd.DataFrame,
@@ -398,19 +438,37 @@ def _infer_table_kind(
     t_col: str | None,
     non_id_values: Mapping[tuple[str, str], set[str]],
     tables: Mapping[str, pd.DataFrame],
-) -> tuple[TableKind, str, str | None, str | None, TimeUnit | None]:
-    """Infer `(kind, join_key, join_target_key, time_column, time_unit)` for one table."""
+    wide_tp_cols: Mapping[str, tuple[SignalKind, str, float, TimeUnit]] | None = None,
+) -> tuple[TableKind, str, str | None, str | None, TimeUnit | None, AssayAggregation | None, bool]:
+    """Infer `(kind, join_key, join_target_key, time_column, time_unit, assay_aggregation, unpivot_timepoints)`."""
+    if wide_tp_cols:
+        return (
+            "timeseries",
+            rid_col or str(df.columns[0]),
+            None,
+            None,
+            "d",
+            None,
+            True,
+        )
+
     is_repeated_id = rid_col is not None and _has_repeated_non_null_keys(df[rid_col])
-    if t_col is not None and (is_repeated_id or "time" in tid.lower() or "online" in tid.lower()):
+    low_tid = tid.lower()
+    is_explicit_assay_table = any(tok in low_tid for tok in ("assay", "hplc", "elisa", "cqa"))
+    if t_col is not None and not is_explicit_assay_table and (
+        is_repeated_id or "time" in low_tid or "online" in low_tid
+    ):
         return (
             "timeseries",
             rid_col or str(df.columns[0]),
             None,
             t_col,
             _infer_time_unit(t_col, df[t_col]),
+            None,
+            False,
         )
 
-    if rid_col is None or "media" in tid.lower() or "bom" in tid.lower():
+    if rid_col is None or "media" in low_tid or "bom" in low_tid:
         best_key: str | None = None
         best_target: str | None = None
         best_overlap = 0
@@ -436,10 +494,20 @@ def _infer_table_kind(
                         best_key = col
                         best_target = o_col
         if best_key is not None and best_target is not None:
-            return "media_bom", best_key, best_target, None, None
+            return "media_bom", best_key, best_target, None, None, None, False
 
     kind: TableKind = "run_metadata" if tid == meta_tid else "assay_endpoints"
-    return kind, rid_col or str(df.columns[0]), None, None, None
+    agg: AssayAggregation | None = None
+    out_t_col: str | None = None
+    out_t_unit: TimeUnit | None = None
+    if kind == "assay_endpoints" and is_repeated_id:
+        if t_col is not None:
+            agg = "latest"
+            out_t_col = t_col
+            out_t_unit = _infer_time_unit(t_col, df[t_col])
+        else:
+            agg = "mean"
+    return kind, rid_col or str(df.columns[0]), None, out_t_col, out_t_unit, agg, False
 
 
 def draft_harmonize_spec_offline(
@@ -472,12 +540,18 @@ def draft_harmonize_spec_offline(
         tid: next((str(c) for c in df.columns if _TIME_HEADER_RE.search(snake_canonical(str(c)))), None)
         for tid, df in tables.items()
     }
+    wide_tp_by_table = {
+        tid: _detect_wide_timepoint_columns(df, identity_cache=identity_cache, tid=tid)
+        for tid, df in tables.items()
+    }
 
     meta_tid: str | None = None
     best_meta_score = -1
     for tid, df in tables.items():
         rid_col = run_id_cols[tid]
         if rid_col is None:
+            continue
+        if wide_tp_by_table[tid]:
             continue
         if time_cols[tid] is not None and _has_repeated_non_null_keys(df[rid_col]):
             continue
@@ -495,7 +569,8 @@ def draft_harmonize_spec_offline(
     target_candidates: list[str] = []
 
     for tid, df in tables.items():
-        kind, join_key, join_target_key, t_col, time_unit = _infer_table_kind(
+        wide_tp = wide_tp_by_table[tid]
+        kind, join_key, join_target_key, t_col, time_unit, assay_agg, unpivot_tp = _infer_table_kind(
             tid,
             df,
             meta_tid=meta_tid,
@@ -503,10 +578,15 @@ def draft_harmonize_spec_offline(
             t_col=time_cols[tid],
             non_id_values=non_id_values,
             tables=tables,
+            wide_tp_cols=wide_tp,
         )
 
+        # Track whether a wide table has multiple prefixes for the same signal_kind (e.g. FeedA vs FeedB)
+        wide_prefixes_by_kind: dict[SignalKind, set[str]] = {}
+        for _col, (w_sig, w_prefix, _t_val, _t_unit) in wide_tp.items():
+            wide_prefixes_by_kind.setdefault(w_sig, set()).add(w_prefix)
+
         col_specs: list[HarmonizeColumnSpec] = []
-        used_signals: set[SignalKind] = set()
         used_canon: set[str] = set()
 
         def _register_canon(base: str, _used: set[str] = used_canon) -> str:
@@ -543,7 +623,7 @@ def draft_harmonize_spec_offline(
                 )
                 continue
 
-            if kind == "timeseries" and col == t_col:
+            if t_col is not None and col == t_col and (kind == "timeseries" or assay_agg is not None):
                 used_canon.add("time_d")
                 col_specs.append(
                     HarmonizeColumnSpec(
@@ -569,11 +649,17 @@ def draft_harmonize_spec_offline(
 
             unit_tok, to_base = _detect_unit_for_column(col, series)
             sig: SignalKind | None = None
-            if kind == "timeseries" and stat["dtype"] in ("numeric", "numeric+unit"):
+            tp_val: float | None = None
+            tp_unit: TimeUnit | None = None
+            chan_name: str | None = None
+            if col in wide_tp:
+                sig, w_prefix, tp_val, tp_unit = wide_tp[col]
+                if len(wide_prefixes_by_kind.get(sig, set())) > 1:
+                    chan_name = channel_slug(w_prefix)
+            elif kind == "timeseries" and stat["dtype"] in ("numeric", "numeric+unit"):
                 cand_sig = _infer_signal_kind(col)
-                if cand_sig is not None and cand_sig not in used_signals:
+                if cand_sig is not None:
                     sig = cand_sig
-                    used_signals.add(sig)
 
             low_col = col.lower()
             if _CLONE_HEADER_RE.search(low_col):
@@ -594,7 +680,7 @@ def draft_harmonize_spec_offline(
                 role = "target"
             elif _CQA_HEADER_RE.search(low_col) and stat["dtype"] in ("numeric", "numeric+unit"):
                 role = "cqa"
-            elif _KPP_HEADER_RE.search(low_col) or kind == "timeseries":
+            elif _KPP_HEADER_RE.search(low_col) or (kind == "timeseries" and sig is not None):
                 role = "kpp"
             elif (
                 _CPP_HEADER_RE.search(low_col)
@@ -611,12 +697,12 @@ def draft_harmonize_spec_offline(
             canon = _register_canon(canon_base)
 
             if role == "cqa":
-                if kind == "timeseries":
+                if kind == "timeseries" and sig is not None:
                     if sig == "viability":
                         cqa_cols.append("harvest_viability_pct")
                 else:
                     cqa_cols.append(canon)
-            if role == "target" and kind != "timeseries":
+            if role == "target" and (kind != "timeseries" or (unpivot_tp and sig is None)):
                 target_candidates.append(canon)
 
             col_specs.append(
@@ -627,6 +713,9 @@ def draft_harmonize_spec_offline(
                     signal_kind=sig,
                     unit_token=unit_tok,
                     to_base=to_base,
+                    channel_name=chan_name,
+                    timepoint_value=tp_val,
+                    timepoint_unit=tp_unit,
                 )
             )
 
@@ -639,8 +728,10 @@ def draft_harmonize_spec_offline(
                 kind=kind,
                 join_key=join_key,
                 join_target_key=join_target_key,
-                time_column=t_col if kind == "timeseries" else None,
-                time_unit=time_unit if kind == "timeseries" else None,
+                time_column=t_col if (kind == "timeseries" or assay_agg is not None) else None,
+                time_unit=time_unit if (kind == "timeseries" or assay_agg is not None) else None,
+                assay_aggregation=assay_agg,
+                unpivot_timepoints=unpivot_tp,
                 columns=col_specs,
             )
         )
@@ -666,17 +757,43 @@ def _expected_output_columns(tables: list[TableSpec]) -> set[str]:
     for t in tables:
         if t.kind == "timeseries":
             out.update({"run_id", "n_timepoints", "duration_d"})
-            mapped_kinds = {c.signal_kind for c in t.columns if c.signal_kind is not None}
+            mapped_cols = [c for c in t.columns if c.signal_kind is not None]
+            mapped_kinds = {c.signal_kind for c in mapped_cols if c.signal_kind is not None}
             for kind in mapped_kinds:
                 out.update(_DERIVED_TS_COLS.get(kind, ()))
+            # Multi-channel timeseries columns emit `<feat>__<slug>`
+            by_kind: dict[SignalKind, list[HarmonizeColumnSpec]] = {}
+            for c in mapped_cols:
+                assert c.signal_kind is not None
+                by_kind.setdefault(c.signal_kind, []).append(c)
+            for kind, cols in by_kind.items():
+                distinct_channels = (
+                    {c.channel_name or c.raw_name for c in cols}
+                    if not t.unpivot_timepoints
+                    else {c.channel_name or str(kind) for c in cols}
+                )
+                if len(distinct_channels) > 1:
+                    used_slugs: set[str] = set()
+                    for ch_raw in distinct_channels:
+                        slug = channel_slug(ch_raw, used=used_slugs)
+                        for base_feat in _DERIVED_TS_COLS.get(kind, ()):
+                            out.add(f"{base_feat}__{slug}")
             if {"titer", "vcd"} <= mapped_kinds:
                 out.add("qp_pg_cell_day")
+            if t.unpivot_timepoints:
+                for c in t.columns:
+                    if c.timepoint_value is not None or c.semantic_role in ("identity", "freetext") or c.is_identity:
+                        continue
+                    if c.raw_name != t.join_key:
+                        out.add(c.canonical_name if c.canonical_name else c.raw_name)
         else:
             for c in t.columns:
                 if c.semantic_role in ("identity", "freetext") or c.is_identity:
                     continue
                 if c.raw_name == t.join_key and t.kind != "media_bom":
                     out.add("run_id")
+                elif t.time_column and c.raw_name == t.time_column:
+                    continue
                 else:
                     out.add(c.canonical_name if c.canonical_name else c.raw_name)
     return out
@@ -760,11 +877,22 @@ def harmonize_spec_validator(
             time_column = str(time_column_raw).strip() if time_column_raw else None
             time_unit_raw = t_item.get("time_unit")
             time_unit: TimeUnit | None = None
-            if kind == "timeseries":
+            unpivot_raw = t_item.get("unpivot_timepoints", False)
+            if not isinstance(unpivot_raw, bool):
+                raise ValidationFailed("schema", "unpivot_timepoints must be a boolean")
+            assay_agg_raw = t_item.get("assay_aggregation")
+            assay_agg: AssayAggregation | None = None
+            if assay_agg_raw not in (None, "", "null"):
+                if assay_agg_raw not in VALID_ASSAY_AGGREGATIONS:
+                    raise ValidationFailed("schema", f"invalid assay_aggregation {assay_agg_raw!r}")
+                assay_agg = assay_agg_raw
+            if kind == "timeseries" and not unpivot_raw:
                 if not time_column or time_column not in set(expected_headers):
                     raise ValidationFailed("schema", f"timeseries table {tid!r} needs valid time_column")
                 if time_unit_raw not in VALID_TIME_UNITS:
                     raise ValidationFailed("schema", f"timeseries table {tid!r} needs valid time_unit")
+                time_unit = time_unit_raw
+            elif time_unit_raw in VALID_TIME_UNITS:
                 time_unit = time_unit_raw
 
             col_specs: list[HarmonizeColumnSpec] = []
@@ -788,6 +916,26 @@ def harmonize_spec_validator(
                 tb_raw = c_item.get("to_base", False)
                 if not isinstance(tb_raw, bool):
                     raise ValidationFailed("schema", "to_base must be a boolean")
+                fm_raw = c_item.get("feed_mode")
+                feed_mode_val: FeedMode | None = None
+                if fm_raw not in (None, "", "null"):
+                    if fm_raw not in VALID_FEED_MODES:
+                        raise ValidationFailed("schema", f"invalid feed_mode {fm_raw!r}")
+                    feed_mode_val = fm_raw
+                chan_raw = c_item.get("channel_name")
+                channel_name_val = None if chan_raw in (None, "", "null") else str(chan_raw).strip()
+                tp_val_raw = c_item.get("timepoint_value")
+                tp_val: float | None = None
+                if tp_val_raw is not None:
+                    if isinstance(tp_val_raw, bool) or not isinstance(tp_val_raw, (int, float)):
+                        raise ValidationFailed("schema", "timepoint_value must be a number")
+                    tp_val = float(tp_val_raw)
+                tp_unit_raw = c_item.get("timepoint_unit")
+                tp_unit: TimeUnit | None = None
+                if tp_unit_raw not in (None, "", "null"):
+                    if tp_unit_raw not in VALID_TIME_UNITS:
+                        raise ValidationFailed("schema", f"invalid timepoint_unit {tp_unit_raw!r}")
+                    tp_unit = tp_unit_raw
                 note = str(c_item.get("note") or "")
                 check_numbers(note, allowed_numbers, what="a column note")
                 col_specs.append(
@@ -800,6 +948,10 @@ def harmonize_spec_validator(
                         to_base=tb_raw,
                         is_identity=(role == "identity"),
                         note=note,
+                        feed_mode=feed_mode_val,
+                        channel_name=channel_name_val,
+                        timepoint_value=tp_val,
+                        timepoint_unit=tp_unit,
                     )
                 )
 
@@ -827,8 +979,10 @@ def harmonize_spec_validator(
                     kind=kind,
                     join_key=join_key,
                     join_target_key=join_target_key,
-                    time_column=time_column if kind == "timeseries" else None,
-                    time_unit=time_unit if kind == "timeseries" else None,
+                    time_column=time_column if (kind == "timeseries" or assay_agg is not None) else None,
+                    time_unit=time_unit if (kind == "timeseries" or assay_agg is not None) else None,
+                    assay_aggregation=assay_agg,
+                    unpivot_timepoints=unpivot_raw,
                     columns=merged_cols,
                 )
             )
@@ -981,6 +1135,40 @@ def _draft_anthropic(
     return spec
 
 
+def _draft_openai(
+    tables: Mapping[str, pd.DataFrame],
+    config: NormalizeConfig,
+    payload: dict[str, Any],
+    dropped_identity: dict[str, list[str]],
+) -> HarmonizeSpec:
+    from kalos.providers.openai_compatible_provider import (
+        OpenAICompatibleProvider,
+        openai_model,
+    )
+
+    chosen_model = config.openai_model or openai_model()
+    prompt = f"Input multi-table packet:\n{json.dumps(payload, sort_keys=True)}"
+    text = OpenAICompatibleProvider().chat(
+        _SYSTEM_PROMPT,
+        prompt,
+        model=chosen_model or None,
+    )
+    spec = harmonize_spec_validator(tables, payload, dropped_identity)(text)
+    spec.model = chosen_model or None
+    spec.provider_path = "quality"
+    spec.provider_attempts = [
+        {
+            "tier": "quality",
+            "provider": "openai",
+            "model": chosen_model,
+            "outcome": "ok",
+            "reason": None,
+            "detail": None,
+        }
+    ]
+    return spec
+
+
 def draft_harmonize_spec(
     tables: Mapping[str, pd.DataFrame],
     *,
@@ -999,6 +1187,8 @@ def draft_harmonize_spec(
     try:
         if cfg.provider == "ollama":
             return _draft_ollama(tables, cfg, payload, dropped_identity, anon)
+        if cfg.provider == "openai":
+            return _draft_openai(tables, cfg, payload, dropped_identity)
         if cfg.provider == "anthropic":
             return _draft_anthropic(tables, cfg, payload, dropped_identity)
         return draft_harmonize_spec_offline(tables, anonymizer=anon)
@@ -1006,11 +1196,16 @@ def draft_harmonize_spec(
         log.warning("harmonize spec LLM draft unavailable (%s); falling back offline", type(exc).__name__)
         spec = draft_harmonize_spec_offline(tables, anonymizer=anon)
         spec.provider_path = "offline"
+        fail_model = (
+            cfg.ollama_model
+            if cfg.provider == "ollama"
+            else (cfg.openai_model if cfg.provider == "openai" else cfg.model)
+        )
         spec.provider_attempts = [
             {
-                "tier": "quality" if cfg.provider == "anthropic" else "fast",
+                "tier": "quality" if cfg.provider in ("anthropic", "openai") else "fast",
                 "provider": cfg.provider,
-                "model": cfg.ollama_model if cfg.provider == "ollama" else cfg.model,
+                "model": fail_model,
                 "outcome": "unavailable",
                 "reason": None,
                 "detail": type(exc).__name__,

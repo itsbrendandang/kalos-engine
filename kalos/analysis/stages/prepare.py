@@ -5,8 +5,10 @@ pre-fit refusals succeed without importing torch or allocating design matrices.
 """
 from __future__ import annotations
 
-from collections.abc import Mapping
-from dataclasses import dataclass
+import math
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
@@ -20,7 +22,10 @@ from kalos.analysis.parts.columns import (
     is_outcome_name,
     name_inferred_outputs,
 )
-from kalos.analysis.parts.cv_grouping import ROUND_ATTR, is_batch_like
+from kalos.analysis.parts.cv_grouping import (
+    ROUND_ATTR,
+    is_batch_like,
+)
 from kalos.analysis.parts.policy import _ERR_VALIDATION_FAILED, validation_mode
 from kalos.analysis.parts.ranges import _absent_is_zero_columns, _physical_range
 from kalos.analysis.parts.refusals import (
@@ -43,7 +48,9 @@ from kalos.ingest.cells import (
     REASON_NON_NUMERIC,
     cell_labels,
     classify_cells,
+    classify_value,
     is_null_label,
+    parse_number,
     to_numbers,
 )
 from kalos.ingest.uploads import (
@@ -97,6 +104,55 @@ class PreparedAnalysis:
     strain: StrainState
     setup_plan: SetupPlan | None
     minimize: bool
+    censored_index: pd.Index = field(default_factory=lambda: pd.Index([]))
+    X_with_censored: np.ndarray | None = None
+    y_with_censored: np.ndarray | None = None
+    censored_mask: np.ndarray | None = None
+    lod: np.ndarray | None = None
+    bounds_with_censored: np.ndarray | None = None
+    n_censored_left: int = 0
+    n_censored_unmodelable: int = 0
+    batch_labels: dict[str, np.ndarray] = field(default_factory=dict)
+    batch_col_primary: str | None = None
+
+
+_LEFT_CENS_PREFIX_RE = re.compile(r"^\s*(?:<=|<|\u2264)\s*")
+_RIGHT_CENS_PREFIX_RE = re.compile(r"^\s*(?:>=|>|\u2265)\s*")
+
+
+def _parse_censored_target_cell(value: Any) -> tuple[str | None, float | None]:
+    """Classify a censored target cell as ('left'|'right', optional numeric bound)."""
+    if classify_value(value) != CENSORED:
+        return None, None
+    text = str(value).strip()
+    if _RIGHT_CENS_PREFIX_RE.match(text):
+        rest = _RIGHT_CENS_PREFIX_RE.sub("", text, count=1).strip()
+        return "right", parse_number(rest)
+    rest = _LEFT_CENS_PREFIX_RE.sub("", text, count=1).strip()
+    return "left", parse_number(rest)
+
+
+def _infer_symbolic_lod(
+    y_unc: np.ndarray,
+    explicit_bounds: Sequence[float | None],
+    *,
+    attr_lod: Any = None,
+) -> float:
+    """Resolve a finite LOD for symbolic `<LOD`/`BLQ` cells without silent zeroing."""
+    if isinstance(attr_lod, (int, float)) and not isinstance(attr_lod, bool):
+        f_attr = float(attr_lod)
+        if math.isfinite(f_attr):
+            return f_attr
+    numeric_bounds = [float(b) for b in explicit_bounds if b is not None and math.isfinite(float(b))]
+    if numeric_bounds:
+        return float(np.median(numeric_bounds))
+    if y_unc.size > 0:
+        pos = y_unc[y_unc > 0.0]
+        if pos.size > 0:
+            return 0.5 * float(np.min(pos))
+        spread = max(float(np.std(y_unc)), 1.0)
+        return float(np.min(y_unc)) - 0.5 * spread
+    return 0.0
 
 
 def prepare_analysis(
@@ -109,6 +165,7 @@ def prepare_analysis(
     preflight_only: bool,
     setup: Mapping[str, Any] | None,
     max_fit_rows: int = MAX_FIT_ROWS,
+    cqa_constraints: Sequence[Mapping[str, Any]] | None = None,
 ) -> PreparedAnalysis | None:
     """Run all preflight checks and build the design matrix for fitting.
 
@@ -206,6 +263,18 @@ def prepare_analysis(
         _constraint_col_name = str(constraint["column"])
         cont_feats = [c for c in cont_feats if str(c) != _constraint_col_name]
         cat_feats = [c for c in cat_feats if str(c) != _constraint_col_name]
+    _cqa_col_names: set[str] = set()
+    if cqa_constraints:
+        for item in cqa_constraints:
+            if isinstance(item, Mapping) and item.get("column"):
+                _cqa_col_names.add(str(item["column"]))
+    if setup is not None and isinstance(setup.get("cqa_constraints"), Sequence):
+        for item in setup.get("cqa_constraints") or ():
+            if isinstance(item, Mapping) and item.get("column"):
+                _cqa_col_names.add(str(item["column"]))
+    if _cqa_col_names:
+        cont_feats = [c for c in cont_feats if str(c) not in _cqa_col_names]
+        cat_feats = [c for c in cat_feats if str(c) not in _cqa_col_names]
     if roles is None:
         outcomes = [c for c in num if is_outcome_name(str(c), profile)]
         candidate_targets = outcomes or [resolved_target]
@@ -278,9 +347,40 @@ def prepare_analysis(
     if not cont_feats and not kept_cats:
         raise UploadRejected(_ERR_NO_PROCESS_INPUTS, code="no_process_inputs")
 
+    # Classify censored cells into left-censored target rows (modelable by Tobit
+    # when continuous-only and unconstrained) vs unmodelable censored rows.
+    raw_tgt_vals = df[resolved_target].tolist()
+    tgt_cens_dir = np.empty(len(df), dtype=object)
+    tgt_cens_bound: list[float | None] = [None] * len(df)
+    for row_i, kind_i in enumerate(tgt_kinds):
+        if kind_i == CENSORED:
+            cdir, cbound = _parse_censored_target_cell(raw_tgt_vals[row_i])
+            tgt_cens_dir[row_i] = cdir
+            tgt_cens_bound[row_i] = cbound
+        else:
+            tgt_cens_dir[row_i] = None
+
+    feat_cens = np.zeros(len(df), dtype=bool)
+    for c in cont_feats:
+        feat_cens |= feat_kind[c] == CENSORED
+    left_cens_mask = (tgt_cens_dir == "left") & ~inc & ~feat_cens & active
+    right_cens_mask = tgt_cens_dir == "right"
+    unmodelable_cens_mask = (feat_cens | right_cens_mask) & ~inc & active
+    cens_left_pos = np.flatnonzero(left_cens_mask)
+    n_censored_left = int(len(cens_left_pos))
+    n_censored_unmodelable = int(unmodelable_cens_mask.sum())
+
     n_rows_dropped = int((inc & active).sum())
     n_censored_rows = int((cens & ~inc & active).sum())
-    if len(fit_pos) < MIN_FIT_ROWS:
+    can_count_tobit_rows = (
+        n_censored_left > 0
+        and not kept_cats
+        and constraint is None
+        and not _cqa_col_names
+        and len(fit_pos) >= 2
+        and (len(fit_pos) + n_censored_left) >= MIN_FIT_ROWS
+    )
+    if len(fit_pos) < MIN_FIT_ROWS and not can_count_tobit_rows:
         if int(keep.sum()) < MIN_FIT_ROWS:
             raise _too_few_rows(int(keep.sum()), str(resolved_target))
         raise UploadRejected(
@@ -336,7 +436,7 @@ def prepare_analysis(
         return None
 
     keep_index = df.index[fit_pos]
-    y = y_all[fit_pos]
+    y = np.ascontiguousarray(y_all[fit_pos], dtype=np.float64)
     Xc_raw = Xc_all.iloc[fit_pos]
     Xc_zf = Xc_raw.copy()
     for c in cont_feats:
@@ -368,10 +468,13 @@ def prepare_analysis(
             cell_labels(df.loc[keep_index, c]).map(code_maps[c]).to_numpy(float)
             for c in kept_cats
         ]
-        X = np.column_stack([cont_arr, *cat_cols]) if cont_feats else np.column_stack(cat_cols)
+        X = np.ascontiguousarray(
+            np.column_stack([cont_arr, *cat_cols]) if cont_feats else np.column_stack(cat_cols),
+            dtype=np.float64,
+        )
     else:
-        X = cont_arr
-    bounds = design.bounds()
+        X = np.ascontiguousarray(cont_arr, dtype=np.float64)
+    bounds = np.ascontiguousarray(design.bounds(), dtype=np.float64)
     cat_dims = design.cat_dims or None
     cat_cardinalities = design.cat_cardinalities or None
     strain = StrainState.build(
@@ -395,6 +498,67 @@ def prepare_analysis(
             target=str(resolved_target), converted=[str(c.column) for c in validation.conversions],
         )
     minimize = setup_plan is not None and setup_plan.minimize
+
+    censored_index = df.index[cens_left_pos] if n_censored_left > 0 else pd.Index([])
+    X_with_censored: np.ndarray | None = None
+    y_with_censored: np.ndarray | None = None
+    censored_mask: np.ndarray | None = None
+    lod_arr: np.ndarray | None = None
+    bounds_with_censored: np.ndarray | None = None
+    if n_censored_left > 0 and cont_feats and not kept_cats:
+        Xc_cens_raw = Xc_all.iloc[cens_left_pos]
+        Xc_cens_zf = Xc_cens_raw.copy()
+        for c in cont_feats:
+            if str(c) in absent_zero:
+                Xc_cens_zf[c] = Xc_cens_raw[c].fillna(0.0)
+        cont_cens_arr = Xc_cens_zf.to_numpy(float)
+        sym_lod = _infer_symbolic_lod(
+            y,
+            [tgt_cens_bound[int(i)] for i in cens_left_pos],
+            attr_lod=df.attrs.get("kalos_lod") or (setup or {}).get("lod"),
+        )
+        lod_vals: list[float] = []
+        for i in cens_left_pos:
+            b_val = tgt_cens_bound[int(i)]
+            lod_vals.append(sym_lod if b_val is None else float(b_val))
+        lod_cens = np.asarray(lod_vals, dtype=np.float64)
+        X_with_censored = np.vstack([X, cont_cens_arr])
+        y_with_censored = np.concatenate([y, lod_cens])
+        censored_mask = np.concatenate(
+            [np.zeros(len(y), dtype=bool), np.ones(n_censored_left, dtype=bool)]
+        )
+        lod_arr = np.concatenate([y, lod_cens])
+        comb_pos = np.concatenate([fit_pos, cens_left_pos])
+        Xc_comb_raw = Xc_all.iloc[comb_pos]
+        comb_dims: list[Dimension] = []
+        for c in cont_feats:
+            raw_col = Xc_comb_raw[c].to_numpy(float)
+            observed = raw_col[~np.isnan(raw_col)]
+            n_absent = int(np.isnan(raw_col).sum())
+            lo_c, hi_c, _ = _physical_range(str(c), observed, absent=n_absent)
+            comb_dims.append(Dimension(str(c), "continuous", lower=lo_c, upper=hi_c))
+        bounds_with_censored = DesignSpace(tuple(comb_dims)).bounds()
+
+    # Preserve aligned batch labels for downstream HierarchicalBatchGP modeling.
+    batch_labels: dict[str, np.ndarray] = {}
+    batch_col_primary: str | None = None
+    batch_candidates = list(batch_cols)
+    if gcol is not None and is_batch_like(str(gcol)) and gcol not in batch_candidates:
+        batch_candidates.append(gcol)
+    for bcol in batch_candidates:
+        if bcol not in df.columns:
+            continue
+        raw_b = cell_labels(df.loc[keep_index, bcol]).tolist()
+        norm_b = ["" if is_null_label(v) else v for v in raw_b]
+        batch_labels[str(bcol)] = np.asarray(norm_b, dtype=object)
+        if batch_col_primary is None and len(norm_b) >= MIN_FIT_ROWS:
+            non_empty = [v for v in norm_b if v != ""]
+            if len(non_empty) == len(norm_b):
+                counts = pd.Series(non_empty).value_counts()
+                n_levels = len(counts)
+                n_multi = int((counts >= 2).sum())
+                if 2 <= n_levels <= max(2, len(norm_b) // 2) and n_multi >= 2:
+                    batch_col_primary = str(bcol)
 
     return PreparedAnalysis(
         df=df,
@@ -434,4 +598,14 @@ def prepare_analysis(
         strain=strain,
         setup_plan=setup_plan,
         minimize=minimize,
+        censored_index=censored_index,
+        X_with_censored=X_with_censored,
+        y_with_censored=y_with_censored,
+        censored_mask=censored_mask,
+        lod=lod_arr,
+        bounds_with_censored=bounds_with_censored,
+        n_censored_left=n_censored_left,
+        n_censored_unmodelable=n_censored_unmodelable,
+        batch_labels=batch_labels,
+        batch_col_primary=batch_col_primary,
     )

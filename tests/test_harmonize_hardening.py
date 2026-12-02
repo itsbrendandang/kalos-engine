@@ -1,0 +1,547 @@
+"""Behavioral tests for Day 1-30 harmonize hardening & governance."""
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import json
+import math
+from typing import Any
+
+import pandas as pd
+import pytest
+
+from kalos.api import app as api_app_module
+from kalos.api.app import app
+from kalos.campaigns import campaign as campaign_module
+from kalos.campaigns.campaign import CampaignStore, get_campaign_store
+from kalos.normalize.config import load_config
+from kalos.normalize.harmonize_llm import (
+    draft_harmonize_spec,
+    draft_harmonize_spec_offline,
+)
+from kalos.normalize.harmonize_spec import (
+    HarmonizeColumnSpec,
+    HarmonizeSpec,
+    TableSpec,
+    execute_harmonize_spec,
+    unpivot_wide_timepoints,
+)
+from kalos.normalize.timeseries import SignalMapping, extract_timeseries_features
+from kalos.providers.ollama_provider import generate as ollama_generate
+
+
+def _sha(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+TOKENS = [
+    {
+        "token_sha256": _sha("a-admin"),
+        "subject": "alice@acme",
+        "tenant": "acme",
+        "scopes": ["read", "write", "admin"],
+    },
+]
+
+
+def _headers(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _csv_bytes(headers: list[str], rows: list[list[Any]]) -> bytes:
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(headers)
+    writer.writerows(rows)
+    return buf.getvalue().encode("utf-8")
+
+
+# --- 1. feed_mode & multi-channel signals ---------------------------------- #
+
+
+def test_cumulative_vs_bolus_feed_modes_and_multi_channels() -> None:
+    df = pd.DataFrame(
+        {
+            "Vessel": ["R1", "R1", "R1", "R1", "R2", "R2", "R2", "R2"],
+            "Day": [0.0, 2.0, 4.0, 6.0, 0.0, 2.0, 4.0, 6.0],
+            # Cumulative totalizer starting at 0 -> net 12.0 (NOT 0+5+10+12=27.0)
+            "Feed_A_Total_g": [0.0, 5.0, 10.0, 12.0, 100.0, 105.0, 110.0, 112.0],
+            # Gravimetric bottle weight decreasing -> net 8.0
+            "Base_Bottle_Weight_g": [500.0, 497.0, 494.0, 492.0, 500.0, 498.0, 496.0, 495.0],
+            # Incremental bolus -> sum 9.0 and 4.0
+            "Feed_B_Bolus_mL": [0.0, 4.0, 3.0, 2.0, 1.0, 1.0, 1.0, 1.0],
+            # Dual pH channels (online + offline)
+            "pH_Online": [7.10, 7.05, 7.00, 6.95, 7.20, 7.15, 7.10, 7.05],
+            "pH_Offline": [7.12, 7.04, 7.02, 6.96, 7.22, 7.14, 7.12, 7.04],
+        }
+    )
+
+    res = extract_timeseries_features(
+        df,
+        run_id_column="Vessel",
+        time_column="Day",
+        time_unit="d",
+        signals=[
+            SignalMapping("Feed_A_Total_g", "feed", feed_mode="auto"),
+            SignalMapping("Base_Bottle_Weight_g", "feed", feed_mode="cumulative"),
+            SignalMapping("Feed_B_Bolus_mL", "feed", feed_mode="auto"),
+            SignalMapping("pH_Online", "ph"),
+            SignalMapping("pH_Offline", "ph"),
+        ],
+    )
+    r1 = res.frame.loc[res.frame["run_id"] == "R1"].iloc[0]
+    r2 = res.frame.loc[res.frame["run_id"] == "R2"].iloc[0]
+
+    assert r1["cumulative_feed__feed_a_total_g"] == pytest.approx(12.0)
+    assert r2["cumulative_feed__feed_a_total_g"] == pytest.approx(12.0)
+    assert r1["cumulative_feed__base_bottle_weight_g"] == pytest.approx(8.0)
+    assert r2["cumulative_feed__base_bottle_weight_g"] == pytest.approx(5.0)
+    assert r1["cumulative_feed__feed_b_bolus_ml"] == pytest.approx(9.0)
+    assert r2["cumulative_feed__feed_b_bolus_ml"] == pytest.approx(4.0)
+    # Aggregate cumulative_feed sums across channels cleanly
+    assert r1["cumulative_feed"] == pytest.approx(12.0 + 8.0 + 9.0)
+    assert r2["cumulative_feed"] == pytest.approx(12.0 + 5.0 + 4.0)
+    # Multi-channel pH keeps both per-channel and backward-compatible primary ph_mean
+    assert r1["ph_mean__ph_online"] == pytest.approx(7.025)
+    assert r1["ph_mean__ph_offline"] == pytest.approx(7.035)
+    assert r1["ph_mean"] == pytest.approx(7.025)
+
+
+def test_cumulative_feed_reset_and_neutral_header_auto_detection() -> None:
+    df = pd.DataFrame(
+        {
+            "Vessel": ["R1"] * 5,
+            "Day": [0.0, 1.0, 2.0, 3.0, 4.0],
+            # Neutral header with strictly increasing cumulative readings -> auto detects cumulative (net 14)
+            "Feed": [0.0, 5.0, 10.0, 12.0, 14.0],
+            # Reset mid-run in explicit cumulative mode -> (5-0)+(10-5)+(4-0) = 14
+            "Feed_Reset": [0.0, 5.0, 10.0, 0.0, 4.0],
+        }
+    )
+    res = extract_timeseries_features(
+        df,
+        run_id_column="Vessel",
+        time_column="Day",
+        time_unit="d",
+        signals=[
+            SignalMapping("Feed", "feed", feed_mode="auto"),
+            SignalMapping("Feed_Reset", "feed", feed_mode="cumulative"),
+        ],
+    )
+    row = res.frame.iloc[0]
+    assert row["cumulative_feed__feed"] == pytest.approx(14.0)
+    assert row["cumulative_feed__feed_reset"] == pytest.approx(14.0)
+    assert row["cumulative_feed"] == pytest.approx(28.0)
+
+
+# --- 2. Longitudinal offline assay aggregation --------------------------- #
+
+
+@pytest.mark.parametrize(
+    ("agg", "expected_r1", "expected_r2_is_nan"),
+    [
+        ("latest", 3.6, True),   # R2 day 7 is <LOD -> must stay NaN, not backfilled
+        ("final", 3.6, True),
+        ("mean", (0.4 + 2.0 + 3.6) / 3.0, False),
+        ("max", 3.6, False),
+        ("min", 0.4, False),
+        # Unsorted rows (D7, D0, D3) -> sorted D0=0.4, D3=2.0, D7=3.6
+        # Trapz = 0.5*(0.4+2.0)*3 + 0.5*(2.0+3.6)*4 = 3.6 + 11.2 = 14.8
+        ("auc", 14.8, False),
+    ],
+)
+def test_longitudinal_assay_aggregation_modes(
+    agg: str, expected_r1: float, expected_r2_is_nan: bool
+) -> None:
+    meta = pd.DataFrame({"Vessel_ID": ["R1", "R2"], "Clone": ["C1", "C2"]})
+    assays = pd.DataFrame(
+        {
+            "Vessel_ID": ["R1", "R1", "R1", "R2", "R2"],
+            "Sample_Day": [7.0, 0.0, 3.0, 0.0, 7.0],  # deliberately unsorted
+            "Titer (mg/L)": [3600.0, 400.0, 2000.0, 500.0, "<LOD"],
+            "HMW (%)": [1.8, 0.5, 1.0, 0.6, 2.2],
+        }
+    )
+    spec = HarmonizeSpec(
+        tables=[
+            TableSpec(
+                table_id="meta",
+                kind="run_metadata",
+                join_key="Vessel_ID",
+                columns=[
+                    HarmonizeColumnSpec("Vessel_ID", "run_id", "run_id"),
+                    HarmonizeColumnSpec("Clone", "clone", "clone"),
+                ],
+            ),
+            TableSpec(
+                table_id="assays",
+                kind="assay_endpoints",
+                join_key="Vessel_ID",
+                time_column="Sample_Day",
+                time_unit="d",
+                assay_aggregation=agg,  # type: ignore[arg-type]
+                columns=[
+                    HarmonizeColumnSpec("Vessel_ID", "run_id", "run_id"),
+                    HarmonizeColumnSpec("Sample_Day", "time_d", "time"),
+                    HarmonizeColumnSpec("Titer (mg/L)", "titer_g_l", "target", unit_token="mg/L", to_base=True),
+                    HarmonizeColumnSpec("HMW (%)", "hmw_pct", "cqa"),
+                ],
+            ),
+        ],
+        primary_target="titer_g_l",
+        cqa_columns=["hmw_pct"],
+    )
+    rebuilt = HarmonizeSpec.from_json(spec.to_json())
+    rebuilt.validate()
+    res = execute_harmonize_spec({"meta": meta, "assays": assays}, rebuilt)
+    assert len(res.frame) == 2
+    r1 = res.frame.loc[res.frame["run_id"] == "R1"].iloc[0]
+    r2 = res.frame.loc[res.frame["run_id"] == "R2"].iloc[0]
+    assert r1["titer_g_l"] == pytest.approx(expected_r1)
+    if expected_r2_is_nan:
+        assert math.isnan(r2["titer_g_l"])
+    elif agg == "mean":
+        assert r2["titer_g_l"] == pytest.approx(0.5)
+
+
+def test_offline_draft_detects_longitudinal_assay_table() -> None:
+    meta = pd.DataFrame({"Vessel_ID": ["R1", "R2"], "Clone": ["C1", "C2"]})
+    assays = pd.DataFrame(
+        {
+            "Vessel_ID": ["R1", "R1", "R2", "R2"],
+            "Sample_Day": [3.0, 7.0, 3.0, 7.0],
+            "Titer (g/L)": [1.2, 3.4, 1.0, 2.9],
+            "HMW (%)": [1.0, 1.5, 1.1, 1.8],
+        }
+    )
+    spec = draft_harmonize_spec_offline({"run_metadata": meta, "analytical_assays": assays})
+    assay_t = next(t for t in spec.tables if t.table_id == "analytical_assays")
+    assert assay_t.kind == "assay_endpoints"
+    assert assay_t.assay_aggregation == "latest"
+    res = execute_harmonize_spec({"run_metadata": meta, "analytical_assays": assays}, spec)
+    assert len(res.frame) == 2
+    assert res.frame.loc[res.frame["run_id"] == "R1", "titer_g_l"].iloc[0] == pytest.approx(3.4)
+
+
+# --- 3. Wide-to-long timepoint unpivoting ---------------------------------- #
+
+
+def test_wide_to_long_timepoint_unpivoting_offline_and_direct() -> None:
+    wide_df = pd.DataFrame(
+        {
+            "Vessel_ID": ["R1", "R2"],
+            "Clone": ["CLN-A", "CLN-B"],
+            "VCD_D0": [1.0, 1.0],
+            "VCD_D3": [4.0, 3.0],
+            "VCD_D6": [7.0, 5.0],
+            "Titer_D3": [0.8, 0.6],
+            "Titer_D6": [2.8, 2.0],
+            "FeedA_D0": [0.0, 0.0],
+            "FeedA_D3": [5.0, 4.0],
+            "FeedA_D6": [5.0, 4.0],
+            "FeedB_D0": [0.0, 0.0],
+            "FeedB_D3": [2.0, 1.0],
+            "FeedB_D6": [2.0, 1.0],
+        }
+    )
+    long_df, grouped = unpivot_wide_timepoints(wide_df, id_columns=["Vessel_ID"])
+    assert set(grouped) == {"VCD", "Titer", "FeedA", "FeedB"}
+    assert len(long_df) == 6
+
+    spec = draft_harmonize_spec_offline({"wide_runs": wide_df})
+    assert spec.tables[0].kind == "timeseries"
+    assert spec.tables[0].unpivot_timepoints is True
+    assert spec.primary_target == "harvest_titer_g_l"
+
+    rebuilt = HarmonizeSpec.from_json(spec.to_json())
+    res = execute_harmonize_spec({"wide_runs": wide_df}, rebuilt)
+    assert len(res.frame) == 2
+    r1 = res.frame.loc[res.frame["run_id"] == "R1"].iloc[0]
+    # R1 VCD trapezoid: 0.5*(1+4)*3 + 0.5*(4+7)*3 = 7.5 + 16.5 = 24.0
+    assert r1["clone"] == "CLN-A"
+    assert r1["ivcd_e6_cell_days_ml"] == pytest.approx(24.0)
+    assert r1["harvest_titer_g_l"] == pytest.approx(2.8)
+    assert r1["qp_pg_cell_day"] == pytest.approx(1000.0 * 2.8 / 24.0)
+    assert r1["cumulative_feed__feeda"] == pytest.approx(10.0)
+    assert r1["cumulative_feed__feedb"] == pytest.approx(4.0)
+
+
+# --- 4. OpenAI provider & Ollama deterministic seed=0 ---------------------- #
+
+
+def test_openai_provider_in_normalize_config_and_draft_harmonize(monkeypatch: Any) -> None:
+    monkeypatch.setenv("KALOS_LLM_PROVIDER", "openai")
+    monkeypatch.setenv("KALOS_OPENAI_BASE_URL", "http://127.0.0.1:8080/v1")
+    monkeypatch.setenv("KALOS_OPENAI_MODEL", "qwen2.5:7b-instruct")
+    monkeypatch.setenv("KALOS_NO_PAID_CALLS", "1")
+
+    cfg = load_config()
+    assert cfg.provider == "openai"
+    assert cfg.enabled_live is True  # loopback OpenAI-compatible runtime stays allowed
+    assert cfg.openai_model == "qwen2.5:7b-instruct"
+
+    tables = {
+        "run_metadata": pd.DataFrame({"Vessel_ID": ["R1", "R2"], "Feed_Rate": [0.4, 0.5]}),
+        "analytical_cqas": pd.DataFrame({"Vessel_ID": ["R1", "R2"], "Titer_g_L": [2.1, 2.8]}),
+    }
+    valid_json = json.loads(draft_harmonize_spec_offline(tables).to_json())
+    for t in valid_json["tables"]:
+        for c in t["columns"]:
+            c["note"] = ""
+
+    captured: dict[str, Any] = {}
+
+    def fake_chat(self: Any, system: str, prompt: str, *, model: str | None = None) -> str:
+        captured["model"] = model
+        return json.dumps(valid_json)
+
+    monkeypatch.setattr(
+        "kalos.providers.openai_compatible_provider.OpenAICompatibleProvider.chat",
+        fake_chat,
+    )
+    spec = draft_harmonize_spec(tables, config=cfg)
+    assert captured["model"] == "qwen2.5:7b-instruct"
+    assert spec.created_by == "llm"
+    assert spec.provider_attempts[0]["provider"] == "openai"
+    assert spec.provider_attempts[0]["outcome"] == "ok"
+
+    # Remote OpenAI URL blocked by KALOS_NO_PAID_CALLS -> falls back to offline
+    monkeypatch.setenv("KALOS_OPENAI_BASE_URL", "https://api.example.com/v1")
+    remote_cfg = load_config()
+    assert remote_cfg.provider == "openai"
+    assert remote_cfg.enabled_live is False
+
+
+def test_ollama_generate_defaults_seed_zero_and_allows_override(monkeypatch: Any) -> None:
+    seen_payloads: list[dict[str, Any]] = []
+
+    class _FakeResp:
+        status = 200
+
+        def __enter__(self) -> _FakeResp:
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            return None
+
+        def read(self) -> bytes:
+            return b'{"response": "{}"}'
+
+    def fake_open(req: Any, *, timeout: float) -> _FakeResp:
+        seen_payloads.append(json.loads(req.data.decode("utf-8")))
+        return _FakeResp()
+
+    monkeypatch.setattr("kalos.providers.ollama_provider._open_response", fake_open)
+    assert ollama_generate("http://127.0.0.1:11434", "qwen2.5:7b", "hello") == "{}"
+    assert seen_payloads[-1]["options"] == {"temperature": 0.0, "seed": 0}
+
+    assert ollama_generate("http://127.0.0.1:11434", "qwen2.5:7b", "hello", seed=42) == "{}"
+    assert seen_payloads[-1]["options"] == {"temperature": 0.0, "seed": 42}
+
+    assert ollama_generate("http://127.0.0.1:11434", "qwen2.5:7b", "hello", seed=None) == "{}"
+    assert seen_payloads[-1]["options"] == {"temperature": 0.0}
+
+
+# --- 5. Structured HarmonizeSpec accessors & API router hardening ---------- #
+
+
+def test_harmonize_spec_setup_accessors() -> None:
+    spec = HarmonizeSpec(
+        tables=[
+            TableSpec(
+                table_id="meta",
+                kind="run_metadata",
+                join_key="Vessel_ID",
+                columns=[
+                    HarmonizeColumnSpec("Vessel_ID", "run_id", "run_id"),
+                    HarmonizeColumnSpec("Temp_C", "temp_c", "cpp"),
+                    HarmonizeColumnSpec("Titer_g_L", "titer_g_l", "target"),
+                    HarmonizeColumnSpec("HMW_pct", "hmw_pct", "cqa"),
+                ],
+            )
+        ],
+        primary_target="titer_g_l",
+        cqa_columns=["hmw_pct", "hmw_pct"],
+        operating_bounds={
+            "temp_c": (32.0, 38.0),
+            "hmw_pct": (None, 5.0),
+        },
+    )
+    assert spec.cqa_targets() == ["hmw_pct"]
+    assert spec.cqa_bounds() == {"hmw_pct": {"lo": None, "hi": 5.0}}
+    assert spec.setup_bounds(continuous_features={"temp_c"}) == {
+        "temp_c": {"lo": 32.0, "hi": 38.0}
+    }
+    doc = spec.to_setup_document(continuous_features={"temp_c"})
+    assert doc["bounds"] == {"temp_c": {"lo": 32.0, "hi": 38.0}}
+
+
+@pytest.fixture
+def api_env(tmp_path: Any, monkeypatch: Any):
+    pytest.importorskip("fastapi")
+    from fastapi.testclient import TestClient
+
+    store = CampaignStore(tmp_path)
+    monkeypatch.setenv("KALOS_AUTH_TOKENS", json.dumps(TOKENS))
+    monkeypatch.delenv("KALOS_AUTH_TOKENS_FILE", raising=False)
+    monkeypatch.setenv("KALOS_STATE_DIR", str(tmp_path))
+    monkeypatch.setattr(api_app_module, "_STATE_DIR", tmp_path)
+    monkeypatch.setattr(api_app_module, "_LATEST_DIR", tmp_path / "latest")
+    monkeypatch.setattr(campaign_module, "_STORE", store)
+    app.dependency_overrides[get_campaign_store] = lambda: store
+    try:
+        yield TestClient(app), store
+    finally:
+        app.dependency_overrides.pop(get_campaign_store, None)
+
+
+def _small_packet_files() -> list[tuple[str, tuple[str, bytes, str]]]:
+    meta_rows = [
+        [f"R{i + 1}", 33.0 + (i % 5), 0.3 + 0.05 * (i % 4)]
+        for i in range(12)
+    ]
+    cqa_rows = [
+        [f"R{i + 1}", 2.0 + 0.2 * (i % 5), 1.0 + 0.1 * (i % 3)]
+        for i in range(12)
+    ]
+    return [
+        ("files", ("run_metadata.csv", _csv_bytes(["Vessel_ID", "Temp_C", "Feed_Rate"], meta_rows), "text/csv")),
+        ("files", ("analytical_cqas.csv", _csv_bytes(["Vessel_ID", "Titer_g_L", "HMW_pct"], cqa_rows), "text/csv")),
+    ]
+
+
+def test_harmonize_draft_enforces_tenant_external_llm_policy_and_audits(
+    api_env: Any, monkeypatch: Any
+) -> None:
+    client, store = api_env
+    files = _small_packet_files()
+
+    monkeypatch.setenv(
+        "KALOS_TENANT_QUOTAS_JSON",
+        json.dumps({"tenants": {"acme": {"allow_external_llm": False}}}),
+    )
+    monkeypatch.setenv("KALOS_LLM_PROVIDER", "anthropic")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-dummy-key")
+    monkeypatch.delenv("KALOS_NO_PAID_CALLS", raising=False)
+
+    denied = client.post(
+        "/api/harmonize/draft",
+        files=files,
+        data={"mode": "auto"},
+        headers=_headers("a-admin"),
+    )
+    assert denied.status_code == 403, denied.text
+    assert denied.json()["code"] == "external_llm_denied"
+
+    # Offline mode still succeeds when external LLM is disabled
+    offline_ok = client.post(
+        "/api/harmonize/draft",
+        files=files,
+        data={"mode": "offline"},
+        headers=_headers("a-admin"),
+    )
+    assert offline_ok.status_code == 200, offline_ok.text
+
+    # Local loopback Ollama also succeeds when allow_external_llm=False
+    monkeypatch.setenv("KALOS_LLM_PROVIDER", "ollama")
+    monkeypatch.setenv("KALOS_OLLAMA_URL", "http://127.0.0.1:11434")
+    monkeypatch.setattr("kalos.providers.ollama_provider.health_check", lambda *a, **kw: False)
+    local_ok = client.post(
+        "/api/harmonize/draft",
+        files=files,
+        data={"mode": "auto"},
+        headers=_headers("a-admin"),
+    )
+    assert local_ok.status_code == 200, local_ok.text
+
+    entries = store.audit_entries(tenant="acme")
+    draft_audits = [e for e in entries if e["action"] == "harmonize.draft"]
+    assert len(draft_audits) >= 3
+    assert any(e["outcome"] == "http_403" for e in draft_audits)
+    assert any(e["outcome"] == "ok" for e in draft_audits)
+
+
+def test_harmonize_apply_and_campaign_setup_forwarding_audit_and_async_job(
+    api_env: Any, monkeypatch: Any
+) -> None:
+    client, store = api_env
+    files = _small_packet_files()
+
+    draft = client.post(
+        "/api/harmonize/draft",
+        files=files,
+        data={"mode": "offline"},
+        headers=_headers("a-admin"),
+    ).json()
+    spec_obj = draft["spec"]
+    meta_t = next(t for t in spec_obj["tables"] if t["table_id"] == "run_metadata")
+    temp_canon = next(c["canonical_name"] for c in meta_t["columns"] if c["raw_name"] == "Temp_C")
+    spec_obj["operating_bounds"] = {
+        temp_canon: [34.0, 36.5],
+        "hmw_pct": [None, 2.5],
+    }
+    spec_json = json.dumps(spec_obj)
+
+    # /apply previews operating_bounds, cqa_columns, setup_preview, and writes audit row
+    apply_resp = client.post(
+        "/api/harmonize/apply",
+        files=files,
+        data={"spec_json": spec_json},
+        headers=_headers("a-admin"),
+    )
+    assert apply_resp.status_code == 200, apply_resp.text
+    apply_body = apply_resp.json()
+    assert apply_body["cqa_columns"] == ["hmw_pct"]
+    assert apply_body["setup_preview"]["bounds"] == {temp_canon: {"lo": 34.0, "hi": 36.5}}
+    assert any(e["action"] == "harmonize.apply" and e["outcome"] == "ok" for e in store.audit_entries(tenant="acme"))
+
+    # Sync campaign harmonize forwards continuous bounds to campaign setup
+    cid_sync = client.post("/api/campaigns", json={"name": "Sync Forward"}, headers=_headers("a-admin")).json()["id"]
+    sync_resp = client.post(
+        f"/api/campaigns/{cid_sync}/harmonize",
+        files=files,
+        data={"spec_json": spec_json},
+        headers=_headers("a-admin"),
+    )
+    assert sync_resp.status_code == 200, sync_resp.text
+    sync_body = sync_resp.json()
+    assert sync_body["harmonize"]["setup_forwarded"]["applied"] is True
+    assert sync_body["harmonize"]["setup_forwarded"]["bounds"] == {temp_canon: {"lo": 34.0, "hi": 36.5}}
+    assert sync_body["harmonize"]["setup_forwarded"]["cqa_columns"] == ["hmw_pct"]
+
+    setup_resp = client.get(f"/api/campaigns/{cid_sync}/setup", headers=_headers("a-admin"))
+    assert setup_resp.status_code == 200
+    assert setup_resp.json()["setup"]["bounds"] == {temp_canon: {"lo": 34.0, "hi": 36.5}}
+    assert setup_resp.json()["settings_in_sync"] is True
+
+    # Async campaign harmonize enqueues background job & returns 202 with Location
+    cid_async = client.post("/api/campaigns", json={"name": "Async Queue"}, headers=_headers("a-admin")).json()["id"]
+    async_resp = client.post(
+        f"/api/campaigns/{cid_async}/harmonize?async_job=true",
+        files=files,
+        data={"spec_json": spec_json},
+        headers=_headers("a-admin"),
+    )
+    assert async_resp.status_code == 202, async_resp.text
+    async_body = async_resp.json()
+    job_id = async_body["job"]["id"]
+    assert async_resp.headers["location"] == f"/api/jobs/{job_id}"
+    assert async_body["job"]["state"] == "queued"
+    assert async_body["harmonize"]["setup_forwarded"]["applied"] is True
+    assert any(
+        e["action"] == "campaign.harmonize.submit" and e["campaign_id"] == cid_async and e["outcome"] == "ok"
+        for e in store.audit_entries(tenant="acme")
+    )
+
+    # Disabled background jobs -> 503 service_unavailable
+    monkeypatch.setenv("KALOS_JOBS_ENABLED", "0")
+    cid_dis = client.post("/api/campaigns", json={"name": "Disabled Jobs"}, headers=_headers("a-admin")).json()["id"]
+    dis_resp = client.post(
+        f"/api/campaigns/{cid_dis}/harmonize",
+        files=files,
+        data={"spec_json": spec_json, "async_job": "true"},
+        headers=_headers("a-admin"),
+    )
+    assert dis_resp.status_code == 503
+    assert dis_resp.json()["code"] == "service_unavailable"

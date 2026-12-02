@@ -126,17 +126,21 @@ def generate(
     *,
     timeout: float = 60.0,
     temperature: float = 0.0,
+    seed: int | None = 0,
     json_mode: bool = True,
 ) -> str | None:
     """POST `prompt` to `base_url/api/generate` without proxies; None on any failure."""
     url = base_url.strip().rstrip("/") + "/api/generate"
     if urlparse(url).scheme not in {"http", "https"}:
         return None
+    options: dict[str, object] = {"temperature": temperature}
+    if seed is not None:
+        options["seed"] = seed
     payload: dict[str, object] = {
         "model": model,
         "prompt": prompt,
         "stream": False,
-        "options": {"temperature": temperature},
+        "options": options,
     }
     if json_mode:
         payload["format"] = "json"
@@ -190,7 +194,13 @@ class OllamaProvider:
         )
 
     def chat(
-        self, system: str, prompt: str, *, model: str | None = None, json_mode: bool = False,
+        self,
+        system: str,
+        prompt: str,
+        *,
+        model: str | None = None,
+        json_mode: bool = False,
+        seed: int | None = 0,
     ) -> str:
         """One non-streamed chat turn at temperature 0. `json_mode` asks the
         server to constrain the reply to JSON (still validated by the caller).
@@ -198,6 +208,9 @@ class OllamaProvider:
         url = ollama_url()
         if urlparse(url).scheme not in {"http", "https"}:
             raise OllamaUnavailable("the Ollama URL must be http or https")
+        options: dict[str, object] = {"temperature": 0}
+        if seed is not None:
+            options["seed"] = seed
         payload: dict[str, object] = {
             "model": model or ollama_model(),
             "messages": [
@@ -205,7 +218,7 @@ class OllamaProvider:
                 {"role": "user", "content": prompt},
             ],
             "stream": False,
-            "options": {"temperature": 0, "seed": 0},
+            "options": options,
         }
         if json_mode:
             payload["format"] = "json"

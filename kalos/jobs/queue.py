@@ -44,6 +44,7 @@ import re
 import sqlite3
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -55,7 +56,11 @@ from kalos.campaigns.campaign import (
     validate_campaign_id,
 )
 from kalos.ingest.uploads import MAX_UPLOAD_BYTES
-from kalos.storage.job_queries import REANALYZE_MODE, job_kind_from_params
+from kalos.storage.job_queries import (
+    HARMONIZE_MODE,
+    REANALYZE_MODE,
+    job_kind_from_params,
+)
 from kalos.storage.migrate import JOB_ID_PATTERN, JOB_STATES
 from kalos.util.tenancy import validate_tenant_id
 
@@ -319,7 +324,7 @@ def _one(conn: sqlite3.Connection, tenant: str, job_id: str) -> dict[str, Any] |
     return found[0] if found else None
 
 
-JOB_KINDS_PUBLIC = ("analysis", REANALYZE_MODE)
+JOB_KINDS_PUBLIC = ("analysis", REANALYZE_MODE, HARMONIZE_MODE)
 
 
 def _mode_of(params_text: Any) -> str:
@@ -327,15 +332,16 @@ def _mode_of(params_text: Any) -> str:
 
 
 def job_kind(row: dict[str, Any]) -> str:
-    """`'reanalyze'` or `'analysis'`, from the row's `params.mode` (older rows: analysis)."""
+    """`'reanalyze'`, `'harmonize'`, or `'analysis'`, from the row's `params.mode`."""
     return _mode_of(row.get("params"))
 
 
 def _terminal_params(params_text: Any) -> str:
     """What a finished job keeps of its `params`: nothing, except the (non-sensitive)
-    mode marker of a re-analysis, so `kind` still reads right after it finished."""
-    if _mode_of(params_text) == REANALYZE_MODE:
-        return json.dumps({"mode": REANALYZE_MODE})
+    mode marker of a re-analysis or harmonize job, so `kind` still reads right after."""
+    mode = _mode_of(params_text)
+    if mode in (REANALYZE_MODE, HARMONIZE_MODE):
+        return json.dumps({"mode": mode})
     return "{}"
 
 
@@ -430,21 +436,16 @@ def check_queue_capacity(store: CampaignStore, *, tenant: str) -> None:
         raise EngineQueueFull(settings.global_queue_depth)
 
 
-def enqueue(
-    store: CampaignStore, *, tenant: str, campaign_id: str, raw: bytes, filename: str,
-    target: str, anonymize: bool, roles: str, sheet: str | None, requested_by: str | None,
-    replace: bool = False,
+def _enqueue_upload_job(
+    store: CampaignStore,
+    *,
+    tenant: str,
+    campaign_id: str,
+    raw: bytes,
+    params: dict[str, Any],
+    requested_by: str | None,
 ) -> dict[str, Any]:
-    """Queue one upload analysis for `campaign_id` (which must be `tenant`'s and
-    not archived). The upload is written to the state directory first, then the
-    row is inserted with the queue-depth check in the same transaction; a
-    refused or failed insert removes the file again. Returns the job view.
-
-    `base_generation` records the campaign generation at submission: the
-    worker publishes with a compare-and-swap on it, so a campaign that changed
-    while the job waited is not silently overwritten (the job fails with
-    `campaign_changed` instead).
-    """
+    """Shared guarded transaction for queueing upload-backed analysis & harmonize jobs."""
     settings = job_settings()
     if not settings.enabled:
         raise JobsDisabled()
@@ -452,15 +453,11 @@ def enqueue(
     validate_campaign_id(campaign_id)
     if len(raw) > settings.max_upload_bytes:
         raise JobTooLarge(settings.max_upload_bytes)
-    check_roles(roles)
-    # A cheap depth check before anything is written: a refused submit leaves no file.
-    # The check inside the transaction below is the one that counts under races.
     check_queue_capacity(store, tenant=tenant)
     job_id = "job_" + uuid.uuid4().hex
     rel = _relative_input_path(tenant, job_id)
     path = store.state_dir / rel
     _write_input(path, raw)
-    params = _params_for_storage(filename, target, anonymize, roles, sheet, replace)
     try:
         with store._txn(write=True) as conn:
             campaign = store._resolve(conn, tenant, campaign_id, create=False)
@@ -491,6 +488,81 @@ def enqueue(
     job = get_job(store, tenant=tenant, job_id=job_id)
     assert job is not None
     return job
+
+
+def enqueue(
+    store: CampaignStore, *, tenant: str, campaign_id: str, raw: bytes, filename: str,
+    target: str, anonymize: bool, roles: str, sheet: str | None, requested_by: str | None,
+    replace: bool = False,
+) -> dict[str, Any]:
+    """Queue one upload analysis for `campaign_id` (which must be `tenant`'s and
+    not archived). The upload is written to the state directory first, then the
+    row is inserted with the queue-depth check in the same transaction; a
+    refused or failed insert removes the file again. Returns the job view.
+
+    `base_generation` records the campaign generation at submission: the
+    worker publishes with a compare-and-swap on it, so a campaign that changed
+    while the job waited is not silently overwritten (the job fails with
+    `campaign_changed` instead).
+    """
+    check_roles(roles)
+    params = _params_for_storage(filename, target, anonymize, roles, sheet, replace)
+    return _enqueue_upload_job(
+        store,
+        tenant=tenant,
+        campaign_id=campaign_id,
+        raw=raw,
+        params=params,
+        requested_by=requested_by,
+    )
+
+
+def enqueue_harmonize(
+    store: CampaignStore,
+    *,
+    tenant: str,
+    campaign_id: str,
+    raw: bytes,
+    filename: str,
+    target: str,
+    anonymize: bool,
+    roles: str,
+    sheet: str | None,
+    requested_by: str | None,
+    replace: bool = False,
+    spec_json: str = "",
+    harmonize_meta: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Queue one harmonized-packet analysis job (`params.mode = "harmonize"`)."""
+    check_roles(roles)
+    params = _params_for_storage(filename, target, anonymize, roles, sheet, replace)
+    params["mode"] = HARMONIZE_MODE
+    if harmonize_meta is not None:
+        params["harmonize_meta"] = harmonize_meta
+    if spec_json:
+        params["spec_sha256"] = hashlib.sha256(spec_json.encode("utf-8")).hexdigest()
+    return _enqueue_upload_job(
+        store,
+        tenant=tenant,
+        campaign_id=campaign_id,
+        raw=raw,
+        params=params,
+        requested_by=requested_by,
+    )
+
+
+def create_job_queue(
+    conn_factory: Callable[[], Any] | None = None,
+    *,
+    backend: str | None = None,
+    dsn: str | None = None,
+    clock: Callable[[], float] = time.time,
+) -> Any:
+    """Create the configured external job queue (`PostgresJobQueue` when
+    `KALOS_JOB_BACKEND=postgres`), or `None` for the default SQLite queue."""
+    from kalos.jobs.pg_queue import create_job_queue as _pg_create_job_queue
+
+    return _pg_create_job_queue(conn_factory, backend=backend, dsn=dsn, clock=clock)
 
 
 def check_no_pending_job(store: CampaignStore, *, tenant: str, campaign_id: str) -> None:

@@ -63,6 +63,7 @@ claim that scale-dependent ranking is unlearnable in general.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -71,13 +72,16 @@ from scipy.stats import spearmanr
 from sklearn.metrics import mean_absolute_error
 
 from kalos.core.evaluation import logo_report
+from kalos.core.replicates import noise_report
 from kalos.core.surrogate import Surrogate
 
 from .candidates import ScaleCandidateModel
 from .transfer import (
     DEFAULT_SCALE_FEATURE_CONFIG,
     ScaleFeatureConfig,
-    build_feature_matrix,
+    ScaleUpTransferModel,
+    encode_feature_matrix,
+    make_scale_candidate,
 )
 
 _MIN_SPEARMAN_N = 3
@@ -123,21 +127,45 @@ def _naive_nearest_recipe(
     process_train: NDArray[np.float64],
     y_train: NDArray[np.float64],
     process_test: NDArray[np.float64],
+    *,
+    cat_dims: Sequence[int] | None = None,
 ) -> NDArray[np.float64]:
     """Nearest-training-row prediction in standardized process-feature space
-    (Euclidean distance; train-set mean/std, a zero-std column contributes
-    0 rather than dividing by zero). A test row whose distance to EVERY
-    training row is non-finite (e.g. a NaN process feature) predicts `nan`
-    rather than an arbitrary match."""
-    mu = process_train.mean(axis=0)
-    sigma = process_train.std(axis=0)
-    sigma_safe = np.where(sigma > 0, sigma, 1.0)
-    train_z = (process_train - mu) / sigma_safe
-    test_z = (process_test - mu) / sigma_safe
+    (Euclidean distance over continuous cols + 0/1 mismatch over categorical cols;
+    train-set mean/std, a zero-std column contributes 0 rather than dividing by
+    zero). A test row whose distance to EVERY training row is non-finite (e.g. a
+    NaN process feature) predicts `nan` rather than an arbitrary match."""
+    if process_train.shape[1] == 0:
+        return np.full(process_test.shape[0], float(np.mean(y_train)))
+    cat_set = set(cat_dims or ())
+    cont_cols = [j for j in range(process_train.shape[1]) if j not in cat_set]
+    cat_cols = [j for j in range(process_train.shape[1]) if j in cat_set]
+
+    if cont_cols:
+        tr_cont = process_train[:, cont_cols]
+        te_cont = process_test[:, cont_cols]
+        mu = tr_cont.mean(axis=0)
+        sigma = tr_cont.std(axis=0)
+        sigma_safe = np.where(sigma > 0, sigma, 1.0)
+        train_z = (tr_cont - mu) / sigma_safe
+        test_z = (te_cont - mu) / sigma_safe
+    else:
+        train_z = np.empty((process_train.shape[0], 0), dtype=float)
+        test_z = np.empty((process_test.shape[0], 0), dtype=float)
 
     preds = np.full(test_z.shape[0], np.nan)
-    for i in range(test_z.shape[0]):
-        dist = np.linalg.norm(train_z - test_z[i], axis=1)
+    for i in range(process_test.shape[0]):
+        dist_sq = (
+            np.sum((train_z - test_z[i]) ** 2, axis=1)
+            if cont_cols
+            else np.zeros(process_train.shape[0], dtype=float)
+        )
+        for j in cat_cols:
+            if not np.isfinite(process_test[i, j]):
+                dist_sq = dist_sq + np.nan
+            else:
+                dist_sq = dist_sq + (process_train[:, j] != process_test[i, j]).astype(float)
+        dist = np.sqrt(dist_sq)
         if np.isfinite(dist).any():
             preds[i] = y_train[int(np.nanargmin(dist))]
     return preds
@@ -179,107 +207,23 @@ def leave_one_scale_out_report(
     bounds: NDArray[np.float64] | None = None,
     model_factory: Callable[[list[str]], ScaleCandidateModel] | None = None,
     model_label: str = "v0_surrogate",
+    candidate: str = "v0",
     include_oof: bool = False,
     held_out_scales: Sequence[float] | None = None,
 ) -> dict:
     """Leave-one-scale-out evaluation of the physics-feature GP against two
     naive baselines. See the module docstring for what each field means.
 
+    `candidate` (optional, default `"v0"`): selects a registered scale transfer
+    candidate (`"v0"`, `"physics_mean"`, `"multi_fidelity"`, `"multi_scale_gp"`)
+    when `model_factory` is omitted.
+
     `model_factory` (optional): swaps which model is fit in every fold,
     for comparing v0 (`kalos.core.surrogate.Surrogate`, the default when
-    `model_factory` is omitted - IDENTICAL to this function's behavior
-    before `model_factory` existed) against the candidates in
-    `kalos.scale.candidates` under this SAME harness (same splits, same
-    naive baselines, same direction buckets). Called once per held-out
-    scale as `model_factory(names)` (`names` is this fold's feature-name
-    list, `build_feature_matrix`'s output - the same list every fold gets,
-    since the feature set does not change across scales), and the returned
-    object must satisfy `kalos.scale.candidates.ScaleCandidateModel` (the
-    same `fit`/`posterior` shape `Surrogate` already has). `model_label` is
-    carried into the returned report's `"model"` field for a caller
-    building a comparison table across runs.
-
-    WHY `pooled_logo` CHANGES SHAPE WHEN `model_factory` IS PASSED.
-    `kalos.core.evaluation.logo_report` hardcodes `Surrogate` internally
-    (editing it to accept an arbitrary model is a `kalos/core` change, out
-    of scope here) - so it is only a genuine INDEPENDENT cross-check of the
-    per-scale loop below when that loop is also using `Surrogate`, i.e. the
-    default `model_factory=None` path (unchanged from before this
-    parameter existed). When a custom `model_factory` is given, `pooled_logo`
-    is instead assembled from this function's OWN pooled predictions - not
-    a second, independently-coded computation - and carries an explicit
-    `"independent_crosscheck": False` (`True` for the default path) so a
-    caller cannot mistake one for the other.
-
-    Rows with a non-finite feature, target, or `scale_L` are dropped up
-    front (`n_rows_dropped`), matching `ScaleUpTransferModel.fit`'s
-    no-imputation contract.
-
-    `bounds`: the SAME `(2, d)` box is used for every held-out scale's GP
-    fit (default: the min/max of ALL surviving rows, train and held-out
-    together) - mirroring `kalos.core.evaluation._oof`'s "one normalization
-    box for every fold" contract, so the reported number describes one fixed
-    model, not a different input transform per fold.
-
-    `include_oof` (default `False`, so the default call path is unchanged):
-    when `True`, the returned dict gains an `"oof"` key with the per-row
-    arrays this function already computes inside the fold loop below - the
-    same `scale_L`, `actual`, `pred`, `naive_mean_pred`, `naive_nn_pred`, and
-    `direction` values that get aggregated into `per_scale`/`by_direction`/
-    `overall`, but kept at row granularity (as plain, JSON-serializable
-    lists) for a caller that needs the residuals themselves, e.g. a
-    split-conformal interval calibrated on them.
-
-    `held_out_scales` (default `None`, so the default call path is
-    unchanged): when given, only the listed scales become held-out folds -
-    every other distinct scale in `df` is used only as training data for
-    those folds, never itself held out. Matched against `scale_L` with the
-    SAME 6-decimal rounding convention this function already groups scales
-    by (see the comment above `unique_scales`'s assignment), so a value in
-    `held_out_scales` that is not one of the rounded scales present in `df`
-    simply evaluates no fold. This exists so a caller that only needs one or
-    two folds (e.g. a ladder backtest re-running this function on data
-    truncated at each scale, which only wants that scale's own fold) does
-    not pay for every fold on every call.
-
-    WHY `pooled_logo` IS SKIPPED WHEN `held_out_scales` IS SET. `pooled_logo`
-    (both the `logo_report` cross-check and this function's own from-scratch
-    pooled reconstruction) is a pooled number ACROSS EVERY SCALE'S FOLD -
-    restricting which folds run makes that pooled number describe a
-    different, smaller evaluation than "pooled LOGO" is supposed to mean, so
-    rather than silently reporting a partial pooled number under the same
-    key, `pooled_logo` is `None` and the returned dict carries a
-    `"pooled_logo_skipped"` string explaining why. `overall` and
-    `by_direction` are NOT skipped: they pool only the folds that actually
-    ran, which is exactly what a caller restricting folds on purpose wants.
-
-    Returns a dict:
-      - `feature_names`, `n_rows_used`, `n_rows_dropped`, `n_scales`
-      - `pooled_logo`: the headline pooled Spearman from
-        `kalos.core.evaluation.logo_report` (cross-check against the
-        from-scratch per-scale loop below - both consume the same X/y/groups
-        and should agree on the pooled number). `None` when `held_out_scales`
-        restricts which folds run (see above); `"pooled_logo_skipped"` is
-        then present with the reason.
-      - `per_scale`: one dict per held-out scale L with `scale_L`, `n`,
-        `direction`, `mae`, `spearman`, `naive_mean_mae`, `naive_nn_mae`.
-      - `by_direction`: `{"extrapolate_up": {...} | None, "extrapolate_down":
-        ..., "interpolate": ...}`, each bucket the same shape as `overall`
-        below (`None` when no held-out scale fell in that bucket).
-      - `overall`: pooled-across-all-scales GP vs. both naive baselines -
-        `mae`, `spearman`, `naive_mean_mae`, `naive_mean_spearman`,
-        `naive_nn_mae`, `naive_nn_spearman`, `beats_naive_mean`,
-        `beats_naive_nn`.
-      - `oof` (only when `include_oof=True`): per-row lists `scale_L`,
-        `actual`, `pred`, `naive_mean_pred`, `naive_nn_pred`, `direction`,
-        one entry per evaluated held-out row, in fold order.
-
-    A held-out scale is skipped (mirrors `kalos.core.evaluation._oof`'s fold
-    guard) if fewer than 4 rows remain to train on, or it has no rows itself
-    - both meant for pathologically small inputs, not the 5-replicates-per-
-    scale shape this module targets.
+    `model_factory` is omitted and `candidate == "v0"`) against custom
+    candidates under this SAME harness.
     """
-    X, names = build_feature_matrix(df, process_columns, config)
+    X, names, cat_dims, _cat_maps = encode_feature_matrix(df, process_columns, config)
     y = df[target_column].to_numpy(dtype=float)
     scale = df[config.scale_column].to_numpy(dtype=float)
     n_process = len(process_columns)
@@ -287,12 +231,6 @@ def leave_one_scale_out_report(
     finite = np.isfinite(X).all(axis=1) & np.isfinite(y) & np.isfinite(scale)
     n_dropped = int((~finite).sum())
     X, y, scale = X[finite], y[finite], scale[finite]
-    # Group scales by ROUNDED value, matching the replicate-matching convention
-    # `kalos.core.replicates.aggregate_replicates` uses (round to 6 places).
-    # Exact float equality would split "2000.0" from "1999.9999999998" (a unit
-    # round-trip artifact) into two "scales", quietly turning a replicate of
-    # the held-out scale into TRAINING data for its own fold - a leak that
-    # inflates exactly the extrapolation claim this report exists to test.
     scale = np.round(scale, 6)
     process_only = X[:, :n_process]
 
@@ -303,22 +241,19 @@ def leave_one_scale_out_report(
 
     unique_scales = np.unique(scale)
     if held_out_scales is not None:
-        # Restrict which scales become folds, matching scales by the SAME
-        # rounded-to-6-decimals convention as `unique_scales` itself (see
-        # the comment above) so a caller passing a raw, un-rounded scale
-        # value still matches. `X`/`y`/`scale`/`box` stay UNRESTRICTED - a
-        # restricted fold's train set and normalization box are identical
-        # to what the same fold would use in an unrestricted call.
         requested = set(np.round(np.asarray(list(held_out_scales), dtype=float), 6).tolist())
         unique_scales = np.array(sorted(set(unique_scales.tolist()) & requested))
 
-    # Only a genuine independent cross-check (a second, differently-coded
-    # computation of the same pooled number) when this loop is ALSO fitting
-    # `Surrogate` - see this function's `model_factory` docstring section.
-    # Skipped entirely when `held_out_scales` restricts which folds run: see
-    # the "WHY `pooled_logo` IS SKIPPED" docstring section above.
+    use_default_v0 = model_factory is None and candidate == "v0"
+    effective_label = (
+        candidate if (model_factory is None and candidate != "v0" and model_label == "v0_surrogate")
+        else model_label
+    )
+
     pooled_logo: dict | None = (
-        logo_report(X, y, scale, bounds=box) if model_factory is None and held_out_scales is None else None
+        logo_report(X, y, scale, bounds=box, cat_dims=cat_dims or None)
+        if use_default_v0 and held_out_scales is None
+        else None
     )
     pooled_logo_skipped: str | None = (
         "held_out_scales restricts folds; pooled LOGO would require every fold"
@@ -344,18 +279,25 @@ def leave_one_scale_out_report(
 
         direction = _direction(float(s), scale[train_mask])
 
-        # `box` is only `None` when `X` is empty (see its assignment above),
-        # in which case `unique_scales` is empty too and this loop body
-        # never runs - narrowing for the type checker, not a new runtime
-        # guard.
         assert box is not None
-        model = model_factory(names) if model_factory is not None else Surrogate()
-        model.fit(X[train_mask], y[train_mask], bounds=box)
-        mean, _std = model.posterior(X[test_mask], observation_noise=True)
+        if model_factory is not None:
+            model = model_factory(names)
+            model.fit(X[train_mask], y[train_mask], bounds=box)
+            mean, _std = model.posterior(X[test_mask], observation_noise=True)
+        elif candidate != "v0":
+            cand = make_scale_candidate(candidate, names, cat_dims=cat_dims)
+            cand.fit(X[train_mask], y[train_mask], bounds=box)
+            mean, _std = cand.posterior(X[test_mask], observation_noise=True)
+        else:
+            surr = Surrogate()
+            surr.fit(X[train_mask], y[train_mask], bounds=box, cat_dims=cat_dims or None)
+            mean, _std = surr.posterior(X[test_mask], observation_noise=True)
 
         naive_mean_val = _naive_carry_small_scale_mean(y[train_mask], scale[train_mask])
         naive_mean_pred = np.full(n_test, naive_mean_val)
-        naive_nn_pred = _naive_nearest_recipe(process_only[train_mask], y[train_mask], process_only[test_mask])
+        naive_nn_pred = _naive_nearest_recipe(
+            process_only[train_mask], y[train_mask], process_only[test_mask], cat_dims=cat_dims
+        )
 
         actual = y[test_mask]
         scale_metrics = _bucket_metrics(mean, actual, naive_mean_pred, naive_nn_pred)
@@ -386,18 +328,10 @@ def leave_one_scale_out_report(
     overall = _bucket_metrics(pred_arr, actual_arr, naive_mean_arr, naive_nn_arr)
 
     if held_out_scales is not None:
-        # `pooled_logo_skipped` (set above) already explains why: a pooled
-        # number over a deliberately restricted fold set is not "pooled
-        # LOGO" in the sense the rest of this module means it.
         pooled_logo = None
     elif pooled_logo is not None:
-        # The default (`model_factory=None`) path: a genuine second,
-        # independently-coded computation of the pooled number.
         pooled_logo = {**pooled_logo, "independent_crosscheck": True}
     else:
-        # A custom `model_factory`: `logo_report` cannot be reused (it
-        # hardcodes `Surrogate`), so this is the SAME per-scale loop's own
-        # pooled arrays, not an independent cross-check - flagged as such.
         pooled_logo = {
             "spearman": _spearman(pred_arr, actual_arr),
             "n_groups": len(unique_scales),
@@ -406,7 +340,7 @@ def leave_one_scale_out_report(
         }
 
     report = {
-        "model": model_label,
+        "model": effective_label,
         "feature_names": names,
         "n_rows_used": len(X),
         "n_rows_dropped": n_dropped,
@@ -430,4 +364,211 @@ def leave_one_scale_out_report(
     return report
 
 
-__all__ = ["leave_one_scale_out_report"]
+# --- CHO multi-scale synthetic benchmark fixture & harness (Days 31-60) ------ #
+
+CHO_BENCHMARK_SCALES_L: tuple[float, ...] = (0.003, 0.25, 2.0, 10.0, 50.0)
+CHO_BENCHMARK_CLONES: tuple[str, ...] = ("CHO-K1-Lead", "CHO-DG44-Backup", "CHO-GS-Alt")
+CHO_BENCHMARK_DISCLAIMER = (
+    "Realistic CHO multi-scale synthetic benchmark fixture (HT 3 mL / 250 mL -> "
+    "2 L / 10 L / 50 L). Not live wet-lab runs."
+)
+
+_CHO_SCALE_SHIFT_GAIN: dict[float, tuple[float, float]] = {
+    0.003: (0.85, 0.80),
+    0.25: (1.00, 1.00),
+    2.0: (1.12, 1.15),
+    10.0: (1.18, 1.25),
+    50.0: (1.22, 1.32),
+}
+
+_CHO_CLONE_OFFSET: dict[str, float] = {
+    "CHO-K1-Lead": 0.90,
+    "CHO-DG44-Backup": 0.35,
+    "CHO-GS-Alt": -0.25,
+}
+
+
+def _cho_latent_titer(
+    ph: float,
+    temp_c: float,
+    clone: str,
+    scale_L: float,
+) -> float:
+    """Smooth nonlinear CHO process surface with consistent clone ranking and
+    per-scale shift/gain across HT -> bench -> pilot scales."""
+    process_signal = (
+        2.8
+        + 1.6 * float(np.exp(-((ph - 7.05) ** 2) / 0.03 - ((temp_c - 36.2) ** 2) / 1.2))
+        + 0.35 * float(np.sin(2.5 * (ph - 6.8)))
+        + _CHO_CLONE_OFFSET[clone]
+    )
+    gain, shift = _CHO_SCALE_SHIFT_GAIN[scale_L]
+    return gain * process_signal + shift
+
+
+def build_cho_multiscale_benchmark_fixture(
+    *,
+    seed: int = 20261201,
+    n_replicates: int = 2,
+    assay_noise_sd: float = 0.08,
+) -> dict[str, Any]:
+    """Build a realistic CHO multi-scale synthetic benchmark fixture spanning
+    HT (3 mL / 0.003 L) and 250 mL (0.25 L) -> 2 L / 10 L / 50 L with replicate
+    discipline (ICC >= 0.5). Explicitly synthetic; never live wet-lab data."""
+    rng = np.random.default_rng(seed)
+    recipe_grid = [
+        (6.85, 35.5),
+        (7.05, 36.2),
+        (7.20, 36.8),
+        (6.95, 37.2),
+    ]
+    rows: list[dict[str, Any]] = []
+    for scale_L in CHO_BENCHMARK_SCALES_L:
+        rpm_base = 380.0 if scale_L < 0.1 else (220.0 if scale_L < 1.0 else (160.0 if scale_L < 20.0 else 120.0))
+        vvm = 0.05
+        # Use all clones and recipes at HT/250 mL/2 L, and focused subset + verification
+        # runs at 10 L and 50 L to mirror realistic CHO tech-transfer density.
+        scale_recipes = recipe_grid if scale_L <= 2.0 else recipe_grid[:3]
+        for clone in CHO_BENCHMARK_CLONES:
+            for ph, temp in scale_recipes:
+                airflow = round(float(scale_L * vvm), 6)
+                for rep in range(n_replicates):
+                    true_val = _cho_latent_titer(ph, temp, clone, scale_L)
+                    titer = float(true_val + rng.normal(0.0, assay_noise_sd))
+                    rows.append(
+                        {
+                            "scale_L": float(scale_L),
+                            "volume_L": float(scale_L),
+                            "scale_label": "HT_3mL" if scale_L < 0.01 else ("250mL" if scale_L < 1.0 else f"{int(scale_L)}L"),
+                            "clone": clone,
+                            "ph_setpoint": float(ph),
+                            "temperature_C": float(temp),
+                            "agitation_rpm": float(rpm_base),
+                            "airflow_L_per_min": airflow,
+                            "replicate_id": int(rep + 1),
+                            "titer_g_per_L": round(titer, 4),
+                        }
+                    )
+
+    df = pd.DataFrame(rows)
+    process_columns = ["clone", "ph_setpoint", "temperature_C"]
+    X, _names, _cat_dims, _cat_maps = encode_feature_matrix(df, process_columns)
+    nr = noise_report(X, df["titer_g_per_L"].to_numpy(dtype=float))
+    return {
+        "df": df,
+        "process_columns": process_columns,
+        "target_column": "titer_g_per_L",
+        "scales_L": list(CHO_BENCHMARK_SCALES_L),
+        "clones": list(CHO_BENCHMARK_CLONES),
+        "icc": float(nr["icc"]) if np.isfinite(nr["icc"]) else None,
+        "noise_report": nr,
+        "metadata": {
+            "fixture_kind": "synthetic_cho_multiscale_benchmark",
+            "is_synthetic_fixture": True,
+            "wet_lab_verified": False,
+            "seed": int(seed),
+            "note": CHO_BENCHMARK_DISCLAIMER,
+        },
+    }
+
+
+def run_cho_multiscale_benchmark(
+    *,
+    seed: int = 20261201,
+    n_target_seed_runs: int = 4,
+) -> dict[str, Any]:
+    """Compare `MultiScaleTransferGP` (`"multi_scale_gp"`) vs `"v0"` on the
+    synthetic CHO multi-scale benchmark fixture (HT 3 mL / 250 mL -> 2 L / 10 L / 50 L).
+
+    Evaluates:
+      1. Leave-one-scale-out cross-scale accuracy across all 5 scales.
+      2. Few-shot target-scale transfer (`0.003..10 L` + `n_target_seed_runs` at
+         `50 L` -> predicting held-out `50 L` verification batches with 90%
+         prediction intervals).
+    """
+    fixture = build_cho_multiscale_benchmark_fixture(seed=seed)
+    df = fixture["df"]
+    process_cols = fixture["process_columns"]
+    target_col = fixture["target_column"]
+
+    logo_v0 = leave_one_scale_out_report(
+        df, target_col, process_cols, candidate="v0", model_label="v0"
+    )
+    logo_msgp = leave_one_scale_out_report(
+        df, target_col, process_cols, candidate="multi_scale_gp", model_label="multi_scale_gp"
+    )
+
+    # Few-shot 50 L transfer split: all <=10 L runs + `n_target_seed_runs` from 50 L
+    # -> predict remaining held-out 50 L verification runs.
+    small_df = df[df["scale_L"] < 50.0].copy()
+    large_df = df[df["scale_L"] == 50.0].reset_index(drop=True)
+    rng = np.random.default_rng(seed + 1)
+    perm = rng.permutation(len(large_df))
+    seed_idx = perm[:n_target_seed_runs]
+    eval_idx = perm[n_target_seed_runs:]
+
+    train_df = pd.concat([small_df, large_df.iloc[seed_idx]], ignore_index=True)
+    test_df = large_df.iloc[eval_idx].reset_index(drop=True)
+
+    X_all, _names, _cat_dims, _cat_maps = encode_feature_matrix(df, process_cols)
+    wide_bounds = np.vstack([X_all.min(axis=0), X_all.max(axis=0)])
+
+    results_by_candidate: dict[str, dict[str, Any]] = {}
+    for cand in ("v0", "multi_scale_gp"):
+        model = ScaleUpTransferModel(process_cols, target_col, candidate=cand)
+        model.fit(train_df, bounds=wide_bounds)
+        mean, std = model.predict(test_df, observation_noise=True)
+        actual = test_df[target_col].to_numpy(dtype=float)
+        mae = float(mean_absolute_error(actual, mean))
+        rmse = float(np.sqrt(np.mean((actual - mean) ** 2)))
+        rho = _spearman(mean, actual)
+        z_90 = 1.6448536269514722
+        lo_90 = mean - z_90 * std
+        hi_90 = mean + z_90 * std
+        cov_90 = float(np.mean((actual >= lo_90) & (actual <= hi_90)))
+        results_by_candidate[cand] = {
+            "mae": mae,
+            "rmse": rmse,
+            "spearman": rho,
+            "coverage_90": cov_90,
+            "n_test": len(test_df),
+            "predictions": [
+                {
+                    "clone": str(row["clone"]),
+                    "ph_setpoint": float(row["ph_setpoint"]),
+                    "temperature_C": float(row["temperature_C"]),
+                    "scale_L": float(row["scale_L"]),
+                    "actual": float(act),
+                    "pred": float(m),
+                    "std": float(s),
+                    "lo_90": float(lo),
+                    "hi_90": float(hi),
+                }
+                for (_, row), act, m, s, lo, hi in zip(
+                    test_df.iterrows(), actual, mean, std, lo_90, hi_90, strict=True
+                )
+            ],
+        }
+
+    return {
+        "metadata": fixture["metadata"],
+        "icc": fixture["icc"],
+        "n_rows": len(df),
+        "scales_L": fixture["scales_L"],
+        "clones": fixture["clones"],
+        "logo": {
+            "v0": logo_v0,
+            "multi_scale_gp": logo_msgp,
+        },
+        "target_50L_transfer": results_by_candidate,
+    }
+
+
+__all__ = [
+    "CHO_BENCHMARK_CLONES",
+    "CHO_BENCHMARK_DISCLAIMER",
+    "CHO_BENCHMARK_SCALES_L",
+    "build_cho_multiscale_benchmark_fixture",
+    "leave_one_scale_out_report",
+    "run_cho_multiscale_benchmark",
+]

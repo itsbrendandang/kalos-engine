@@ -27,12 +27,24 @@ import os
 from dataclasses import dataclass
 from typing import Literal
 
+from kalos.config.env import env_enum
 from kalos.config.paid import no_paid_calls
-from kalos.config.settings import llm_provider_setting
 from kalos.providers.anthropic_provider import (
     credentials_available as _provider_credentials_available,
 )
 from kalos.providers.ollama_provider import DEFAULT_MODEL as _DEFAULT_OLLAMA_MODEL
+from kalos.providers.openai_compatible_provider import (
+    DEFAULT_URL as _DEFAULT_OPENAI_URL,
+)
+from kalos.providers.openai_compatible_provider import (
+    _remote_allowed as _openai_remote_allowed,
+)
+from kalos.providers.openai_compatible_provider import (
+    openai_model as _openai_model,
+)
+from kalos.providers.openai_compatible_provider import (
+    openai_url as _openai_url,
+)
 
 _MODEL_ENV_VAR = "KALOS_NORMALIZE_MODEL"
 _MAX_SAMPLE_ENV_VAR = "KALOS_NORMALIZE_MAX_SAMPLE"
@@ -46,8 +58,8 @@ _DEFAULT_MAX_SAMPLE = 5
 _MIN_MAX_SAMPLE = 1
 _MAX_MAX_SAMPLE = 20
 
-Provider = Literal["anthropic", "ollama", "none"]
-_PROVIDERS: tuple[Provider, ...] = ("anthropic", "ollama", "none")
+Provider = Literal["anthropic", "ollama", "openai", "none"]
+_PROVIDERS: tuple[Provider, ...] = ("anthropic", "ollama", "openai", "none")
 _DEFAULT_PROVIDER: Provider = "anthropic"
 _DEFAULT_OLLAMA_URL = "http://localhost:11434"
 
@@ -61,6 +73,9 @@ class NormalizeConfig:
       - `provider == "ollama"`: always `True` (no credential concept; a
         misconfigured/unreachable server is caught by the live call's own
         health-check + try/except, not here).
+      - `provider == "openai"`: `True` for local loopback URLs or when
+        remote OpenAI-compatible access is permitted (`KALOS_OPENAI_ALLOW_REMOTE`
+        and `KALOS_NO_PAID_CALLS` off).
       - `provider == "anthropic"`: `credentials_available()` at load time,
         unless `KALOS_NO_PAID_CALLS` disables hosted calls.
     The Anthropic API key itself is never stored on this object - only the
@@ -73,6 +88,8 @@ class NormalizeConfig:
     provider: Provider = _DEFAULT_PROVIDER
     ollama_url: str = _DEFAULT_OLLAMA_URL
     ollama_model: str = _DEFAULT_OLLAMA_MODEL
+    openai_url: str = _DEFAULT_OPENAI_URL
+    openai_model: str = ""
 
 
 def credentials_available() -> bool:
@@ -87,15 +104,15 @@ def credentials_available() -> bool:
 
 def provider_setting() -> Provider:
     """`KALOS_LLM_PROVIDER` as a `Provider`; unknown values raise `ConfigError`."""
-    return llm_provider_setting()  # type: ignore[return-value]
+    return env_enum(_PROVIDER_ENV_VAR, _PROVIDERS, _DEFAULT_PROVIDER)  # type: ignore[return-value]
 
 
 def load_config() -> NormalizeConfig:
     """Build a `NormalizeConfig` from the `KALOS_NORMALIZE_*`/`KALOS_LLM_*`/
-    `KALOS_OLLAMA_*` environment.
+    `KALOS_OLLAMA_*`/`KALOS_OPENAI_*` environment.
 
     - `model`: `KALOS_NORMALIZE_MODEL`, default `"claude-sonnet-5"` (the
-      Anthropic model id; unused by the `"ollama"`/`"none"` providers).
+      Anthropic model id; unused by the `"ollama"`/`"openai"`/`"none"` providers).
     - `max_sample`: `KALOS_NORMALIZE_MAX_SAMPLE`, default `5`, clamped to
       `[1, 20]`. A non-integer value falls back to the default rather than
       raising, since a malformed env var should degrade gracefully to the
@@ -108,6 +125,7 @@ def load_config() -> NormalizeConfig:
       (`KALOS_LLM_QUALITY_MODEL`, else `KALOS_OLLAMA_MODEL`, else
       `"qwen2.5:7b-instruct"`) - only consulted when `provider == "ollama"`. The fast
       model is `KALOS_LLM_FAST_MODEL` (`kalos.providers.cascade`).
+    - `openai_url` / `openai_model`: `KALOS_OPENAI_BASE_URL` / `KALOS_OPENAI_MODEL`.
     - `enabled_live`: see `NormalizeConfig`'s docstring for the per-provider
       rule. The Anthropic key value itself is never read into this object.
     """
@@ -126,11 +144,15 @@ def load_config() -> NormalizeConfig:
     from kalos.providers.cascade import quality_model
 
     ollama_model = quality_model()
+    openai_url_val = _openai_url()
+    openai_model_val = _openai_model()
 
     if provider == "none":
         enabled_live = False
     elif provider == "ollama":
         enabled_live = True
+    elif provider == "openai":
+        enabled_live = _openai_remote_allowed(openai_url_val)
     else:
         enabled_live = credentials_available() and not no_paid_calls()
 
@@ -141,6 +163,8 @@ def load_config() -> NormalizeConfig:
         provider=provider,
         ollama_url=ollama_url,
         ollama_model=ollama_model,
+        openai_url=openai_url_val,
+        openai_model=openai_model_val,
     )
 
 

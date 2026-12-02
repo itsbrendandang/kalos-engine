@@ -201,12 +201,15 @@ def _run_upload(
             raise jobs.CampaignHasRuns(awaiting, measured)
     raw = jobs.read_input(store, row)
     filename = jobs.job_filename(params)
+    harmonize_meta = params.get("harmonize_meta")
     df, result = compute_upload_analysis(
         raw, params.get("target") or None, bool(params.get("anonymize")),
         filename, str(params.get("roles") or ""),
         sheet=params.get("sheet"), progress=progress,
         analyze=with_campaign_setup(analyze, store, tenant=tenant, campaign_id=campaign_id),
     )
+    if isinstance(harmonize_meta, dict):
+        result = {**result, "harmonize": harmonize_meta}
     progress("publishing", 0.95)
     publish_upload_analysis(
         store, result, filename,

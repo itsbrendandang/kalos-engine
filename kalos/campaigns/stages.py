@@ -29,10 +29,15 @@ import math
 import re
 import time
 import unicodedata
+from collections.abc import Mapping, Sequence
 from typing import Any
+
+import numpy as np
+import pandas as pd
 
 from kalos.campaigns.campaign import CampaignArchived, CampaignNotFound, CampaignStore
 from kalos.campaigns.campaign_settings import get_setting
+from kalos.storage import campaign_repo
 
 STAGES_KIND = "stages"
 STAGES_DOC_VERSION = 1
@@ -103,6 +108,34 @@ class DecisionLimitReached(RuntimeError):
     """The campaign already holds MAX_DECISIONS_PER_CAMPAIGN decisions."""
 
 
+class GateBlockedError(RuntimeError):
+    """A `go` decision was rejected because computed evidence carries
+    unresolved critical Clone x Scale divergence or stage blockers without an
+    explicit override."""
+
+    def __init__(
+        self,
+        *,
+        gate: str,
+        blockers: list[dict[str, Any]],
+        divergence_flags: list[dict[str, Any]],
+    ) -> None:
+        super().__init__(
+            f"gate {gate} has unresolved blockers or critical Clone x Scale divergence"
+        )
+        self.gate = gate
+        self.blockers = blockers
+        self.divergence_flags = divergence_flags
+
+
+MAX_PASSAGE_DRIFT_DROP = 0.20
+MAX_RELATIVE_DRIFT_SLOPE_BY_AGE_KIND: dict[str, float] = {
+    "passage": -0.015,
+    "pdl": -0.005,
+    "generation": -0.005,
+}
+
+
 # --- validation --------------------------------------------------------------- #
 
 
@@ -136,6 +169,34 @@ def check_note(value: str) -> str:
                 "note must not contain control or format characters other than newline and tab",
             )
     return note
+
+
+def check_override_reason(value: object) -> str:
+    if not isinstance(value, str):
+        raise StageValidationError(
+            "override_reason_required",
+            "an override requires a non-empty override_reason",
+        )
+    reason = value.strip()
+    if not reason:
+        raise StageValidationError(
+            "override_reason_required",
+            "an override requires a non-empty override_reason",
+        )
+    if len(reason) > MAX_NOTE_CHARS:
+        raise StageValidationError(
+            "invalid_override_reason",
+            f"override_reason must be at most {MAX_NOTE_CHARS} characters",
+        )
+    for ch in reason:
+        if ch in _NOTE_ALLOWED_CONTROL:
+            continue
+        if unicodedata.category(ch) in _LABEL_FORBIDDEN:
+            raise StageValidationError(
+                "invalid_override_reason",
+                "override_reason must not contain control or format characters other than newline and tab",
+            )
+    return reason
 
 
 def _volume(value: Any, where: str) -> float | None:
@@ -264,7 +325,7 @@ def load_stages(store: CampaignStore, *, tenant: str, campaign_id: str) -> dict[
             "updated_by": stored["updated_by"]}
 
 
-def _stage_keys_in_txn(conn: Any, tenant: str, campaign_id: str) -> set[str]:
+def _stage_doc_in_txn(conn: Any, tenant: str, campaign_id: str) -> dict[str, Any]:
     row = conn.execute(
         "SELECT value FROM campaign_settings WHERE campaign_id = ? AND tenant = ? AND kind = ?",
         (campaign_id, tenant, STAGES_KIND),
@@ -277,7 +338,37 @@ def _stage_keys_in_txn(conn: Any, tenant: str, campaign_id: str) -> set[str]:
             doc = None
     if doc is None:
         doc = default_document()
-    return {s["key"] for s in doc["stages"]}
+    return doc
+
+
+def _stage_keys_in_txn(conn: Any, tenant: str, campaign_id: str) -> set[str]:
+    return {s["key"] for s in _stage_doc_in_txn(conn, tenant, campaign_id)["stages"]}
+
+
+_TITER_HISTORY_SQL_COLS = (
+    "id, label, recorded_at, measured_on, basis, value, unit, scale_label, "
+    "age_kind, age_value, source_note, actor, previous_id, reason"
+)
+
+
+def _titer_rows_in_txn(conn: Any, tenant: str, campaign_id: str) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        f"SELECT {_TITER_HISTORY_SQL_COLS} FROM clone_titer_history "  # noqa: S608 - constant column list, bound parameters
+        "WHERE tenant = ? AND campaign_id = ? ORDER BY id ASC",
+        (tenant, campaign_id),
+    ).fetchall()
+    cols = _TITER_HISTORY_SQL_COLS.split(", ")
+    return [dict(zip(cols, r, strict=True)) for r in rows]
+
+
+def load_campaign_titer_history(
+    store: CampaignStore, *, tenant: str, campaign_id: str
+) -> list[dict[str, Any]]:
+    """Load all recorded `clone_titer_history` rows for a campaign (tenant-scoped)."""
+    store._check(tenant, campaign_id)
+    with store._txn(write=False) as conn:
+        _check_campaign(store, conn, tenant, campaign_id)
+        return _titer_rows_in_txn(conn, tenant, campaign_id)
 
 
 # --- gate decisions (append-only) --------------------------------------------- #
@@ -285,17 +376,39 @@ def _stage_keys_in_txn(conn: Any, tenant: str, campaign_id: str) -> set[str]:
 _DECISION_COLUMNS = "id, gate, decision, note, evidence, decided_by, auth_method, decided_at"
 
 
-def _decision_row(row: tuple[Any, ...]) -> dict[str, Any]:
+def _unpack_evidence_blob(raw_blob: Any) -> tuple[list[dict[str, Any]], bool, str | None, list[str]]:
+    if not raw_blob:
+        return [], False, None, []
     try:
-        evidence = json.loads(row[4]) if row[4] else []
+        parsed = json.loads(raw_blob)
     except ValueError:
-        evidence = []
+        return [], False, None, []
+    if isinstance(parsed, list):
+        return parsed, False, None, []
+    if isinstance(parsed, dict):
+        items = parsed.get("items")
+        ack = parsed.get("acknowledged_blockers")
+        reason = parsed.get("override_reason")
+        return (
+            items if isinstance(items, list) else [],
+            bool(parsed.get("override")),
+            reason if isinstance(reason, str) else None,
+            [str(x) for x in ack] if isinstance(ack, list) else [],
+        )
+    return [], False, None, []
+
+
+def _decision_row(row: tuple[Any, ...]) -> dict[str, Any]:
+    evidence_linked, override, override_reason, ack_blockers = _unpack_evidence_blob(row[4])
     return {
         "id": int(row[0]),
         "gate": row[1],
         "decision": row[2],
         "note": row[3],
-        "evidence_linked": evidence if isinstance(evidence, list) else [],
+        "evidence_linked": evidence_linked,
+        "override": override,
+        "override_reason": override_reason,
+        "acknowledged_blockers": ack_blockers,
         "decided_by": row[5],
         "auth_method": row[6],
         "decided_at": row[7],
@@ -425,17 +538,25 @@ def gate_history(
 def record_decision(
     store: CampaignStore, *, tenant: str, campaign_id: str, gate: str, decision: str,
     note: str, evidence: list[dict[str, Any]], decided_by: str | None, auth_method: str | None,
+    override: bool = False, override_reason: str | None = None,
 ) -> dict[str, Any]:
     """Append one decision for `gate`, with its audit row, in ONE transaction.
 
+    When `decision == "go"`, validates computed evidence for unresolved critical
+    Clone x Scale divergence or stage blockers; raises `GateBlockedError` unless
+    `override=True` with a valid `override_reason` is provided (which is recorded
+    in append-only `gate_decisions`).
+
     Raises `CampaignNotFound` (missing/foreign), `CampaignArchived`,
     `GateNotFound` (the key is not a stage in the current definitions, read in
-    the same transaction), or `DecisionLimitReached`."""
+    the same transaction), `GateBlockedError`, or `DecisionLimitReached`."""
     if decision not in GATE_DECISIONS:
         raise StageValidationError("invalid_decision", "decision must be go, no_go or pending")
     store._check(tenant, campaign_id)
     note = check_note(note)
-    blob = json.dumps(evidence, sort_keys=True, allow_nan=False)
+    clean_override_reason: str | None = None
+    if override:
+        clean_override_reason = check_override_reason(override_reason)
     who = decided_by[:256] if isinstance(decided_by, str) else None
     method = auth_method[:64] if isinstance(auth_method, str) else None
     now = time.time()
@@ -445,7 +566,9 @@ def record_decision(
             raise CampaignNotFound()
         if row.archived_at is not None:
             raise CampaignArchived()
-        if gate not in _stage_keys_in_txn(conn, tenant, campaign_id):
+        doc = _stage_doc_in_txn(conn, tenant, campaign_id)
+        stage_by_key = {s["key"]: s for s in doc["stages"]}
+        if gate not in stage_by_key:
             raise GateNotFound()
         (count,) = conn.execute(
             "SELECT COUNT(*) FROM gate_decisions WHERE tenant = ? AND campaign_id = ?",
@@ -453,20 +576,76 @@ def record_decision(
         ).fetchone()
         if int(count) >= MAX_DECISIONS_PER_CAMPAIGN:
             raise DecisionLimitReached()
+
+        ack_blockers: list[str] = []
+        if decision == "go":
+            analysis_blob = campaign_repo.fetch_analysis_blob(conn, tenant, campaign_id)
+            analysis: dict[str, Any] | None = None
+            if analysis_blob:
+                try:
+                    parsed_a = json.loads(analysis_blob)
+                    if isinstance(parsed_a, dict):
+                        analysis = parsed_a
+                except ValueError:
+                    analysis = None
+            state = row.state()
+            titer_history = _titer_rows_in_txn(conn, tenant, campaign_id)
+            ev = computed_evidence(
+                analysis,
+                stage=stage_by_key[gate],
+                state=state,
+                titer_history=titer_history,
+            )
+            critical_blockers = [
+                b for b in (ev.get("blockers") or []) if isinstance(b, dict) and b.get("severity") == "critical"
+            ]
+            if critical_blockers and not override:
+                raise GateBlockedError(
+                    gate=gate,
+                    blockers=critical_blockers,
+                    divergence_flags=list(ev.get("divergence_flags") or []),
+                )
+            if override:
+                ack_blockers = [str(b["code"]) for b in critical_blockers if b.get("code")]
+
+        if override:
+            blob = json.dumps(
+                {
+                    "items": evidence,
+                    "override": True,
+                    "override_reason": clean_override_reason,
+                    "acknowledged_blockers": ack_blockers,
+                },
+                sort_keys=True,
+                allow_nan=False,
+            )
+        else:
+            blob = json.dumps(evidence, sort_keys=True, allow_nan=False)
+
         cur = conn.execute(
             "INSERT INTO gate_decisions (tenant, campaign_id, gate, decision, note, evidence, "
             "decided_by, auth_method, decided_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (tenant, campaign_id, gate, decision, note, blob, who, method, now),
         )
         new_id = int(cur.lastrowid or 0)
+        detail = (
+            f"gate={gate};decision={decision};evidence={len(evidence)};"
+            f"override={1 if override else 0};id={new_id}"
+        )
+        if ack_blockers:
+            detail += f";ack={','.join(ack_blockers)}"
         store._insert_audit(
             conn, tenant=tenant, action="campaign.gate.decide", outcome="ok", subject=decided_by,
             auth_method=auth_method, campaign_id=campaign_id,
-            detail=f"gate={gate};decision={decision};evidence={len(evidence)};id={new_id}", now=now,
+            detail=detail, now=now,
         )
     return {
         "id": new_id, "gate": gate, "decision": decision, "note": note,
-        "evidence_linked": evidence, "decided_by": who, "auth_method": method,
+        "evidence_linked": evidence,
+        "override": bool(override),
+        "override_reason": clean_override_reason,
+        "acknowledged_blockers": ack_blockers,
+        "decided_by": who, "auth_method": method,
         "decided_at": now, "basis": "recorded",
     }
 
@@ -474,10 +653,34 @@ def record_decision(
 # --- computed evidence (read-only, never a verdict) --------------------------- #
 
 _COMPUTED_DISCLAIMER = (
-    "Computed from the campaign's latest stored analysis. It is campaign-wide, not "
-    "specific to this stage, and no go/no-go is derived from it: the gate decision "
-    "is the recorded human decision only."
+    "Computed from the campaign's latest stored analysis and stage-scoped run/clone "
+    "records. No go/no-go decision is auto-issued from it: the gate decision is "
+    "the recorded human decision (with blocking checks when critical blockers exist)."
 )
+
+_VOLUME_STR_RE = re.compile(
+    r"^\s*([0-9]+(?:\.[0-9]+)?)\s*(uL|µL|ul|mL|ml|L|l|liter|liters)\s*$"
+)
+_VOLUME_UNIT_MULT = {
+    "l": 1.0,
+    "liter": 1.0,
+    "liters": 1.0,
+    "ml": 1e-3,
+    "ul": 1e-6,
+    "µl": 1e-6,
+}
+_LITERAL_L_KEYS = (
+    "volume_L",
+    "scale_L",
+    "working_volume_L",
+    "vessel_volume_L",
+    "volume_l",
+    "scale_l",
+)
+_ML_KEYS = ("volume_mL", "scale_mL", "volume_ml", "scale_ml")
+_UL_KEYS = ("volume_uL", "scale_uL", "volume_ul", "scale_ul")
+_LABEL_VOL_KEYS = ("scale_label", "scale", "volume")
+_CLONE_KEYS = ("clone", "strain", "cell_line", "clone_label")
 
 
 def _num(value: Any) -> float | int | None:
@@ -490,17 +693,490 @@ def _bool(value: Any) -> bool | None:
     return value if isinstance(value, bool) else None
 
 
-def computed_evidence(analysis: dict[str, Any] | None) -> dict[str, Any]:
-    """A read-only summary of the stored analysis, labeled `basis: "computed"`.
-    Fields are copied only when present with the right type; anything absent
-    is null (older analyses lack newer fields - never backfilled)."""
+def _positive_num(value: Any) -> float | None:
+    n = _num(value)
+    if n is None:
+        return None
+    f = float(n)
+    return f if f > 0 else None
+
+
+def _extract_volume_L(row: Mapping[str, Any]) -> float | None:
+    """Extract vessel volume in liters from a run dict (including nested `recipe`/`metadata`)."""
+    containers: list[Mapping[str, Any]] = [row]
+    for nested_key in ("recipe", "metadata"):
+        nested = row.get(nested_key)
+        if isinstance(nested, Mapping):
+            containers.append(nested)
+
+    for mapping in containers:
+        for k in _LITERAL_L_KEYS:
+            if (v := _positive_num(mapping.get(k))) is not None:
+                return v
+        for k in _ML_KEYS:
+            if (v := _positive_num(mapping.get(k))) is not None:
+                return v * 1e-3
+        for k in _UL_KEYS:
+            if (v := _positive_num(mapping.get(k))) is not None:
+                return v * 1e-6
+        for k in _LABEL_VOL_KEYS:
+            raw = mapping.get(k)
+            if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+                v = float(raw)
+                if math.isfinite(v) and v > 0:
+                    return v
+            elif isinstance(raw, str):
+                m = _VOLUME_STR_RE.match(raw)
+                if m is not None:
+                    mag = float(m.group(1))
+                    unit = m.group(2).lower()
+                    mult = _VOLUME_UNIT_MULT.get(unit)
+                    if mult is not None and math.isfinite(mag) and mag > 0:
+                        return mag * mult
+    return None
+
+
+def _extract_clone_label(row: Mapping[str, Any], preferred_col: str | None = None) -> str | None:
+    keys: list[str] = []
+    if preferred_col:
+        keys.append(preferred_col)
+    keys.extend(_CLONE_KEYS)
+    recipe = row.get("recipe")
+    mappings: list[Mapping[str, Any]] = [row, recipe] if isinstance(recipe, Mapping) else [row]
+    for mapping in mappings:
+        for k in keys:
+            raw = mapping.get(k)
+            if isinstance(raw, str) and raw.strip():
+                return raw.strip()
+    return None
+
+
+def _collect_run_records(
+    state: Mapping[str, Any] | None,
+    analysis: Mapping[str, Any] | None,
+) -> tuple[list[dict[str, Any]], str | None]:
+    target_col: str | None = None
+    if isinstance(state, Mapping) and isinstance(state.get("target"), str):
+        target_col = state["target"]
+    elif isinstance(analysis, Mapping) and isinstance(analysis.get("target"), str):
+        target_col = analysis["target"]
+
+    runs: list[dict[str, Any]] = []
+    if isinstance(state, Mapping):
+        base_rows = state.get("base_rows")
+        if isinstance(base_rows, list):
+            for r in base_rows:
+                if isinstance(r, Mapping):
+                    runs.append(dict(r))
+        pending = state.get("pending")
+        if isinstance(pending, list):
+            for p in pending:
+                if isinstance(p, Mapping) and p.get("result") is not None:
+                    rec = p.get("recipe")
+                    merged = dict(rec) if isinstance(rec, Mapping) else {}
+                    if target_col:
+                        merged[target_col] = p["result"]
+                    else:
+                        merged["result"] = p["result"]
+                    runs.append(merged)
+    if not runs and isinstance(analysis, Mapping):
+        a_rows = analysis.get("base_rows")
+        if isinstance(a_rows, list):
+            for r in a_rows:
+                if isinstance(r, Mapping):
+                    runs.append(dict(r))
+        elif isinstance(analysis.get("scale_points"), list):
+            for pt in analysis["scale_points"]:
+                if isinstance(pt, Mapping) and pt.get("scale_L") is not None:
+                    row = {"scale_L": pt["scale_L"]}
+                    if target_col and pt.get("actual") is not None:
+                        row[target_col] = pt["actual"]
+                    runs.append(row)
+    return runs, target_col
+
+
+def _scope_runs_to_stage(
+    runs: Sequence[Mapping[str, Any]],
+    stage: Mapping[str, Any] | None,
+    target_col: str | None,
+    clone_col_hint: str | None,
+) -> dict[str, Any] | None:
+    if not stage:
+        return None
+    min_L = _num(stage.get("min_L"))
+    max_L = _num(stage.get("max_L"))
+    stage_key = stage.get("key")
+    if min_L is None or max_L is None:
+        return {
+            "stage_key": stage_key,
+            "min_L": None,
+            "max_L": None,
+            "window_scoped": False,
+            "n_total_runs": len(runs),
+            "n_in_window": len(runs),
+            "n_excluded_outside_window": 0,
+            "n_missing_volume": 0,
+            "volumes_L": [],
+            "clones": [],
+            "best_measured": None,
+        }
+
+    lo = float(min_L)
+    hi = float(max_L)
+    in_window: list[Mapping[str, Any]] = []
+    n_outside = 0
+    n_missing = 0
+    vols: set[float] = set()
+    clones: set[str] = set()
+    targets: list[float] = []
+
+    for r in runs:
+        vol = _extract_volume_L(r)
+        if vol is None:
+            n_missing += 1
+            continue
+        if lo - 1e-12 <= vol <= hi + 1e-12:
+            in_window.append(r)
+            vols.add(round(vol, 6))
+            if (cl := _extract_clone_label(r, clone_col_hint)) is not None:
+                clones.add(cl)
+            if target_col and (tv := _num(r.get(target_col))) is not None:
+                targets.append(float(tv))
+        else:
+            n_outside += 1
+
+    return {
+        "stage_key": stage_key,
+        "min_L": lo,
+        "max_L": hi,
+        "window_scoped": True,
+        "n_total_runs": len(runs),
+        "n_in_window": len(in_window),
+        "n_excluded_outside_window": n_outside,
+        "n_missing_volume": n_missing,
+        "volumes_L": sorted(vols),
+        "clones": sorted(clones),
+        "best_measured": max(targets) if targets else None,
+    }
+
+
+def _extract_strain_flags(analysis: Mapping[str, Any] | None) -> dict[str, Any]:
+    strain = analysis.get("strain_summary") if isinstance(analysis, Mapping) else None
+    if not isinstance(strain, Mapping) or strain.get("available") is not True:
+        return {
+            "available": False,
+            "column": None,
+            "confounded_with": [],
+            "not_separable_clones": [],
+            "disagreement_clones": [],
+            "imbalance_flags": [],
+            "has_critical_flags": False,
+        }
+
+    confounded_with = [
+        str(c) for c in (strain.get("confounded_with") or []) if isinstance(c, str) and c.strip()
+    ]
+    not_separable: set[str] = set()
+    disagreement: set[str] = set()
+    imbalances: list[dict[str, str]] = []
+
+    for ref in strain.get("refusals") or []:
+        if isinstance(ref, Mapping) and ref.get("code") == "clone_effect_not_separable":
+            lv = ref.get("level")
+            if isinstance(lv, str) and lv.strip():
+                not_separable.add(lv.strip())
+
+    for lvl in strain.get("levels") or []:
+        if not isinstance(lvl, Mapping):
+            continue
+        label = str(lvl.get("label") or "").strip()
+        for flag in lvl.get("flags") or []:
+            if not isinstance(flag, str):
+                continue
+            if flag.startswith("clone_confounded_with:") and label:
+                not_separable.add(label)
+                col_name = flag.split(":", 1)[1].strip()
+                if col_name and col_name not in confounded_with:
+                    confounded_with.append(col_name)
+            elif flag == "clone_effect_methods_disagree" and label:
+                disagreement.add(label)
+            elif flag.startswith("clone_process_imbalance:") and label:
+                imbalances.append({"clone": label, "flag": flag})
+
+    has_critical = bool(confounded_with or not_separable or disagreement)
+    return {
+        "available": True,
+        "column": strain.get("column") if isinstance(strain.get("column"), str) else None,
+        "confounded_with": confounded_with,
+        "not_separable_clones": sorted(not_separable),
+        "disagreement_clones": sorted(disagreement),
+        "imbalance_flags": imbalances,
+        "has_critical_flags": has_critical,
+    }
+
+
+def _compute_clone_scale_evidence(
+    runs: Sequence[Mapping[str, Any]],
+    target_col: str | None,
+    stage: Mapping[str, Any] | None,
+    analysis: Mapping[str, Any] | None,
+    clone_col_hint: str | None,
+) -> dict[str, Any]:
+    max_L = _num(stage.get("max_L")) if isinstance(stage, Mapping) else None
+    records: list[dict[str, Any]] = []
+    t_key = target_col or "titer"
+    for r in runs:
+        vol = _extract_volume_L(r)
+        cl = _extract_clone_label(r, clone_col_hint)
+        val = _num(r.get(t_key)) if target_col else None
+        if vol is None or cl is None or val is None:
+            continue
+        if max_L is not None and vol > float(max_L) + 1e-12:
+            continue
+        records.append({"scale_L": vol, "clone": cl, t_key: float(val)})
+
+    if len(records) >= 4:
+        from kalos.scale.readout import compute_clone_scale_divergence
+
+        df = pd.DataFrame(records)
+        cs = compute_clone_scale_divergence(
+            df,
+            target_column=t_key,
+            scale_column="scale_L",
+            clone_column="clone",
+        )
+        if cs.get("available"):
+            return cs
+
+    # Fallback: surface pre-computed divergence attached to stored analysis if present.
+    if isinstance(analysis, Mapping):
+        for candidate_div in (
+            analysis.get("divergence"),
+            (analysis.get("scale_readout") or {}).get("divergence")
+            if isinstance(analysis.get("scale_readout"), Mapping)
+            else None,
+        ):
+            if isinstance(candidate_div, Mapping) and isinstance(
+                candidate_div.get("clone_scale"), Mapping
+            ):
+                return dict(candidate_div["clone_scale"])
+
+    return {
+        "available": False,
+        "reason": "fewer than 2 clones spanning 2+ scales within stage horizon",
+        "diverges": False,
+        "critical": False,
+        "min_spearman": None,
+        "top_clone_inverted": False,
+        "clones": [],
+        "scales_L": [],
+        "scale_pairs": [],
+        "codes": [],
+        "flags": [],
+        "summary": None,
+    }
+
+
+def _compute_passage_drift(
+    titer_history: Sequence[Mapping[str, Any]] | None,
+) -> dict[str, Any]:
+    if not titer_history:
+        return {"available": False, "flagged": False, "flagged_clones": [], "series": []}
+
+    rows = [dict(r) for r in titer_history if isinstance(r, Mapping)]
+    superseded_ids = {
+        int(r["previous_id"])
+        for r in rows
+        if r.get("previous_id") is not None and not isinstance(r.get("previous_id"), bool)
+    }
+    active = [r for r in rows if r.get("id") not in superseded_ids]
+
+    grouped: dict[tuple[str, str, str], list[tuple[float, float]]] = {}
+    for r in active:
+        label = r.get("label")
+        basis = r.get("basis")
+        age_kind = r.get("age_kind")
+        age_val = _num(r.get("age_value"))
+        val = _num(r.get("value"))
+        unit = r.get("unit")
+        if (
+            not isinstance(label, str)
+            or not label.strip()
+            or not isinstance(basis, str)
+            or age_kind not in MAX_RELATIVE_DRIFT_SLOPE_BY_AGE_KIND
+            or age_val is None
+            or val is None
+        ):
+            continue
+        v_norm = float(val) / 1000.0 if (basis == "harvest_titer" and unit == "mg/L") else float(val)
+        grouped.setdefault((label.strip(), basis, str(age_kind)), []).append((float(age_val), v_norm))
+
+    series_out: list[dict[str, Any]] = []
+    flagged_clones: set[str] = set()
+    for (label, basis, age_kind), pts in sorted(grouped.items()):
+        # Aggregate replicate observations at the same age_value.
+        by_age: dict[float, list[float]] = {}
+        for age, v in pts:
+            by_age.setdefault(round(age, 6), []).append(v)
+        if len(by_age) < 2:
+            continue
+
+        ages = np.array(sorted(by_age), dtype=float)
+        vals = np.array([float(np.mean(by_age[a])) for a in ages], dtype=float)
+        x_c = ages - float(np.mean(ages))
+        denom = float(np.dot(x_c, x_c))
+        if denom <= 0:
+            continue
+        slope = float(np.dot(x_c, vals - float(np.mean(vals))) / denom)
+        start_val = float(vals[0])
+        end_val = float(vals[-1])
+        baseline = abs(start_val) if abs(start_val) > 1e-12 else 1.0
+        relative_drop = (start_val - end_val) / baseline
+        relative_slope = slope / baseline
+
+        slope_limit = MAX_RELATIVE_DRIFT_SLOPE_BY_AGE_KIND[age_kind]
+        unacceptable = bool(
+            slope < 0.0
+            and (relative_drop >= MAX_PASSAGE_DRIFT_DROP or relative_slope <= slope_limit)
+        )
+        if unacceptable:
+            flagged_clones.add(label)
+
+        series_out.append(
+            {
+                "label": label,
+                "basis": basis,
+                "age_kind": age_kind,
+                "n_points": len(pts),
+                "n_distinct_ages": len(ages),
+                "age_min": float(ages[0]),
+                "age_max": float(ages[-1]),
+                "start_value": round(start_val, 6),
+                "end_value": round(end_val, 6),
+                "slope": round(slope, 6),
+                "relative_slope": round(relative_slope, 6),
+                "relative_drop": round(relative_drop, 6),
+                "unacceptable_drift": unacceptable,
+            }
+        )
+
+    return {
+        "available": bool(series_out),
+        "flagged": bool(flagged_clones),
+        "flagged_clones": sorted(flagged_clones),
+        "series": series_out,
+    }
+
+
+def computed_evidence(
+    analysis: dict[str, Any] | None,
+    *,
+    stage: Mapping[str, Any] | None = None,
+    state: Mapping[str, Any] | None = None,
+    titer_history: Sequence[Mapping[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Read-only summary of stored analysis plus stage-scoped runs, `strain_block`
+    confounding/disagreement flags, Clone x Scale rank-reversal divergence, and
+    `clone_titer_history` passage/PDL drift."""
+    strain_flags = _extract_strain_flags(analysis)
+    clone_col_hint = strain_flags.get("column")
+    runs, target_col = _collect_run_records(state, analysis)
+    stage_scope = _scope_runs_to_stage(runs, stage, target_col, clone_col_hint)
+    clone_scale = _compute_clone_scale_evidence(runs, target_col, stage, analysis, clone_col_hint)
+    passage_drift = _compute_passage_drift(titer_history)
+
+    divergence_flags: list[dict[str, Any]] = list(clone_scale.get("flags") or [])
+    blockers: list[dict[str, Any]] = []
+
+    if strain_flags["confounded_with"] or strain_flags["not_separable_clones"]:
+        blockers.append(
+            {
+                "code": "strain_confounded",
+                "severity": "critical",
+                "source": "strain_block",
+                "message": (
+                    "Clone effect is confounded / not separable across "
+                    + (", ".join(strain_flags["confounded_with"]) or "design blocks")
+                ),
+                "detail": {
+                    "confounded_with": strain_flags["confounded_with"],
+                    "clones": strain_flags["not_separable_clones"],
+                },
+            }
+        )
+    if strain_flags["disagreement_clones"]:
+        blockers.append(
+            {
+                "code": "strain_effect_methods_disagree",
+                "severity": "critical",
+                "source": "strain_block",
+                "message": (
+                    "Empirical-Bayes and GP clone effect estimates disagree in sign for: "
+                    + ", ".join(strain_flags["disagreement_clones"])
+                ),
+                "detail": {"clones": strain_flags["disagreement_clones"]},
+            }
+        )
+    if clone_scale.get("diverges"):
+        sev = "critical" if clone_scale.get("critical") else "warning"
+        codes = clone_scale.get("codes") or ["clone_scale_rank_reversal"]
+        blockers.append(
+            {
+                "code": "top_clone_inverted" if clone_scale.get("top_clone_inverted") else codes[0],
+                "severity": sev,
+                "source": "scale_readout",
+                "message": str(
+                    clone_scale.get("summary")
+                    or "Clone x Scale rank-reversal divergence detected across scales"
+                ),
+                "detail": {
+                    "min_spearman": clone_scale.get("min_spearman"),
+                    "top_clone_inverted": clone_scale.get("top_clone_inverted"),
+                    "scales_L": clone_scale.get("scales_L"),
+                    "clones": clone_scale.get("clones"),
+                },
+            }
+        )
+    if passage_drift.get("flagged"):
+        bad_series = [s for s in passage_drift["series"] if s["unacceptable_drift"]]
+        blockers.append(
+            {
+                "code": "clone_passage_drift",
+                "severity": "critical",
+                "source": "clone_titer_history",
+                "message": (
+                    "Unacceptable passage/PDL productivity drift detected for clone(s): "
+                    + ", ".join(passage_drift["flagged_clones"])
+                ),
+                "detail": {"series": bad_series},
+            }
+        )
+
+    critical_blockers = [b for b in blockers if b.get("severity") == "critical"]
+    scope_name = (
+        "stage"
+        if (stage_scope is not None and stage_scope.get("window_scoped"))
+        else "campaign"
+    )
+
     if not analysis:
         return {
-            "available": False, "basis": "computed",
+            "available": False,
+            "basis": "computed",
             "code": "no_analysis",
             "reason": "this campaign has no stored analysis",
             "what_would_fix_it": "upload a run sheet to the campaign (or reanalyze) to compute one",
+            "scope": scope_name,
+            "stage_scope": stage_scope,
+            "strain_flags": strain_flags,
+            "clone_scale_divergence": clone_scale,
+            "passage_drift": passage_drift,
+            "divergence_flags": divergence_flags,
+            "blockers": blockers,
+            "has_blockers": bool(blockers),
+            "can_go_without_override": not bool(critical_blockers),
         }
+
     rel = analysis.get("reliability") if isinstance(analysis.get("reliability"), dict) else None
     promo = analysis.get("promotion") if isinstance(analysis.get("promotion"), dict) else None
     ci = rel.get("ci95") if rel else None
@@ -513,7 +1189,7 @@ def computed_evidence(analysis: dict[str, Any] | None) -> dict[str, Any]:
         "available": True,
         "basis": "computed",
         "source": "campaign_analysis",
-        "scope": "campaign",
+        "scope": scope_name,
         "note": _COMPUTED_DISCLAIMER,
         "analysis_updated_at": _num(analysis.get("updated")),
         "campaign_generation": analysis.get("campaign_generation")
@@ -538,4 +1214,12 @@ def computed_evidence(analysis: dict[str, Any] | None) -> dict[str, Any]:
             "failures": [str(f)[:300] for f in failures][:20] if isinstance(failures, list) else None,
             "summary": str(promo["summary"])[:500] if isinstance(promo.get("summary"), str) else None,
         },
+        "stage_scope": stage_scope,
+        "strain_flags": strain_flags,
+        "clone_scale_divergence": clone_scale,
+        "passage_drift": passage_drift,
+        "divergence_flags": divergence_flags,
+        "blockers": blockers,
+        "has_blockers": bool(blockers),
+        "can_go_without_override": not bool(critical_blockers),
     }

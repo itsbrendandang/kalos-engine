@@ -97,6 +97,14 @@
   },
   {
     "method": "GET",
+    "path": "/api/audit/verify",
+    "scopes": [
+      "read"
+    ],
+    "auth": "required"
+  },
+  {
+    "method": "GET",
     "path": "/api/campaign",
     "scopes": [
       "read"
@@ -226,6 +234,22 @@
     "path": "/api/campaigns/{campaign_id}/clones/{label}/titer-history",
     "scopes": [
       "write"
+    ],
+    "auth": "required"
+  },
+  {
+    "method": "POST",
+    "path": "/api/campaigns/{campaign_id}/export/cmc-package",
+    "scopes": [
+      "write"
+    ],
+    "auth": "required"
+  },
+  {
+    "method": "GET",
+    "path": "/api/campaigns/{campaign_id}/export/cmc-package/{bundle_id}",
+    "scopes": [
+      "read"
     ],
     "auth": "required"
   },
