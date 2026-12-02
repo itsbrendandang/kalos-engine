@@ -63,12 +63,14 @@ from kalos.campaigns.stages import (
     MAX_STAGES,
     STAGES_KIND,
     DecisionLimitReached,
+    GateBlockedError,
     GateNotFound,
     StageValidationError,
     check_label,
     computed_evidence,
     gate_history,
     gate_summaries,
+    load_campaign_titer_history,
     load_stages,
     record_decision,
     validate_stages,
@@ -140,6 +142,8 @@ class _DecisionBody(BaseModel):
     decision: Literal["go", "no_go", "pending"]
     note: Annotated[str, _Strict(), StringConstraints(max_length=MAX_NOTE_CHARS)]
     evidence: Annotated[list[_EvidenceIn], Field(max_length=MAX_EVIDENCE_ITEMS)] = []
+    override: Annotated[bool, _Strict()] = False
+    override_reason: Annotated[str, _Strict(), StringConstraints(max_length=MAX_NOTE_CHARS)] | None = None
 
 
 # --- views -------------------------------------------------------------------- #
@@ -205,16 +209,25 @@ def _gates_view(
     summaries, n_orphans = gate_summaries(
         store, tenant=tenant, campaign_id=campaign_id, stage_keys=keys, only_gate=only_gate
     )
-    evidence = computed_evidence(store.load_analysis(tenant=tenant, campaign_id=campaign_id))
+    analysis = store.load_analysis(tenant=tenant, campaign_id=campaign_id)
+    state = store.get(tenant=tenant, campaign_id=campaign_id)
+    titer_history = load_campaign_titer_history(store, tenant=tenant, campaign_id=campaign_id)
     gates = [
         {**_gate_summary(s["key"], summaries.get(s["key"]), with_history=True),
          "stage_label": s["label"], "in_stage_definitions": True,
-         "computed_evidence": evidence}
+         "computed_evidence": computed_evidence(
+             analysis, stage=s, state=state, titer_history=titer_history
+         )}
         for s in doc["stages"] if only_gate is None or s["key"] == only_gate
     ]
+    orphan_evidence = (
+        computed_evidence(analysis, stage=None, state=state, titer_history=titer_history)
+        if any(k not in keys for k in summaries)
+        else None
+    )
     orphaned = [
         {**_gate_summary(k, v, with_history=True), "stage_label": None,
-         "in_stage_definitions": False, "computed_evidence": evidence}
+         "in_stage_definitions": False, "computed_evidence": orphan_evidence}
         for k, v in summaries.items() if k not in keys
     ]
     return {
@@ -379,10 +392,23 @@ def put_gate_decision(
             decision=body.decision, note=body.note,
             evidence=[e.model_dump(exclude_none=True) for e in body.evidence],
             decided_by=principal.subject, auth_method=_auth_method(principal),
+            override=body.override, override_reason=body.override_reason,
         )
     except StageValidationError as exc:
         _audit(store, principal, action, 400, campaign_id)
         return _error(exc)
+    except GateBlockedError as exc:
+        _audit(store, principal, action, 409, campaign_id, detail="code=gate_blocked")
+        return JSONResponse(
+            {
+                "error": str(exc),
+                "code": "gate_blocked",
+                "gate": exc.gate,
+                "blockers": exc.blockers,
+                "divergence_flags": exc.divergence_flags,
+            },
+            status_code=409,
+        )
     except CampaignError as exc:
         response = _store_error(exc)
         _audit(store, principal, action, response.status_code, campaign_id)

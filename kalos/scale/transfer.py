@@ -68,7 +68,7 @@ behind the explicit `candidate` constructor parameter below.
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -76,6 +76,7 @@ import numpy as np
 import pandas as pd
 from numpy.typing import ArrayLike, NDArray
 
+from kalos.core.frontier.hierarchical_gp import MultiScaleTransferGP
 from kalos.core.surrogate import Surrogate
 
 from .candidates import (
@@ -94,6 +95,8 @@ from .features import (
     VantRietParams,
     compute_scale_features,
 )
+
+_CATEGORICAL_COLUMN_NAMES = frozenset({"clone", "strain", "cell_line"})
 
 
 @dataclass(frozen=True)
@@ -116,6 +119,11 @@ class ScaleFeatureConfig:
         no-imputation `fit` contract would otherwise turn into "every row
         dropped" - see `kalos.scale.readout.build_readout`'s feature_set
         selection for the caller that actually picks this).
+
+    `categorical_columns` (optional): column names in `process_columns`
+    treated as categorical labels rather than continuous floats. Non-numeric
+    string/object/categorical columns (such as `"clone"`) are also detected
+    automatically.
     """
 
     scale_column: str = "scale_L"
@@ -126,43 +134,129 @@ class ScaleFeatureConfig:
     power: PowerNumberAssumption = DEFAULT_POWER_NUMBER
     kla_params: VantRietParams = DEFAULT_VANT_RIET
     feature_set: Literal["physics", "scale_only"] = "physics"
+    categorical_columns: tuple[str, ...] = ()
 
 
 DEFAULT_SCALE_FEATURE_CONFIG = ScaleFeatureConfig()
 
 
-def build_feature_matrix(
+def _is_categorical_series(series: pd.Series, col_name: str, explicit: frozenset[str]) -> bool:
+    if col_name in explicit:
+        return True
+    if pd.api.types.is_bool_dtype(series.dtype):
+        return True
+    if pd.api.types.is_numeric_dtype(series.dtype):
+        return False
+    # Non-numeric dtype (string, object, category): check if it holds text labels
+    # (or is a known categorical column like `clone`).
+    if col_name.lower() in _CATEGORICAL_COLUMN_NAMES:
+        return True
+    non_null = series.dropna()
+    if non_null.empty:
+        return False
+    return bool(
+        isinstance(series.dtype, pd.CategoricalDtype)
+        or pd.api.types.is_string_dtype(series.dtype)
+        or series.dtype == object
+    )
+
+
+def infer_categorical_columns(
     df: pd.DataFrame,
     process_columns: Sequence[str],
     config: ScaleFeatureConfig = DEFAULT_SCALE_FEATURE_CONFIG,
-) -> tuple[NDArray[np.float64], list[str]]:
-    """Assemble `[process_columns..., physics feature columns...]` as a plain
-    `(n, d)` float array, plus the matching column names in the same order.
+    *,
+    category_maps: Mapping[str, Mapping[str, int]] | None = None,
+) -> list[str]:
+    """Identify which `process_columns` in `df` are categorical."""
+    explicit = frozenset(config.categorical_columns) | frozenset(category_maps or ())
+    return [col for col in process_columns if col in df.columns and _is_categorical_series(df[col], col, explicit)]
 
-    `process_columns` are taken from `df` AS-IS (cast to float; a non-numeric
-    column raises `ValueError` from the cast itself rather than being
-    silently coerced) - this function does not decide which raw columns
-    belong in the model, the caller does. Raises `KeyError` up front, naming
-    every missing column at once, if any `process_columns` entry is not in
-    `df` (a column silently dropped from the matrix would change what the
-    fitted model means without telling anyone).
 
-    The physics columns are `kalos.scale.features.PHYSICS_FEATURE_COLUMNS`
-    (default `config.feature_set == "physics"`) or the scale-only subset
-    `kalos.scale.features.SCALE_ONLY_FEATURE_COLUMNS` (`config.feature_set
-    == "scale_only"`), computed via `compute_scale_features` under
-    `config` either way - `feature_set` only selects which of that
-    function's columns are kept, it does not change how they are computed.
-    The default (`"physics"`) path is byte-identical to this function's
-    behavior before `feature_set` existed - see
-    `test_scale_transfer.py::test_build_feature_matrix_default_feature_set_is_byte_identical`.
+def _clean_category_label(val: object) -> str | None:
+    if val is None or (isinstance(val, float) and not np.isfinite(val)):
+        return None
+    if pd.isna(val):  # type: ignore[call-overload]
+        return None
+    text = str(val).strip()
+    return text if text else None
+
+
+def build_category_maps(
+    df: pd.DataFrame,
+    categorical_columns: Sequence[str],
+) -> dict[str, dict[str, int]]:
+    """Build deterministic `{label: int_code}` vocabularies for each categorical column."""
+    maps: dict[str, dict[str, int]] = {}
+    for col in categorical_columns:
+        if col not in df.columns:
+            continue
+        labels = sorted(
+            {
+                lbl
+                for raw in df[col].tolist()
+                if (lbl := _clean_category_label(raw)) is not None
+            }
+        )
+        maps[col] = {lbl: idx for idx, lbl in enumerate(labels)}
+    return maps
+
+
+def encode_feature_matrix(
+    df: pd.DataFrame,
+    process_columns: Sequence[str],
+    config: ScaleFeatureConfig = DEFAULT_SCALE_FEATURE_CONFIG,
+    *,
+    category_maps: Mapping[str, Mapping[str, int]] | None = None,
+) -> tuple[NDArray[np.float64], list[str], list[int], dict[str, dict[str, int]]]:
+    """Assemble `[process_columns..., physics feature columns...]` as `(X, names, cat_dims, cat_maps)`.
+
+    Continuous columns are cast directly to float64 (identical to the pre-categorical
+    path). Categorical columns (such as `clone`) are mapped to integer category codes
+    (0..K-1) as float64, with missing/blank values mapped to `np.nan` so the
+    no-imputation row-drop contract applies uniformly, and unseen labels at predict
+    time mapped to `len(cat_map)` when `category_maps` is provided.
     """
     missing = [c for c in process_columns if c not in df.columns]
     if missing:
         raise KeyError(f"process_columns missing from df: {missing}")
 
     process_cols = list(process_columns)
-    process_arr = df[process_cols].to_numpy(dtype=float) if process_cols else np.empty((len(df), 0))
+    cat_cols = infer_categorical_columns(df, process_cols, config, category_maps=category_maps)
+    cat_set = set(cat_cols)
+
+    resolved_maps: dict[str, dict[str, int]] = {}
+    if cat_cols:
+        inferred = build_category_maps(df, [c for c in cat_cols if not category_maps or c not in category_maps])
+        for col in cat_cols:
+            if category_maps and col in category_maps:
+                resolved_maps[col] = dict(category_maps[col])
+            else:
+                resolved_maps[col] = inferred.get(col, {})
+
+    cat_dims: list[int] = [i for i, col in enumerate(process_cols) if col in cat_set]
+
+    if not process_cols:
+        process_arr = np.empty((len(df), 0), dtype=float)
+    elif not cat_set:
+        process_arr = df[process_cols].to_numpy(dtype=float)
+    else:
+        cols_arrays: list[NDArray[np.float64]] = []
+        for col in process_cols:
+            if col not in cat_set:
+                cols_arrays.append(df[col].to_numpy(dtype=float).reshape(-1, 1))
+            else:
+                cmap = resolved_maps[col]
+                unseen_code = float(len(cmap))
+                encoded = np.empty(len(df), dtype=float)
+                for r_i, raw in enumerate(df[col].tolist()):
+                    lbl = _clean_category_label(raw)
+                    if lbl is None:
+                        encoded[r_i] = np.nan
+                    else:
+                        encoded[r_i] = float(cmap.get(lbl, unseen_code))
+                cols_arrays.append(encoded.reshape(-1, 1))
+        process_arr = np.hstack(cols_arrays)
 
     physics = compute_scale_features(
         df,
@@ -183,14 +277,291 @@ def build_feature_matrix(
 
     X = np.hstack([process_arr, physics_arr])
     names = process_cols + list(physics_columns)
+    return X, names, cat_dims, resolved_maps
+
+
+def build_feature_matrix(
+    df: pd.DataFrame,
+    process_columns: Sequence[str],
+    config: ScaleFeatureConfig = DEFAULT_SCALE_FEATURE_CONFIG,
+    *,
+    category_maps: Mapping[str, Mapping[str, int]] | None = None,
+) -> tuple[NDArray[np.float64], list[str]]:
+    """Assemble `[process_columns..., physics feature columns...]` as a plain
+    `(n, d)` float array, plus the matching column names in the same order.
+
+    Raises `KeyError` up front, naming every missing column at once, if any
+    `process_columns` entry is not in `df`.
+    """
+    X, names, _cat_dims, _cat_maps = encode_feature_matrix(
+        df, process_columns, config, category_maps=category_maps
+    )
     return X, names
+
+
+_PURE_SCALE_PHYSICS_COLUMNS = frozenset({"log_volume_ratio", "hydrostatic_pressure_mmHg"})
+
+
+class MultiScaleTransferGPSurrogate:
+    """Adapter wiring `kalos.core.frontier.hierarchical_gp.MultiScaleTransferGP`
+    into the `ScaleCandidateModel` protocol used by `ScaleUpTransferModel` and
+    `leave_one_scale_out_report`.
+
+    Splits each row into:
+      - discrete scale label (`log_volume_ratio` rounded to 6 decimals), and
+      - spatial/process/operating features (expanding any categorical `cat_dims`
+        such as `clone` into one-hot columns for the Matern-5/2 ARD kernel).
+
+    For scales seen during `fit()`, queries `MultiScaleTransferGP.posterior`
+    directly at `target_scale`. For unseen scales (e.g. leave-one-scale-out),
+    interpolates between bracketing seen scales or extrapolates from the nearest
+    seen scale with a linear-in-log-volume baseline adjustment.
+    """
+
+    def __init__(
+        self,
+        feature_names: Sequence[str],
+        *,
+        cat_dims: Sequence[int] | None = None,
+        scale_feature_name: str = "log_volume_ratio",
+        rank: int = 2,
+        seed: int = 0,
+        n_restarts: int = 5,
+    ) -> None:
+        self.feature_names = list(feature_names)
+        if scale_feature_name not in self.feature_names:
+            raise KeyError(f"scale_feature_name {scale_feature_name!r} not in feature_names")
+        self.scale_feature_name = scale_feature_name
+        self._scale_idx = self.feature_names.index(scale_feature_name)
+        self.cat_dims = sorted({int(i) for i in (cat_dims or ())})
+        self.rank = int(rank)
+        self.seed = int(seed)
+        self.n_restarts = int(n_restarts)
+
+        # Exclude pure-scale columns from spatial kernel inputs when other features
+        # exist so identical recipes/clones across scales correlate directly via B.
+        non_pure = [
+            i
+            for i, name in enumerate(self.feature_names)
+            if name not in _PURE_SCALE_PHYSICS_COLUMNS and i not in self.cat_dims
+        ]
+        if not non_pure and not self.cat_dims:
+            non_pure = [i for i in range(len(self.feature_names)) if i != self._scale_idx]
+        if not non_pure and not self.cat_dims:
+            non_pure = list(range(len(self.feature_names)))
+        self._cont_indices = non_pure
+
+        self._cat_codes: dict[int, list[int]] = {}
+        self._tgp: MultiScaleTransferGP | None = None
+        self._seen_scales: list[tuple[float, str]] = []
+        self._seen_baselines: list[float] = []
+        self._trend_slope: float = 0.0
+        self._fallback_std: float = 1.0
+
+    @staticmethod
+    def _scale_key(log_vol: float) -> str:
+        return f"{round(float(log_vol), 6):.6f}"
+
+    def _transform_spatial(self, Xa: NDArray[np.float64]) -> NDArray[np.float64]:
+        parts: list[NDArray[np.float64]] = []
+        if self._cont_indices:
+            parts.append(Xa[:, self._cont_indices])
+        for c_dim in self.cat_dims:
+            codes = self._cat_codes[c_dim]
+            col = np.rint(Xa[:, c_dim]).astype(int)
+            onehot = np.zeros((Xa.shape[0], len(codes)), dtype=np.float64)
+            for j, code in enumerate(codes):
+                onehot[:, j] = (col == code).astype(np.float64)
+            parts.append(onehot)
+        if not parts:
+            return np.ones((Xa.shape[0], 1), dtype=np.float64)
+        return np.hstack(parts)
+
+    def _spatial_bounds(self, bounds: ArrayLike, X_spatial: NDArray[np.float64]) -> NDArray[np.float64]:
+        arr = np.asarray(bounds, dtype=np.float64)
+        lower_parts: list[NDArray[np.float64]] = []
+        upper_parts: list[NDArray[np.float64]] = []
+        if self._cont_indices:
+            lower_parts.append(arr[0, self._cont_indices])
+            upper_parts.append(arr[1, self._cont_indices])
+        for c_dim in self.cat_dims:
+            k = len(self._cat_codes[c_dim])
+            lower_parts.append(np.zeros(k, dtype=np.float64))
+            upper_parts.append(np.ones(k, dtype=np.float64))
+        if not lower_parts:
+            return np.vstack([X_spatial.min(axis=0), X_spatial.max(axis=0)])
+        return np.vstack([np.concatenate(lower_parts), np.concatenate(upper_parts)])
+
+    def fit(
+        self,
+        X: ArrayLike,
+        y: ArrayLike,
+        *,
+        bounds: ArrayLike,
+        noise: ArrayLike | float | None = None,
+    ) -> MultiScaleTransferGPSurrogate:
+        del noise  # MultiScaleTransferGP estimates per-scale noise via MLL.
+        Xa = np.asarray(X, dtype=np.float64)
+        ya = np.asarray(y, dtype=np.float64).reshape(-1)
+        if Xa.ndim != 2 or Xa.shape[0] == 0 or Xa.shape[1] != len(self.feature_names):
+            raise ValueError(
+                f"X must have shape (n, {len(self.feature_names)}) with n >= 1"
+            )
+        if Xa.shape[0] != ya.shape[0]:
+            raise ValueError("X and y must have the same number of rows")
+        if not np.isfinite(Xa).all() or not np.isfinite(ya).all():
+            raise ValueError("X and y must be finite (no NaN/inf)")
+
+        self._cat_codes = {
+            c_dim: sorted({int(round(v)) for v in Xa[:, c_dim].tolist()})
+            for c_dim in self.cat_dims
+        }
+        X_spatial = self._transform_spatial(Xa)
+        spatial_bounds = self._spatial_bounds(bounds, X_spatial)
+
+        log_vols = Xa[:, self._scale_idx]
+        scale_keys = [self._scale_key(v) for v in log_vols]
+
+        tgp = MultiScaleTransferGP()
+        tgp.fit(
+            X_spatial,
+            ya,
+            scale_keys,
+            spatial_bounds,
+            rank=self.rank,
+            seed=self.seed,
+            n_restarts=self.n_restarts,
+        )
+        self._tgp = tgp
+
+        # Record sorted (log_vol, key) and per-scale GLS baselines for unseen-scale bridge.
+        key_to_vol: dict[str, float] = {}
+        for v, k in zip(log_vols.tolist(), scale_keys, strict=True):
+            key_to_vol[k] = round(float(v), 6)
+
+        assert tgp._scale_shift is not None and tgp._scale_factor is not None and tgp._c_hat is not None
+        seen_pairs: list[tuple[float, str, float]] = []
+        for idx, s_name in enumerate(tgp._scale_names):
+            base = float(tgp._scale_shift[idx] + tgp._scale_factor[idx] * tgp._c_hat[idx])
+            seen_pairs.append((key_to_vol[s_name], s_name, base))
+        seen_pairs.sort(key=lambda t: t[0])
+
+        self._seen_scales = [(v, k) for v, k, _ in seen_pairs]
+        self._seen_baselines = [b for _, _, b in seen_pairs]
+        if len(seen_pairs) >= 2:
+            vs = np.array([v for v, _, _ in seen_pairs], dtype=np.float64)
+            bs = np.array([b for _, _, b in seen_pairs], dtype=np.float64)
+            v_centered = vs - float(np.mean(vs))
+            denom = float(np.dot(v_centered, v_centered))
+            self._trend_slope = float(np.dot(v_centered, bs - float(np.mean(bs))) / denom) if denom > 0 else 0.0
+        else:
+            self._trend_slope = 0.0
+        y_std = float(np.std(ya, ddof=0))
+        self._fallback_std = y_std if y_std > 1e-6 else 1.0
+        return self
+
+    def posterior(
+        self,
+        X: ArrayLike,
+        *,
+        observation_noise: bool = False,
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+        if self._tgp is None:
+            raise RuntimeError("call fit() before posterior()")
+        Xa = np.asarray(X, dtype=np.float64)
+        if Xa.ndim == 1:
+            Xa = Xa.reshape(1, -1)
+        m = Xa.shape[0]
+        mean_out = np.full(m, np.nan, dtype=np.float64)
+        std_out = np.full(m, np.nan, dtype=np.float64)
+        if m == 0:
+            return mean_out, std_out
+
+        finite_mask = np.isfinite(Xa).all(axis=1)
+        if not finite_mask.any():
+            return mean_out, std_out
+
+        X_fin = Xa[finite_mask]
+        X_spatial = self._transform_spatial(X_fin)
+        log_vols = X_fin[:, self._scale_idx]
+
+        sub_mean = np.empty(len(X_fin), dtype=np.float64)
+        sub_std = np.empty(len(X_fin), dtype=np.float64)
+
+        grouped: dict[float, list[int]] = {}
+        for pos, v in enumerate(log_vols.tolist()):
+            grouped.setdefault(round(float(v), 6), []).append(pos)
+
+        seen_vols = [v for v, _ in self._seen_scales]
+        for lv, idxs in grouped.items():
+            idx_arr = np.asarray(idxs, dtype=int)
+            Xq = X_spatial[idx_arr]
+            key = self._scale_key(lv)
+            if key in self._tgp._scale_to_idx:
+                mu_s, sd_s = self._tgp.posterior(Xq, target_scale=key, observation_noise=observation_noise)
+                sub_mean[idx_arr] = mu_s
+                sub_std[idx_arr] = sd_s
+                continue
+
+            # Unseen scale: bracket-interpolate if inside seen range, else
+            # nearest-scale spatial residual + linear-in-log-volume trend shift.
+            if len(seen_vols) >= 2 and seen_vols[0] < lv < seen_vols[-1]:
+                pos_hi = int(np.searchsorted(seen_vols, lv, side="right"))
+                pos_lo = pos_hi - 1
+                v_lo, k_lo = self._seen_scales[pos_lo]
+                v_hi, k_hi = self._seen_scales[pos_hi]
+                w = (lv - v_lo) / max(v_hi - v_lo, 1e-12)
+                mu_lo, sd_lo = self._tgp.posterior(Xq, target_scale=k_lo, observation_noise=observation_noise)
+                mu_hi, sd_hi = self._tgp.posterior(Xq, target_scale=k_hi, observation_noise=observation_noise)
+                sub_mean[idx_arr] = (1.0 - w) * mu_lo + w * mu_hi
+                sub_std[idx_arr] = np.sqrt(((1.0 - w) * sd_lo) ** 2 + (w * sd_hi) ** 2)
+            else:
+                nearest_idx = int(np.argmin([abs(v - lv) for v in seen_vols]))
+                v_near, k_near = self._seen_scales[nearest_idx]
+                mu_near, sd_near = self._tgp.posterior(
+                    Xq, target_scale=k_near, observation_noise=observation_noise
+                )
+                shift = self._trend_slope * (lv - v_near)
+                sub_mean[idx_arr] = mu_near + shift
+                sub_std[idx_arr] = sd_near
+
+        mean_out[finite_mask] = sub_mean
+        std_out[finite_mask] = sub_std
+        return mean_out, std_out
+
+    @property
+    def transfer_correlation_matrix(self) -> tuple[list[str], NDArray[np.float64]]:
+        if self._tgp is None:
+            raise RuntimeError("call fit() before accessing transfer_correlation_matrix")
+        return self._tgp.transfer_correlation_matrix()
 
 
 _CANDIDATE_FACTORIES: dict[str, Callable[[list[str]], ScaleCandidateModel] | None] = {
     "v0": None,  # unchanged: `Surrogate()` directly, no `kalos.scale.candidates` involved.
     "physics_mean": lambda names: PhysicsMeanSurrogate(names),
     "multi_fidelity": lambda names: MultiFidelitySurrogate(names),
+    "multi_scale_gp": lambda names: MultiScaleTransferGPSurrogate(names),
 }
+
+
+def make_scale_candidate(
+    candidate: str,
+    feature_names: list[str],
+    *,
+    cat_dims: Sequence[int] | None = None,
+) -> ScaleCandidateModel:
+    """Instantiate a `ScaleCandidateModel` by candidate name (excluding `"v0"`)."""
+    if candidate not in _CANDIDATE_FACTORIES:
+        raise ValueError(
+            f"candidate must be one of {sorted(_CANDIDATE_FACTORIES)}, got {candidate!r}"
+        )
+    if candidate == "v0":
+        raise ValueError("use Surrogate() directly for candidate 'v0'")
+    if candidate == "multi_scale_gp":
+        return MultiScaleTransferGPSurrogate(feature_names, cat_dims=cat_dims)
+    factory = _CANDIDATE_FACTORIES[candidate]
+    assert factory is not None
+    return factory(feature_names)
 
 
 class ScaleUpTransferModel:
@@ -215,13 +586,10 @@ class ScaleUpTransferModel:
             exactly as before this parameter existed.
           - `"physics_mean"`: `kalos.scale.candidates.PhysicsMeanSurrogate`.
           - `"multi_fidelity"`: `kalos.scale.candidates.MultiFidelitySurrogate`.
+          - `"multi_scale_gp"`: `MultiScaleTransferGPSurrogate` (wrapping
+            `kalos.core.frontier.hierarchical_gp.MultiScaleTransferGP`).
 
-        See the module docstring's "V1 CANDIDATES" section for why these two
-        are opt-in rather than the default: measured on both the real
-        dataset and a harder synthetic one with a planted rank-crossing,
-        neither produced an extrapolate-up win over v0 that clears the noise
-        floor at the available sample size. Raises `ValueError` for any
-        other value, naming the three valid choices.
+        Raises `ValueError` for any other value, naming the valid choices.
         """
         if candidate not in _CANDIDATE_FACTORIES:
             raise ValueError(
@@ -234,6 +602,8 @@ class ScaleUpTransferModel:
         self.feature_names: list[str] | None = None
         self.bounds_: NDArray[np.float64] | None = None
         self.n_dropped_rows_: int = 0
+        self.cat_dims_: list[int] = []
+        self.category_maps_: dict[str, dict[str, int]] = {}
         self._surrogate: Surrogate | ScaleCandidateModel | None = None
 
     def fit(
@@ -244,26 +614,20 @@ class ScaleUpTransferModel:
         noise: ArrayLike | float | None = None,
     ) -> ScaleUpTransferModel:
         """Fit on `df_small_scales`. Rows with a non-finite process column,
-        physics feature (see `kalos.scale.features` - a missing
-        `agitation_rpm`/`airflow_L_per_min` column, or a NaN value in one
-        present, propagates to NaN there), or target value are DROPPED, not
-        imputed; the dropped count is recorded on `self.n_dropped_rows_`
-        after the call, so a caller can tell a genuinely small dataset from
-        one silently gutted by missing sensor columns.
+        physics feature, or target value are DROPPED, not imputed; the dropped
+        count is recorded on `self.n_dropped_rows_` after the call.
 
-        `bounds` (optional): see the module docstring's "BOUNDS AND
-        EXTRAPOLATION" section. Passed straight through to `Surrogate.fit`,
-        which sanitizes it (`sanitize_bounds`); this method does not
-        reimplement that. Defaults to the (post-drop) training data's own
-        min/max per feature when omitted.
+        `bounds` (optional): passed straight through to the underlying surrogate's
+        `fit`, which sanitizes it (`sanitize_bounds`). Defaults to the (post-drop)
+        training data's own min/max per feature when omitted.
 
-        `noise` (optional): forwarded to `Surrogate.fit` unchanged - a known
-        assay noise floor, if the caller has one; `None` infers noise as
-        `Surrogate` always does.
+        `noise` (optional): forwarded to `Surrogate.fit` unchanged.
 
         Raises `ValueError` if no rows survive the drop.
         """
-        X, names = build_feature_matrix(df_small_scales, self.process_columns, self.config)
+        X, names, cat_dims, cat_maps = encode_feature_matrix(
+            df_small_scales, self.process_columns, self.config
+        )
         y = df_small_scales[self.target_column].to_numpy(dtype=float)
         finite = np.isfinite(X).all(axis=1) & np.isfinite(y)
         self.n_dropped_rows_ = int((~finite).sum())
@@ -279,45 +643,49 @@ class ScaleUpTransferModel:
         else:
             box = np.asarray(bounds, dtype=float)
 
-        factory = _CANDIDATE_FACTORIES[self.candidate]
-        model: Surrogate | ScaleCandidateModel = Surrogate() if factory is None else factory(names)
-        self._surrogate = model.fit(X_clean, y_clean, bounds=box, noise=noise)
+        if self.candidate == "v0":
+            surrogate = Surrogate()
+            self._surrogate = surrogate.fit(
+                X_clean,
+                y_clean,
+                bounds=box,
+                noise=noise,
+                cat_dims=cat_dims or None,
+            )
+        else:
+            cand = make_scale_candidate(self.candidate, names, cat_dims=cat_dims)
+            self._surrogate = cand.fit(X_clean, y_clean, bounds=box, noise=noise)
         self.feature_names = names
         self.bounds_ = box
+        self.cat_dims_ = cat_dims
+        self.category_maps_ = cat_maps
         return self
 
     def predict(
         self, df_new_scale: pd.DataFrame, *, observation_noise: bool = True
     ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         """Predict the target at `df_new_scale`. Returns `(mean, std)` in the
-        target's original units.
-
-        `observation_noise=True` (default): the PREDICTIVE distribution for a
-        new measurement (latent uncertainty + fitted assay noise) - the right
-        default here because the use case is "what titer will this actual
-        future batch read", a measurement, and scoring a measurement against
-        the narrower latent band under-covers by construction (see
-        `Surrogate.posterior`'s docstring, which this mirrors). Pass `False`
-        for the latent process-surface uncertainty instead.
-
-        Raises `RuntimeError` if called before `fit`. Raises whatever
-        `build_feature_matrix` raises (`KeyError`) if `df_new_scale` is
-        missing a required column. Rows with a non-finite feature are NOT
-        dropped here (unlike `fit`) - `Surrogate.posterior` is a pure
-        function of its input and will return `nan`/`inf`-tainted output for
-        such a row rather than silently resizing the returned arrays out from
-        under the caller's `df_new_scale` index.
-        """
+        target's original units."""
         if self._surrogate is None or self.feature_names is None:
             raise RuntimeError("call fit() before predict()")
-        X, names = build_feature_matrix(df_new_scale, self.process_columns, self.config)
+        X, names = build_feature_matrix(
+            df_new_scale,
+            self.process_columns,
+            self.config,
+            category_maps=self.category_maps_,
+        )
         assert names == self.feature_names, "feature layout changed between fit() and predict()"
         return self._surrogate.posterior(X, observation_noise=observation_noise)
 
 
 __all__ = [
     "DEFAULT_SCALE_FEATURE_CONFIG",
+    "MultiScaleTransferGPSurrogate",
     "ScaleFeatureConfig",
     "ScaleUpTransferModel",
+    "build_category_maps",
     "build_feature_matrix",
+    "encode_feature_matrix",
+    "infer_categorical_columns",
+    "make_scale_candidate",
 ]

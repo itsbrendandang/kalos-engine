@@ -5,8 +5,13 @@ Torch-free at import time: all `kalos.core.*` ML imports are deferred inside
 """
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+import os
+import tempfile
+import threading
+from collections import defaultdict
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -24,6 +29,7 @@ from kalos.analysis.parts.cv_grouping import (
 from kalos.analysis.parts.intervals import (
     calibrate_normalized,
     calibrate_selection_aware,
+    calibration_mode_setting,
 )
 from kalos.analysis.parts.policy import (
     ANALYZE_SEED,
@@ -50,6 +56,212 @@ from kalos.core.splits import row_hash_groups
 from kalos.domains import ColumnRoles
 from kalos.ingest.cells import cell_labels, to_numbers
 
+_CACHE_LOCK = threading.Lock()
+_TORCH_FIT_LOCK = threading.Lock()
+_CACHE_OFF = frozenset({"0", "false", "no", "off"})
+
+
+def get_surrogate_cache(cache_dir: Path | str | None = None) -> Any | None:
+    """Return a configured `SurrogateCache`, or `None` when disabled."""
+    raw_flag = os.environ.get("KALOS_SURROGATE_CACHE", "").strip().lower()
+    if raw_flag in _CACHE_OFF:
+        return None
+    env_dir = os.environ.get("KALOS_SURROGATE_CACHE_DIR", "").strip()
+    if not raw_flag and cache_dir is None and not env_dir:
+        return None
+    from kalos.core.model_cache import SurrogateCache
+
+    if cache_dir is not None:
+        resolved = Path(cache_dir)
+    elif env_dir:
+        resolved = Path(env_dir)
+    elif os.environ.get("KALOS_STATE_DIR", "").strip():
+        resolved = Path(os.environ["KALOS_STATE_DIR"].strip()) / "models"
+    else:
+        resolved = Path(tempfile.gettempdir()) / f"kalos_surrogate_cache_{os.getuid()}"
+    return SurrogateCache(resolved, max_entries=128)
+
+
+def fit_surrogate_cached(
+    X_fit: np.ndarray,
+    y_fit: np.ndarray,
+    *,
+    bounds: np.ndarray,
+    cat_dims: list[int] | None = None,
+    noise: Any = None,
+    restarts: int = 1,
+    restart_seed: int = 0,
+    check_conditioning: bool = False,
+    cache: Any | None = None,
+    stats: dict[str, int] | None = None,
+) -> tuple[Any, bool]:
+    """Return `(fitted_surrogate, cache_hit)` using `SurrogateCache` safely under locks."""
+    from kalos.core.surrogate import Surrogate
+
+    Xa = np.ascontiguousarray(X_fit, dtype=np.float64)
+    ya = np.ascontiguousarray(y_fit, dtype=np.float64).reshape(-1)
+    ba = np.ascontiguousarray(bounds, dtype=np.float64)
+    noise_arg = (
+        None
+        if noise is None
+        else (
+            float(noise)
+            if np.ndim(noise) == 0
+            else np.ascontiguousarray(noise, dtype=np.float64)
+        )
+    )
+
+    if cache is not None:
+        with _CACHE_LOCK:
+            cached = cache.get(
+                Xa,
+                ya,
+                ba,
+                cat_dims=cat_dims,
+                noise=noise_arg,
+                restarts=restarts,
+                restart_seed=restart_seed,
+                check_conditioning=check_conditioning,
+            )
+        if cached is not None:
+            model_c = getattr(cached, "model", None)
+            ot = getattr(model_c, "outcome_transform", None) if model_c is not None else None
+            if model_c is not None and ot is not None:
+                import torch
+
+                yt_sync = torch.as_tensor(
+                    ya, dtype=model_c.train_targets.dtype, device=model_c.train_targets.device
+                ).reshape(-1, 1)
+                with torch.no_grad():
+                    y_std, _ = ot(yt_sync)
+                model_c.set_train_data(targets=y_std.squeeze(-1), strict=False)
+                model_c.eval()
+            if stats is not None:
+                with _CACHE_LOCK:
+                    stats["hits"] = stats.get("hits", 0) + 1
+            return cached, True
+
+    with _TORCH_FIT_LOCK:
+        model = Surrogate().fit(
+            Xa,
+            ya,
+            bounds=ba,
+            cat_dims=cat_dims,
+            noise=noise_arg,
+            restarts=restarts,
+            restart_seed=restart_seed,
+            check_conditioning=check_conditioning,
+        )
+    if stats is not None:
+        with _CACHE_LOCK:
+            stats["misses"] = stats.get("misses", 0) + 1
+    if cache is not None:
+        with _CACHE_LOCK:
+            cache.put(
+                model,
+                Xa,
+                ya,
+                ba,
+                cat_dims=cat_dims,
+                noise=noise_arg,
+                restarts=restarts,
+                restart_seed=restart_seed,
+                check_conditioning=check_conditioning,
+            )
+    return model, False
+
+
+class _CachedSurrogateAdapter:
+    """Thread-safe `Surrogate.fit`/`posterior` adapter backed by `SurrogateCache`."""
+
+    def __init__(self, cache: Any | None, stats: dict[str, int] | None = None) -> None:
+        self._cache = cache
+        self._stats = stats
+        self._model: Any = None
+
+    def fit(
+        self,
+        X: np.ndarray,
+        y: np.ndarray,
+        *,
+        bounds: np.ndarray | None = None,
+        cat_dims: Any = None,
+    ) -> _CachedSurrogateAdapter:
+        b = bounds if bounds is not None else np.vstack([np.min(X, axis=0), np.max(X, axis=0)])
+        self._model, _ = fit_surrogate_cached(
+            X,
+            y,
+            bounds=b,
+            cat_dims=cat_dims,
+            restarts=1,
+            restart_seed=0,
+            check_conditioning=False,
+            cache=self._cache,
+            stats=self._stats,
+        )
+        return self
+
+    def posterior(
+        self, X: np.ndarray, *, observation_noise: bool = False
+    ) -> tuple[np.ndarray, np.ndarray]:
+        assert self._model is not None
+        mean, std = self._model.posterior(X, observation_noise=observation_noise)
+        return np.asarray(mean, dtype=float), np.asarray(std, dtype=float)
+
+
+class _BatchCVSurrogate:
+    """Adapter running `HierarchicalBatchGP` on CV training folds and `group=None` on held-out folds."""
+
+    def __init__(
+        self,
+        X_full: np.ndarray,
+        y_full: np.ndarray,
+        batches_full: np.ndarray,
+        seed: int = ANALYZE_SEED,
+    ) -> None:
+        self._seed = int(seed)
+        self._model: Any = None
+        self._row_map: dict[bytes, list[tuple[float, str]]] = defaultdict(list)
+        Xa = np.ascontiguousarray(X_full, dtype=np.float64)
+        for i in range(Xa.shape[0]):
+            self._row_map[Xa[i].tobytes()].append((float(y_full[i]), str(batches_full[i])))
+
+    def fit(
+        self,
+        X: np.ndarray,
+        y: np.ndarray,
+        *,
+        bounds: np.ndarray | None = None,
+        cat_dims: Any = None,
+    ) -> _BatchCVSurrogate:
+        from kalos.core.frontier.hierarchical_gp import HierarchicalBatchGP
+
+        _ = cat_dims
+        Xa = np.ascontiguousarray(X, dtype=np.float64)
+        ya = np.asarray(y, dtype=np.float64).reshape(-1)
+        pools = {k: list(v) for k, v in self._row_map.items()}
+        groups_tr: list[str] = []
+        for i in range(Xa.shape[0]):
+            cands = pools.get(Xa[i].tobytes(), [])
+            if cands:
+                best_idx = min(range(len(cands)), key=lambda idx: abs(cands[idx][0] - float(ya[i])))
+                groups_tr.append(cands.pop(best_idx)[1])
+            else:
+                groups_tr.append("B0")
+        b = bounds if bounds is not None else np.vstack([np.min(Xa, axis=0), np.max(Xa, axis=0)])
+        with _TORCH_FIT_LOCK:
+            self._model = HierarchicalBatchGP().fit(
+                Xa, ya, groups_tr, b, seed=self._seed, n_restarts=3
+            )
+        return self
+
+    def posterior(
+        self, X: np.ndarray, *, observation_noise: bool = False
+    ) -> tuple[np.ndarray, np.ndarray]:
+        assert self._model is not None
+        mean, std = self._model.posterior(X, group=None, observation_noise=observation_noise)
+        return np.asarray(mean, dtype=float), np.asarray(std, dtype=float)
+
 
 class _FrontierCVSurrogate:
     """Thin adapter exposing `Surrogate.fit`/`posterior` over `WarpedSparseGP` for CV."""
@@ -70,9 +282,10 @@ class _FrontierCVSurrogate:
 
         _ = cat_dims
         b = bounds if bounds is not None else np.vstack([np.min(X, axis=0), np.max(X, axis=0)])
-        self._model = WarpedSparseGP(
-            use_input_warp=True, use_output_warp=True, robust=True
-        ).fit(X, y, b, seed=self._seed)
+        with _TORCH_FIT_LOCK:
+            self._model = WarpedSparseGP(
+                use_input_warp=True, use_output_warp=True, robust=True
+            ).fit(X, y, b, seed=self._seed)
         return self
 
     def posterior(
@@ -121,6 +334,58 @@ class TrustEvaluation:
     cv_logo: dict[str, Any]
     cv_topk: dict[str, Any]
     cv_group_mean_baseline: dict[str, Any]
+    calibration_mode: str = "selection_aware"
+    oof_X_cal: np.ndarray | None = None
+    cqa_surrogates: list[dict[str, Any]] = field(default_factory=list)
+    batch_gp_applicable: bool = False
+    batch_gp_info: dict[str, Any] | None = None
+    cache_stats: dict[str, int] = field(default_factory=dict)
+
+
+def _normalize_constraint_specs(
+    constraint: Mapping[str, Any] | None,
+    cqa_constraints: Sequence[Mapping[str, Any]] | None,
+    setup: Mapping[str, Any] | None,
+) -> list[dict[str, Any]]:
+    """Combine `constraint` and `cqa_constraints` into normalized `{column, lower, upper, hard}` specs."""
+    specs: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    if constraint is not None:
+        col = str(constraint["column"])
+        lo = constraint.get("lower", constraint.get("floor"))
+        hi = constraint.get("upper")
+        specs.append({
+            "column": col,
+            "lower": float(lo) if lo is not None else None,
+            "upper": float(hi) if hi is not None else None,
+            "hard": bool(constraint.get("hard", True)),
+            "_legacy": "floor" in constraint and "upper" not in constraint and "lower" not in constraint,
+        })
+        seen.add(col)
+    raw_cqa: list[Mapping[str, Any]] = []
+    if cqa_constraints:
+        raw_cqa.extend(cqa_constraints)
+    if setup is not None and isinstance(setup.get("cqa_constraints"), Sequence):
+        raw_cqa.extend(setup.get("cqa_constraints") or ())
+    for item in raw_cqa:
+        if not isinstance(item, Mapping) or not item.get("column"):
+            continue
+        col = str(item["column"])
+        if col in seen:
+            continue
+        lo = item.get("lower")
+        hi = item.get("upper")
+        if lo is None and hi is None:
+            continue
+        specs.append({
+            "column": col,
+            "lower": float(lo) if lo is not None else None,
+            "upper": float(hi) if hi is not None else None,
+            "hard": bool(item.get("hard", True)),
+            "_legacy": False,
+        })
+        seen.add(col)
+    return specs
 
 
 def evaluate_trust(
@@ -130,6 +395,10 @@ def evaluate_trust(
     constraint: Mapping[str, Any] | None,
     progress: Callable[[str, float], None],
     gate_min_n_infeasible: int = GATE_MIN_N_INFEASIBLE,
+    cqa_constraints: Sequence[Mapping[str, Any]] | None = None,
+    calibration_mode: str | None = None,
+    cache_dir: Path | str | None = None,
+    setup: Mapping[str, Any] | None = None,
 ) -> TrustEvaluation:
     """Fit optional constraint surrogate, run leak-free CV, calibration, gates, and verdict."""
     from kalos.core.evaluation import (
@@ -166,6 +435,11 @@ def evaluate_trust(
     gcol = prep.gcol
     _minimize = prep.minimize
 
+    cal_mode = calibration_mode_setting(calibration_mode)
+    cache = get_surrogate_cache(cache_dir)
+    cache_stats: dict[str, int] = {"hits": 0, "misses": 0}
+    cqa_specs = _normalize_constraint_specs(constraint, cqa_constraints, setup)
+
     constraint_surrogate: Surrogate | None = None
     constraint_col: str | None = None
     constraint_floor_val: float | None = None
@@ -177,7 +451,8 @@ def evaluate_trust(
         }
     else:
         constraint_col = str(constraint["column"])
-        constraint_floor_val = float(constraint["floor"])
+        raw_floor = constraint.get("floor", constraint.get("lower"))
+        constraint_floor_val = float(raw_floor) if raw_floor is not None else None
         if constraint_col not in df.columns:
             constraint_report = {
                 "column": constraint_col, "floor": constraint_floor_val,
@@ -202,7 +477,10 @@ def evaluate_trust(
                 Xc = X[c_mask]
                 yc = cy_all.to_numpy(float)[c_mask]
                 try:
-                    constraint_surrogate = Surrogate().fit(Xc, yc, bounds=bounds, cat_dims=cat_dims)
+                    constraint_surrogate, _ = fit_surrogate_cached(
+                        Xc, yc, bounds=bounds, cat_dims=cat_dims,
+                        cache=cache, stats=cache_stats,
+                    )
                     constraint_applied = True
                     constraint_report = {
                         "column": constraint_col, "floor": constraint_floor_val,
@@ -214,6 +492,91 @@ def evaluate_trust(
                         "n_rows_with_value": n_rows_with_value, "applied": False,
                         "reason": f"constraint model could not be fit: {exc}",
                     }
+
+    cqa_surrogates: list[dict[str, Any]] = []
+    for spec in cqa_specs:
+        col_cqa = str(spec["column"])
+        lo_cqa = spec["lower"]
+        hi_cqa = spec["upper"]
+        hard_cqa = bool(spec["hard"])
+        is_legacy = bool(spec.get("_legacy", False))
+        if col_cqa == constraint_col and constraint_applied and constraint_surrogate is not None:
+            cqa_surrogates.append({
+                "column": col_cqa,
+                "lower": lo_cqa,
+                "upper": hi_cqa,
+                "hard": hard_cqa,
+                "surrogate": constraint_surrogate,
+                "n_rows_with_value": int(constraint_report["n_rows_with_value"]),
+                "applied": True,
+                "reason": None,
+                "_legacy": is_legacy,
+            })
+            continue
+        if col_cqa not in df.columns:
+            cqa_surrogates.append({
+                "column": col_cqa,
+                "lower": lo_cqa,
+                "upper": hi_cqa,
+                "hard": hard_cqa,
+                "surrogate": None,
+                "n_rows_with_value": 0,
+                "applied": False,
+                "reason": f"CQA column {col_cqa!r} not found in the uploaded sheet",
+                "_legacy": is_legacy,
+            })
+            continue
+        cy_cqa = to_numbers(df.loc[keep_index, col_cqa])
+        m_cqa = cy_cqa.notna().to_numpy()
+        n_cqa = int(m_cqa.sum())
+        if n_cqa < CONSTRAINT_MIN_ROWS:
+            cqa_surrogates.append({
+                "column": col_cqa,
+                "lower": lo_cqa,
+                "upper": hi_cqa,
+                "hard": hard_cqa,
+                "surrogate": None,
+                "n_rows_with_value": n_cqa,
+                "applied": False,
+                "reason": (
+                    f"only {n_cqa} rows have a numeric {col_cqa!r} value; "
+                    f"need at least {CONSTRAINT_MIN_ROWS} to fit a CQA surrogate"
+                ),
+                "_legacy": is_legacy,
+            })
+            continue
+        try:
+            cqa_surr, _ = fit_surrogate_cached(
+                X[m_cqa],
+                cy_cqa.to_numpy(float)[m_cqa],
+                bounds=bounds,
+                cat_dims=cat_dims,
+                cache=cache,
+                stats=cache_stats,
+            )
+            cqa_surrogates.append({
+                "column": col_cqa,
+                "lower": lo_cqa,
+                "upper": hi_cqa,
+                "hard": hard_cqa,
+                "surrogate": cqa_surr,
+                "n_rows_with_value": n_cqa,
+                "applied": True,
+                "reason": None,
+                "_legacy": is_legacy,
+            })
+        except FitError as exc:
+            cqa_surrogates.append({
+                "column": col_cqa,
+                "lower": lo_cqa,
+                "upper": hi_cqa,
+                "hard": hard_cqa,
+                "surrogate": None,
+                "n_rows_with_value": n_cqa,
+                "applied": False,
+                "reason": f"CQA surrogate could not be fit: {exc}",
+                "_legacy": is_legacy,
+            })
 
     recipe_gf = prep.Xc_raw.copy()
     for c in kept_cats:
@@ -241,8 +604,9 @@ def evaluate_trust(
         if feas_onehot_cat_setting() and cat_dims and prep.cat_cardinalities
         else {}
     )
+    _any_cqa_applied = any(bool(c.get("applied")) for c in cqa_surrogates)
     _use_frontier_cv = False
-    if frontier_engine_setting() and not cat_dims and not constraint_applied:
+    if frontier_engine_setting() and not cat_dims and not constraint_applied and not _any_cqa_applied:
         _n_inf_pre = int((feasible_labels(y) == 0).sum())
         if _minimize or _n_inf_pre < gate_min_n_infeasible:
             _use_frontier_cv = True
@@ -257,11 +621,17 @@ def evaluate_trust(
                 and _auc_pre >= GatesConfig().min_feasibility_auc
             )
             _use_frontier_cv = not _gated_pre
-    cv_surrogate_factory: Callable[[], Any] | None = (
-        (lambda: _FrontierCVSurrogate(seed=ANALYZE_SEED)) if _use_frontier_cv else None
-    )
-
     cv_workers = cv_workers_setting()
+    cv_surrogate_factory: Callable[[], Any] | None = None
+    if _use_frontier_cv:
+        def _frontier_cv_factory() -> Any:
+            return _FrontierCVSurrogate(seed=ANALYZE_SEED)
+        cv_surrogate_factory = _frontier_cv_factory
+    elif cache is not None or cv_workers > 1:
+        def _cached_cv_factory() -> Any:
+            return _CachedSurrogateAdapter(cache, cache_stats)
+        cv_surrogate_factory = _cached_cv_factory
+
     progress("fitting", 0.15)
     rep = grouped_cv_report(
         X, y, groups=groups, n_splits=5, bounds=bounds, cat_dims=cat_dims,
@@ -272,12 +642,17 @@ def evaluate_trust(
         ("declared_column" if roles is not None and roles.groups else "group_column") if gcol
         else "replicate_clusters"
     )
+    _exclude_cols = [
+        str(prep.target),
+        *([str(gcol)] if gcol else []),
+        *([str(constraint["column"])] if constraint is not None else []),
+        *[str(spec["column"]) for spec in cqa_specs],
+    ]
     cv_grouping, rep, groups, binding_basis = leak_free_cv(
         rep, groups, primary_basis, gcol,
         structure_candidates(
             df.loc[keep_index],
-            exclude=[str(prep.target), *([str(gcol)] if gcol else []),
-                     *([str(constraint["column"])] if constraint is not None else [])],
+            exclude=_exclude_cols,
             round_index=round_index_from_attrs(prep.round_attr, prep.frame_index, keep_index),
             clusters=rep_clusters,
         ),
@@ -292,6 +667,99 @@ def evaluate_trust(
     )
     rho = rep["spearman"]
     oof_a, oof_p, oof_s = rep["oof_actual"], rep["oof_pred"], rep["oof_std"]
+
+    # HierarchicalBatchGP applicability check when valid batch metadata is present.
+    batch_gp_applicable = False
+    batch_gp_info: dict[str, Any] | None = None
+    _batch_col = prep.batch_col_primary
+    if (
+        _batch_col is not None
+        and _batch_col in prep.batch_labels
+        and not cat_dims
+        and not constraint_applied
+        and not _any_cqa_applied
+        and prep.n_censored_left == 0
+    ):
+        batch_arr = prep.batch_labels[_batch_col]
+        try:
+            from kalos.core.frontier.hierarchical_gp import HierarchicalBatchGP
+
+            hgp_probe = HierarchicalBatchGP().fit(
+                X, y, batch_arr, bounds, seed=ANALYZE_SEED, n_restarts=3
+            )
+            vd = hgp_probe.variance_decomposition()
+            y_var = max(float(np.var(y)), 1e-12)
+            b_var = float(vd.get("batch_var", 0.0))
+            a_var = float(vd.get("assay_var", 0.0))
+            p_var = float(vd.get("process_var", 0.0))
+            batch_vs_assay = b_var / max(b_var + a_var, 1e-12)
+            if b_var >= 0.02 * y_var and batch_vs_assay >= 0.15 and p_var >= 0.05 * y_var:
+                def _batch_cv_factory() -> Any:
+                    return _BatchCVSurrogate(X, y, batch_arr, seed=ANALYZE_SEED)
+
+                hgp_rep = grouped_cv_report(
+                    X, y, groups=groups, n_splits=5, bounds=bounds, cat_dims=None,
+                    n_repeats=CV_N_REPEATS, n_workers=cv_workers,
+                    surrogate_factory=_batch_cv_factory,
+                )
+                hgp_rho = hgp_rep["spearman"]
+                same_batch_split = same_partition(groups, batch_arr)
+                if same_batch_split:
+                    from scipy.stats import spearmanr
+
+                    def _within_batch_rho(cv_rep: Mapping[str, Any]) -> float:
+                        idx_arr = np.asarray(cv_rep.get("oof_index") or [], dtype=int)
+                        if idx_arr.size == 0:
+                            return float("nan")
+                        p_arr = np.asarray(cv_rep["oof_pred"], dtype=float)
+                        a_arr = np.asarray(cv_rep["oof_actual"], dtype=float)
+                        b_sub = np.asarray(batch_arr)[idx_arr]
+                        per_b: list[float] = []
+                        for ub in np.unique(b_sub):
+                            mask_b = b_sub == ub
+                            if int(mask_b.sum()) >= 3:
+                                stat = spearmanr(p_arr[mask_b], a_arr[mask_b]).statistic
+                                if stat == stat:
+                                    per_b.append(float(stat))
+                        return float(np.mean(per_b)) if per_b else float("nan")
+
+                    eff_hgp_rho = _within_batch_rho(hgp_rep)
+                    eff_std_rho = _within_batch_rho(rep)
+                else:
+                    eff_hgp_rho = float(hgp_rho) if hgp_rho == hgp_rho else float("nan")
+                    eff_std_rho = float(rho) if rho == rho else float("nan")
+
+                if (
+                    eff_hgp_rho == eff_hgp_rho
+                    and float(eff_hgp_rho) >= RELIABILITY_SPEARMAN_FLOOR
+                    and (
+                        eff_std_rho != eff_std_rho
+                        or float(eff_hgp_rho) >= float(eff_std_rho) - 0.02
+                    )
+                ):
+                    batch_gp_applicable = True
+                    rep = hgp_rep
+                    rho = float(eff_hgp_rho)
+                    oof_a, oof_p, oof_s = rep["oof_actual"], rep["oof_pred"], rep["oof_std"]
+                    batch_gp_info = {
+                        "applied": True,
+                        "batch_column": _batch_col,
+                        "n_batches": int(hgp_probe.fit_diagnostics.get("n_batches", 0)),
+                        "variance_decomposition": vd,
+                        "batch_vs_assay_share": round(float(batch_vs_assay), 4),
+                        "batch_effects": hgp_probe.batch_effects(),
+                        "cv_spearman_batch_gp": round(float(eff_hgp_rho), 3),
+                    }
+        except (RuntimeError, ValueError):
+            batch_gp_applicable = False
+            batch_gp_info = None
+
+    oof_idx = rep.get("oof_index") or []
+    oof_X_cal = (
+        X[np.asarray(oof_idx, dtype=int)]
+        if len(oof_idx) == len(oof_a) and len(oof_a) > 0
+        else None
+    )
 
     resid = np.asarray(oof_a, float) - np.asarray(oof_p, float)
     conformal_q = round(q_from_residuals(resid, alpha=CONFORMAL_ALPHA), 4) if len(resid) else None
@@ -471,11 +939,20 @@ def evaluate_trust(
                 ),
             }
         else:
-            logo_factory: Callable[[], Any] | None = (
-                (lambda: _FrontierCVSurrogate(seed=ANALYZE_SEED))
-                if (frontier_engine_setting() and not cat_dims and not gated and not constraint_applied)
-                else None
-            )
+            logo_factory: Callable[[], Any] | None = None
+            if batch_gp_applicable and _batch_col is not None:
+                _batch_arr_logo = prep.batch_labels[_batch_col]
+                def _batch_logo_factory() -> Any:
+                    return _BatchCVSurrogate(X, y, _batch_arr_logo, seed=ANALYZE_SEED)
+                logo_factory = _batch_logo_factory
+            elif frontier_engine_setting() and not cat_dims and not gated and not constraint_applied and not _any_cqa_applied:
+                def _frontier_logo_factory() -> Any:
+                    return _FrontierCVSurrogate(seed=ANALYZE_SEED)
+                logo_factory = _frontier_logo_factory
+            elif cache is not None:
+                def _cached_logo_factory() -> Any:
+                    return _CachedSurrogateAdapter(cache, cache_stats)
+                logo_factory = _cached_logo_factory
             logo = logo_report(
                 X, y, groups, bounds=bounds, cat_dims=cat_dims,
                 surrogate_factory=logo_factory,
@@ -573,4 +1050,10 @@ def evaluate_trust(
         cv_logo=cv_logo,
         cv_topk=cv_topk,
         cv_group_mean_baseline=cv_group_mean_baseline,
+        calibration_mode=cal_mode,
+        oof_X_cal=oof_X_cal,
+        cqa_surrogates=cqa_surrogates,
+        batch_gp_applicable=batch_gp_applicable,
+        batch_gp_info=batch_gp_info,
+        cache_stats=cache_stats,
     )

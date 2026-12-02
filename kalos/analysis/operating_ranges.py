@@ -115,6 +115,10 @@ class FitPlan:
     setup: dict[str, Any] = field(default_factory=dict)
     replicate_aware: bool = False
     assay_noise_var: float | None = None
+    nor_probability: float | None = None
+    calibration_z_std: float | None = None
+    cqa_specs: list[dict[str, Any]] = field(default_factory=list)
+    scale_info: dict[str, Any] = field(default_factory=dict)
 
     def feasible(self, x_cont: np.ndarray) -> np.ndarray:
         """Row mask over continuous points: inside the sampling box and every
@@ -270,9 +274,210 @@ def check_preconditions(
     return rel
 
 
+def _parse_cqa_specs(
+    raw_constraints: Any,
+    df: Any,
+    ok_mask: np.ndarray,
+    idx: np.ndarray,
+    cont_cols: list[np.ndarray],
+    cat_codes: list[np.ndarray],
+    column_for: dict[str, str],
+    default_prob: float,
+) -> list[dict[str, Any]]:
+    """Validate optional multi-CQA constraints and align their training rows."""
+    import pandas as pd
+
+    from kalos.ingest.cells import NUMERIC, classify_cells
+
+    if not raw_constraints:
+        return []
+    if not isinstance(raw_constraints, (list, tuple)):
+        raise NotComputed(
+            "invalid_cqa_constraints",
+            "cqa_constraints must be a list of CQA specification objects",
+            "pass a list of {column, op, threshold} (or low/high for between)",
+        )
+    specs: list[dict[str, Any]] = []
+    for item in raw_constraints:
+        if not isinstance(item, dict):
+            raise NotComputed(
+                "invalid_cqa_constraints",
+                "each CQA constraint must be a JSON object",
+                "pass {column, op, threshold}",
+            )
+        col = item.get("column")
+        if not isinstance(col, str) or not col.strip():
+            raise NotComputed(
+                "invalid_cqa_constraints",
+                "each CQA constraint requires a non-empty column name",
+                "specify 'column' for every CQA constraint",
+            )
+        op_raw = str(item.get("op", "at_least")).strip().lower()
+        op_map = {
+            ">=": "at_least",
+            "at_least": "at_least",
+            "min": "at_least",
+            "<=": "at_most",
+            "at_most": "at_most",
+            "max": "at_most",
+            "between": "between",
+            "range": "between",
+        }
+        op = op_map.get(op_raw)
+        if op is None:
+            raise NotComputed(
+                "invalid_cqa_constraints",
+                f"unsupported CQA operator {op_raw!r}",
+                "use '>=', '<=', 'at_least', 'at_most', or 'between'",
+            )
+        thr = _finite(item.get("threshold"))
+        lo = _finite(item.get("low"))
+        hi = _finite(item.get("high"))
+        if op == "between":
+            if lo is None or hi is None or lo > hi:
+                raise NotComputed(
+                    "invalid_cqa_constraints",
+                    f"CQA {col!r} with op='between' requires finite low <= high",
+                    "provide finite 'low' and 'high' bounds",
+                )
+        elif thr is None:
+            raise NotComputed(
+                "invalid_cqa_constraints",
+                f"CQA {col!r} requires a finite numeric threshold",
+                "provide a finite 'threshold'",
+            )
+        prob_raw = item.get("probability")
+        cqa_prob = default_prob if prob_raw is None else _finite(prob_raw)
+        if cqa_prob is None or not (PROBABILITY_MIN <= cqa_prob <= PROBABILITY_MAX):
+            raise NotComputed(
+                "invalid_cqa_constraints",
+                f"CQA {col!r} probability must be in [{PROBABILITY_MIN}, {PROBABILITY_MAX}]",
+                "provide a CQA probability between 0.5 and 0.99",
+            )
+        raw_col = column_for.get(col, col)
+        if raw_col not in df.columns:
+            raise NotComputed(
+                "cqa_data_unavailable",
+                f"CQA column {col!r} is not present in the campaign rows",
+                "upload/harmonize data containing that CQA column or remove it from cqa_constraints",
+            )
+        kinds = classify_cells(df[raw_col]).to_numpy(object)
+        vals = pd.to_numeric(df[raw_col], errors="coerce").to_numpy(float)
+        feat_ok = np.ones(len(df), dtype=bool)
+        for c in cont_cols:
+            feat_ok &= np.isfinite(c)
+        for c in cat_codes:
+            feat_ok &= c >= 0
+        cqa_mask = feat_ok & (kinds == NUMERIC) & np.isfinite(vals)
+        cqa_idx = np.flatnonzero(cqa_mask)
+        if len(cqa_idx) < 4:
+            raise NotComputed(
+                "cqa_data_unavailable",
+                f"CQA column {col!r} has only {len(cqa_idx)} usable numeric rows (at least 4 needed)",
+                "record more numeric measurements for the CQA column",
+            )
+        X_cqa = np.column_stack([*(c[cqa_idx] for c in cont_cols), *(c[cqa_idx] for c in cat_codes)])
+        y_cqa = vals[cqa_idx]
+        # Map anchor value if the anchor row has a measurement for this CQA.
+        anchor_map = {int(r): float(vals[r]) for r in cqa_idx}
+        specs.append({
+            "column": col,
+            "raw_column": raw_col,
+            "op": op,
+            "threshold": thr,
+            "low": lo,
+            "high": hi,
+            "probability": float(cqa_prob),
+            "X": X_cqa,
+            "y": y_cqa,
+            "row_map": anchor_map,
+            "orig_idx": idx,
+        })
+    return specs
+
+
+def _detect_scale_info(
+    df: Any,
+    idx: np.ndarray,
+    y: np.ndarray,
+    cont: list[str],
+    cats: list[str],
+    cat_levels: list[list[str]],
+    column_for: dict[str, str],
+    scale_column: str | None,
+) -> dict[str, Any]:
+    """Identify the campaign's scale column (if any) and observed scale levels."""
+    import pandas as pd
+
+    from kalos.analysis.parts.strain_roles import SCALE_NAME_HINT
+
+    chosen: str | None = None
+    if (
+        isinstance(scale_column, str)
+        and scale_column.strip()
+        and (scale_column in cont or scale_column in cats or scale_column in df.columns)
+    ):
+        chosen = scale_column
+    if chosen is None:
+        for candidate in ("scale_L", "scale", "volume_L"):
+            if candidate in cont or candidate in cats or candidate in df.columns:
+                chosen = candidate
+                break
+    if chosen is None:
+        for col in [*cont, *cats, *[str(c) for c in df.columns]]:
+            if SCALE_NAME_HINT.search(col):
+                chosen = col
+                break
+    if chosen is None:
+        return {"column": None, "kind": None, "levels": []}
+
+    raw_col = column_for.get(chosen, chosen)
+    if chosen in cont:
+        dim = cont.index(chosen)
+        vals = pd.to_numeric(df[raw_col], errors="coerce").to_numpy(float)[idx]
+        levels = sorted({float(v) for v in vals if math.isfinite(float(v))})
+        return {"column": chosen, "kind": "continuous", "dim": dim, "levels": levels, "values": vals}
+    if chosen in cats:
+        dim = len(cont) + cats.index(chosen)
+        labels = df[raw_col].map(lambda v: "" if v is None else str(v).strip()).to_numpy(object)[idx]
+        levels_str = list(cat_levels[cats.index(chosen)])
+        return {
+            "column": chosen,
+            "kind": "categorical",
+            "dim": dim,
+            "levels": levels_str,
+            "values": labels,
+        }
+    if raw_col in df.columns:
+        raw_vals = df[raw_col].iloc[idx].tolist()
+        numeric_vals = pd.to_numeric(df[raw_col].iloc[idx], errors="coerce").to_numpy(float)
+        if np.isfinite(numeric_vals).all():
+            levels = sorted({float(v) for v in numeric_vals})
+            return {
+                "column": chosen,
+                "kind": "observed_only",
+                "levels": levels,
+                "values": numeric_vals,
+                "y": y,
+            }
+        str_vals = [None if v is None else str(v).strip() for v in raw_vals]
+        levels_s = sorted({v for v in str_vals if v})
+        return {
+            "column": chosen,
+            "kind": "observed_only",
+            "levels": levels_s,
+            "values": np.array(str_vals, dtype=object),
+            "y": y,
+        }
+    return {"column": None, "kind": None, "levels": []}
+
+
 def build_plan(
     state: dict[str, Any], analysis: dict[str, Any], *, threshold: float, probability: float,
     goal: str, goal_source: str, column_for: dict[str, str], display_level: Any,
+    cqa_constraints: list[dict[str, Any]] | None = None,
+    nor_probability: float | None = None,
+    scale_column: str | None = None,
 ) -> FitPlan:
     """Rebuild the analysis's design matrix from the campaign's rows.
 
@@ -282,6 +487,18 @@ def build_plan(
     import pandas as pd
 
     from kalos.ingest.cells import BLANK, NUMERIC, classify_cells, is_null_label
+
+    if nor_probability is not None:
+        np_val = _finite(nor_probability)
+        if np_val is None or not (PROBABILITY_MIN <= np_val <= PROBABILITY_MAX):
+            raise NotComputed(
+                "invalid_probability",
+                f"nor_probability must be in [{PROBABILITY_MIN}, {PROBABILITY_MAX}]",
+                "pass a nor_probability between 0.5 and 0.99",
+            )
+        nor_prob_clean: float | None = float(np_val)
+    else:
+        nor_prob_clean = None
 
     features = analysis.get("features")
     cats = analysis.get("categorical_features") or []
@@ -393,6 +610,18 @@ def build_plan(
                 sd_val = _finite(noise_block.get("noise_sd"))
                 if sd_val is not None and sd_val > 0:
                     assay_noise_var = sd_val * sd_val
+    rel_raw = analysis.get("reliability")
+    rel: dict[str, Any] = rel_raw if isinstance(rel_raw, dict) else {}
+    cal_raw = rel.get("calibration")
+    cal: dict[str, Any] = cal_raw if isinstance(cal_raw, dict) else {}
+    z_std = _finite(cal.get("z_std"))
+
+    effective_cqa = cqa_constraints if cqa_constraints is not None else analysis.get("cqa_constraints")
+    cqa_specs = _parse_cqa_specs(
+        effective_cqa, df, ok, idx, cont_cols, cat_codes, column_for, float(probability)
+    )
+    scale_info = _detect_scale_info(df, idx, y, cont, [str(c) for c in cats], cat_levels, column_for, scale_column)
+
     plan = FitPlan(
         X=X, y=y, lower=s_lower, upper=s_upper, design_lower=lower, design_upper=upper,
         cont_names=cont, cat_names=[str(c) for c in cats],
@@ -405,6 +634,10 @@ def build_plan(
         threshold=float(threshold), probability=float(probability), target=target,
         best_index=-1, context={}, constraints=constraints, setup=setup_report,
         replicate_aware=replicate_aware, assay_noise_var=assay_noise_var,
+        nor_probability=nor_prob_clean,
+        calibration_z_std=z_std,
+        cqa_specs=cqa_specs,
+        scale_info=scale_info,
     )
     # The anchor is the best measured recipe INSIDE the setup region.
     inside = plan.feasible(X[:, : len(cont)])
@@ -557,6 +790,406 @@ def _probability(mean: np.ndarray, sd: np.ndarray, threshold: float, direction: 
     return norm.cdf(z) if direction == "at_least" else norm.cdf(-z)
 
 
+def _cqa_probability(
+    mean: np.ndarray,
+    sd: np.ndarray,
+    *,
+    op: str,
+    threshold: float | None,
+    low: float | None,
+    high: float | None,
+) -> np.ndarray:
+    from scipy.stats import norm
+
+    mu = np.asarray(mean, float)
+    s = np.maximum(np.asarray(sd, float), 1e-12)
+    if op == "at_least":
+        assert threshold is not None
+        return np.asarray(norm.cdf((mu - threshold) / s), float)
+    if op == "at_most":
+        assert threshold is not None
+        return np.asarray(norm.cdf((threshold - mu) / s), float)
+    assert low is not None and high is not None
+    p = norm.cdf((high - mu) / s) - norm.cdf((low - mu) / s)
+    return np.clip(np.asarray(p, float), 0.0, 1.0)
+
+
+def _calibrated_predictive_sd(
+    model: Any,
+    pts: np.ndarray,
+    lat_sd: np.ndarray,
+    *,
+    replicate_aware: bool,
+    assay_noise_var: float | None,
+    z_std: float | None,
+) -> tuple[np.ndarray, np.ndarray, str, float]:
+    """Return `(obs_sd, calibrated_sd, sigma_source, calibration_factor)`."""
+    if replicate_aware and assay_noise_var is not None and math.isfinite(assay_noise_var) and assay_noise_var > 0:
+        obs_sd = np.sqrt(np.asarray(lat_sd, float) ** 2 + float(assay_noise_var))
+        sigma_source = "latent_plus_assay_noise_floor"
+    else:
+        _, raw_obs_sd = model.posterior(pts, observation_noise=True)
+        obs_sd = np.asarray(raw_obs_sd, float)
+        sigma_source = "surrogate_fitted_noise"
+    cal_factor = max(1.0, float(z_std)) if (z_std is not None and math.isfinite(z_std) and z_std > 0) else 1.0
+    return obs_sd, obs_sd * cal_factor, sigma_source, cal_factor
+
+
+def _round_box_ranges(
+    lo_u: np.ndarray,
+    hi_u: np.ndarray,
+    plan: FitPlan,
+    *,
+    dims: list[int] | None = None,
+    nor_lo_u: np.ndarray | None = None,
+    nor_hi_u: np.ndarray | None = None,
+) -> list[dict[str, Any]]:
+    idxs = dims if dims is not None else list(range(len(plan.cont_names)))
+    out: list[dict[str, Any]] = []
+    for pos, i in enumerate(idxs):
+        span = float(plan.upper[i] - plan.lower[i])
+        lo_val = float(plan.lower[i] + lo_u[pos] * span)
+        hi_val = float(plan.lower[i] + hi_u[pos] * span)
+        lo_r = min(math.ceil(lo_val * 1e6) / 1e6, hi_val)
+        hi_r = max(math.floor(hi_val * 1e6) / 1e6, lo_val)
+        entry: dict[str, Any] = {
+            "feature": plan.cont_names[i],
+            # Rounded INWARD, so a reported endpoint never leaves the box.
+            "low": lo_r,
+            "high": hi_r,
+            "design_low": float(plan.design_lower[i]),
+            "design_high": float(plan.design_upper[i]),
+            "setup_low": float(plan.lower[i]),
+            "setup_high": float(plan.upper[i]),
+            "basis": "predicted",
+        }
+        if nor_lo_u is not None and nor_hi_u is not None:
+            n_lo_val = float(plan.lower[i] + nor_lo_u[pos] * span)
+            n_hi_val = float(plan.lower[i] + nor_hi_u[pos] * span)
+            n_lo_r = max(lo_r, min(math.ceil(n_lo_val * 1e6) / 1e6, n_hi_val))
+            n_hi_r = min(hi_r, max(math.floor(n_hi_val * 1e6) / 1e6, n_lo_val))
+            if n_lo_r > n_hi_r:
+                mid = 0.5 * (n_lo_r + n_hi_r)
+                n_lo_r = n_hi_r = min(max(mid, lo_r), hi_r)
+            entry["par_low"] = lo_r
+            entry["par_high"] = hi_r
+            entry["nor_low"] = n_lo_r
+            entry["nor_high"] = n_hi_r
+        out.append(entry)
+    return out
+
+
+def _build_nor_box(
+    par_box: tuple[np.ndarray, np.ndarray],
+    u: np.ndarray,
+    meets_par: np.ndarray,
+    meets_nor: np.ndarray,
+    anchor_u: np.ndarray,
+    plan: FitPlan,
+    *,
+    apply_constraints: bool = True,
+) -> tuple[tuple[np.ndarray, np.ndarray], float, int, str]:
+    """Compute the Normal Operating Range (NOR) strictly nested inside `par_box`."""
+    par_lo, par_hi = par_box
+    cand = maximal_box(u, meets_nor, anchor_u) if meets_nor.any() else None
+    shrink = 1.0
+    if cand is not None and apply_constraints and plan.constraints:
+        cand, shrink = _box_within_constraints(cand, anchor_u, u, meets_nor, plan)
+    if cand is not None:
+        lo_c = np.maximum(cand[0], par_lo)
+        hi_c = np.minimum(cand[1], par_hi)
+        if np.all(lo_c <= hi_c):
+            pts = u[np.all((u >= lo_c) & (u <= hi_c), axis=1) & meets_nor]
+            if len(pts) >= MIN_BOX_SAMPLES:
+                return (pts.min(axis=0), pts.max(axis=0)), shrink, int(len(pts)), "gp_posterior_box"
+
+    # Fallback: tighten PAR symmetrically around the anchor (0.5x half-width) so
+    # NOR remains a valid operational control band nested strictly inside PAR.
+    lo_fb = anchor_u - 0.5 * (anchor_u - par_lo)
+    hi_fb = anchor_u + 0.5 * (par_hi - anchor_u)
+    pts_fb = u[np.all((u >= lo_fb) & (u <= hi_fb), axis=1) & meets_par]
+    if len(pts_fb):
+        return (pts_fb.min(axis=0), pts_fb.max(axis=0)), 1.0, int(len(pts_fb)), "tightened_par_margin"
+    return (anchor_u.copy(), anchor_u.copy()), 1.0, 0, "anchor_margin"
+
+
+def _fit_cqa_models(
+    plan: FitPlan,
+    bounds: np.ndarray,
+    cat_dims: list[int] | None,
+    seed: int,
+) -> list[dict[str, Any]]:
+    from kalos.core.surrogate import FitError, Surrogate
+
+    fitted: list[dict[str, Any]] = []
+    for spec in plan.cqa_specs:
+        try:
+            cqa_model = Surrogate().fit(
+                spec["X"],
+                spec["y"],
+                bounds=bounds,
+                cat_dims=cat_dims,
+                check_conditioning=False,
+                restarts=1,
+                restart_seed=seed,
+            )
+        except (FitError, ValueError) as exc:
+            raise NotComputed(
+                "cqa_model_fit_failed",
+                f"the CQA surrogate for {spec['column']!r} could not be fit",
+                "check that the CQA column has well-conditioned numeric measurements",
+            ) from exc
+        fitted.append({**spec, "model": cqa_model})
+    return fitted
+
+
+def _score_cqa_models(
+    cqa_models: list[dict[str, Any]],
+    pts: np.ndarray,
+    feasible: np.ndarray,
+    z_std: float | None,
+    anchor_row_idx: int | None,
+) -> tuple[np.ndarray, np.ndarray, list[dict[str, Any]]]:
+    """Return `(cqa_joint_prob_all, cqa_all_meet_mask_samples, cqa_summaries)`."""
+    n_pts = len(pts)
+    joint_cqa = np.ones(n_pts, dtype=float)
+    all_meet = np.ones(n_pts - 1, dtype=bool)
+    summaries: list[dict[str, Any]] = []
+    cal_factor = max(1.0, float(z_std)) if (z_std is not None and math.isfinite(z_std) and z_std > 0) else 1.0
+    for item in cqa_models:
+        cqa_model = item["model"]
+        mu, _lat_sd = cqa_model.posterior(pts, observation_noise=False)
+        _, obs_sd = cqa_model.posterior(pts, observation_noise=True)
+        cal_sd = np.asarray(obs_sd, float) * cal_factor
+        probs = _cqa_probability(
+            mu,
+            cal_sd,
+            op=item["op"],
+            threshold=item["threshold"],
+            low=item["low"],
+            high=item["high"],
+        )
+        joint_cqa *= probs
+        cqa_meets = probs[:-1] >= item["probability"]
+        all_meet &= cqa_meets
+        anchor_measured = item["row_map"].get(anchor_row_idx) if anchor_row_idx is not None else None
+        summaries.append({
+            "column": item["column"],
+            "op": item["op"],
+            "threshold": item["threshold"],
+            "low": item["low"],
+            "high": item["high"],
+            "probability": item["probability"],
+            "n_fit_rows": int(len(item["y"])),
+            "anchor_measured_value": anchor_measured,
+            "anchor_predicted_mean": float(mu[-1]),
+            "anchor_predicted_sd": float(cal_sd[-1]),
+            "anchor_probability_meets_rule": round(float(probs[-1]), 4),
+            "fraction_meeting_rule": round(float(np.mean(cqa_meets[feasible])), 4) if feasible.any() else 0.0,
+        })
+    return joint_cqa, all_meet, summaries
+
+
+def _compute_by_scale(
+    plan: FitPlan,
+    model: Any,
+    cqa_models: list[dict[str, Any]],
+    u: np.ndarray,
+    x_cont: np.ndarray,
+    feasible: np.ndarray,
+    anchor_x: np.ndarray,
+    z_std: float | None,
+    nor_prob: float,
+) -> list[dict[str, Any]]:
+    info = plan.scale_info or {}
+    kind = info.get("kind")
+    col = info.get("column")
+    levels = info.get("levels") or []
+    if not col or not levels:
+        return []
+
+    n_cont = len(plan.cont_names)
+    d = plan.X.shape[1]
+    if kind == "observed_only":
+        vals = info["values"]
+        ys = info["y"]
+        entries: list[dict[str, Any]] = []
+        for lv in levels:
+            if isinstance(lv, float):
+                mask = np.isfinite(vals) & (np.abs(vals - lv) < 1e-9)
+            else:
+                mask = np.array([v == lv for v in vals], dtype=bool)
+            y_lv = ys[mask]
+            meets_cnt = int((y_lv >= plan.threshold).sum()) if plan.direction == "at_least" else int((y_lv <= plan.threshold).sum())
+            entries.append({
+                "scale_L": lv,
+                "status": "observed_only",
+                "model_scope": "scale_not_in_model_features",
+                "n_measured_runs": int(len(y_lv)),
+                "measured_mean": round(float(np.mean(y_lv)), 6) if len(y_lv) else None,
+                "measured_best": round(float(np.min(y_lv) if plan.goal == "minimize" else np.max(y_lv)), 6) if len(y_lv) else None,
+                "meets_threshold_count": meets_cnt,
+            })
+        return entries
+
+    dim = int(info["dim"])
+    vals_arr = info["values"]
+    results: list[dict[str, Any]] = []
+    for lv in levels:
+        if kind == "continuous":
+            scale_val = float(lv)
+            mask = np.isfinite(vals_arr) & (np.abs(vals_arr - scale_val) < 1e-9)
+            x_c = x_cont.copy()
+            x_c[:, dim] = scale_val
+            feas_s = plan.feasible(x_c)
+            x_s = np.column_stack([x_c, np.tile(anchor_x[n_cont:], (len(u), 1))]) if d > n_cont else x_c
+            sub_dims = [i for i in range(n_cont) if i != dim]
+            u_sub = u[:, sub_dims]
+        else:
+            cat_idx = dim - n_cont
+            code = float(plan.cat_levels[cat_idx].index(str(lv)))
+            mask = np.array([v == lv for v in vals_arr], dtype=bool)
+            x_c = x_cont
+            feas_s = feasible
+            cats_s = np.tile(anchor_x[n_cont:], (len(u), 1))
+            cats_s[:, cat_idx] = code
+            x_s = np.column_stack([x_c, cats_s])
+            sub_dims = list(range(n_cont))
+            u_sub = u
+
+        in_setup = mask & plan.feasible(plan.X[:, :n_cont])
+        n_runs = int(mask.sum())
+        if in_setup.any():
+            pool = np.flatnonzero(in_setup)
+            a_idx = int(pool[np.argmax(plan.y[pool]) if plan.goal == "maximize" else np.argmin(plan.y[pool])])
+            s_anchor_x = plan.X[a_idx].copy()
+            anchor_measured_val: float | None = float(plan.y[a_idx])
+        else:
+            s_anchor_x = anchor_x.copy()
+            if kind == "continuous":
+                s_anchor_x[dim] = float(lv)
+            else:
+                s_anchor_x[dim] = float(plan.cat_levels[dim - n_cont].index(str(lv)))
+            anchor_measured_val = None
+
+        if not feas_s.any():
+            results.append({
+                "scale_L": lv,
+                "status": "not_computed",
+                "reason_code": "setup_region_too_small",
+                "n_measured_runs": n_runs,
+            })
+            continue
+
+        pts = np.vstack([x_s, s_anchor_x[None, :]])
+        mean_s, lat_sd_s = model.posterior(pts, observation_noise=False)
+        _, cal_sd_s, _, _ = _calibrated_predictive_sd(
+            model,
+            pts,
+            lat_sd_s,
+            replicate_aware=plan.replicate_aware,
+            assay_noise_var=plan.assay_noise_var,
+            z_std=z_std,
+        )
+        prob_t = _probability(mean_s, cal_sd_s, plan.threshold, plan.direction)
+        cqa_joint_s, cqa_meet_s, _ = _score_cqa_models(cqa_models, pts, feas_s, z_std, None)
+        joint_s = prob_t * cqa_joint_s
+        anchor_prob_s = float(joint_s[-1])
+        meets_par_s = (joint_s[:-1] >= plan.probability) & cqa_meet_s & feas_s
+        meets_nor_s = (joint_s[:-1] >= nor_prob) & cqa_meet_s & feas_s
+        frac_par = float(np.mean(meets_par_s[feas_s]))
+        frac_nor = float(np.mean(meets_nor_s[feas_s]))
+
+        if anchor_prob_s < plan.probability:
+            results.append({
+                "scale_L": lv,
+                "status": "not_computed",
+                "reason_code": "no_region_found",
+                "n_measured_runs": n_runs,
+                "anchor_measured_value": anchor_measured_val,
+                "anchor_probability_meets_rule": round(anchor_prob_s, 4),
+                "fraction_meeting_par": round(frac_par, 4),
+                "fraction_meeting_nor": round(frac_nor, 4),
+            })
+            continue
+
+        if not sub_dims:
+            results.append({
+                "scale_L": lv,
+                "status": "computed",
+                "n_measured_runs": n_runs,
+                "anchor_measured_value": anchor_measured_val,
+                "anchor_predicted_mean": float(mean_s[-1]),
+                "anchor_predicted_sd": float(cal_sd_s[-1]),
+                "anchor_probability_meets_rule": round(anchor_prob_s, 4),
+                "fraction_meeting_par": round(frac_par, 4),
+                "fraction_meeting_nor": round(frac_nor, 4),
+                "ranges": [],
+                "par": {"probability": plan.probability, "ranges": [], "fraction_meeting_rule": round(frac_par, 4)},
+                "nor": {"probability": nor_prob, "ranges": [], "fraction_meeting_rule": round(frac_nor, 4)},
+            })
+            continue
+
+        anchor_u_sub = (s_anchor_x[sub_dims] - plan.lower[sub_dims]) / (plan.upper[sub_dims] - plan.lower[sub_dims])
+        anchor_u_sub = np.clip(anchor_u_sub, 0.0, 1.0)
+        par_box_s = maximal_box(u_sub, meets_par_s, anchor_u_sub)
+        if par_box_s is None:
+            results.append({
+                "scale_L": lv,
+                "status": "not_computed",
+                "reason_code": "region_too_small",
+                "n_measured_runs": n_runs,
+                "anchor_measured_value": anchor_measured_val,
+                "anchor_probability_meets_rule": round(anchor_prob_s, 4),
+            })
+            continue
+        par_inside_s = int(np.all((u_sub >= par_box_s[0]) & (u_sub <= par_box_s[1]), axis=1).sum())
+        if par_inside_s < MIN_BOX_SAMPLES:
+            results.append({
+                "scale_L": lv,
+                "status": "not_computed",
+                "reason_code": "region_too_small",
+                "n_measured_runs": n_runs,
+                "n_samples_in_box": par_inside_s,
+            })
+            continue
+
+        nor_box_s, _, nor_inside_s, nor_method_s = _build_nor_box(
+            par_box_s, u_sub, meets_par_s, meets_nor_s, anchor_u_sub, plan, apply_constraints=False
+        )
+        ranges_s = _round_box_ranges(
+            par_box_s[0], par_box_s[1], plan, dims=sub_dims, nor_lo_u=nor_box_s[0], nor_hi_u=nor_box_s[1]
+        )
+        nor_ranges_s = _round_box_ranges(nor_box_s[0], nor_box_s[1], plan, dims=sub_dims)
+        results.append({
+            "scale_L": lv,
+            "status": "computed",
+            "n_measured_runs": n_runs,
+            "anchor_measured_value": anchor_measured_val,
+            "anchor_predicted_mean": float(mean_s[-1]),
+            "anchor_predicted_sd": float(cal_sd_s[-1]),
+            "anchor_probability_meets_rule": round(anchor_prob_s, 4),
+            "fraction_meeting_par": round(frac_par, 4),
+            "fraction_meeting_nor": round(frac_nor, 4),
+            "ranges": ranges_s,
+            "par": {
+                "probability": plan.probability,
+                "n_samples_inside": par_inside_s,
+                "ranges": ranges_s,
+                "fraction_meeting_rule": round(frac_par, 4),
+            },
+            "nor": {
+                "probability": nor_prob,
+                "method": nor_method_s,
+                "n_samples_inside": nor_inside_s,
+                "ranges": nor_ranges_s,
+                "fraction_meeting_rule": round(frac_nor, 4),
+                "nested_in_par": True,
+            },
+        })
+    return results
+
+
 def fit_and_score(
     plan: FitPlan,
     cache_dir: Path | None = None,
@@ -564,8 +1197,10 @@ def fit_and_score(
     blob_store: Any | None = None,
     tenant: str = "default",
 ) -> dict[str, Any]:
-    """The slot-bound part: refit the GP, score the Sobol sample, build the box.
-    Raises `NotComputed` for a failed fit or no defensible region."""
+    """The slot-bound part: refit the GP (plus any CQA GPs), score the Sobol
+    sample with calibrated predictive uncertainty, build joint NOR & PAR boxes
+    (plus per-scale breakdown). Raises `NotComputed` for a failed fit or no
+    defensible region."""
     from scipy.stats import qmc
 
     from kalos.analysis.pipeline import ensure_torch_threads
@@ -638,6 +1273,8 @@ def fit_and_score(
                 restarts=restarts, restart_seed=ANALYZE_SEED, check_conditioning=True,
             )
 
+    cqa_models = _fit_cqa_models(plan, bounds, cat_dims, ANALYZE_SEED)
+
     anchor_x = plan.X[plan.best_index]
     anchor_u = (anchor_x[:n_cont] - plan.lower) / (plan.upper - plan.lower)
     anchor_u = np.clip(anchor_u, 0.0, 1.0)
@@ -657,11 +1294,37 @@ def fit_and_score(
             diagnostics={"n_samples": int(len(u)), "n_samples_rejected_by_constraints": n_rejected},
         )
     x = np.column_stack([x_cont, np.tile(anchor_x[n_cont:], (len(u), 1))]) if d > n_cont else x_cont
-    mean, sd = model.posterior(np.vstack([x, anchor_x[None, :]]))
-    prob = _probability(mean, sd, plan.threshold, plan.direction)
-    meets = (prob[:-1] >= plan.probability) & feasible
-    anchor_prob = float(prob[-1])
+    pts = np.vstack([x, anchor_x[None, :]])
+    mean, lat_sd = model.posterior(pts, observation_noise=False)
+    obs_sd, cal_sd, sigma_source, cal_factor = _calibrated_predictive_sd(
+        model,
+        pts,
+        lat_sd,
+        replicate_aware=plan.replicate_aware,
+        assay_noise_var=plan.assay_noise_var,
+        z_std=plan.calibration_z_std,
+    )
+    prob_target = _probability(mean, cal_sd, plan.threshold, plan.direction)
+
+    anchor_orig_idx = int(plan.cqa_specs[0]["orig_idx"][plan.best_index]) if plan.cqa_specs else None
+    cqa_joint_prob, cqa_all_meet, cqa_summaries = _score_cqa_models(
+        cqa_models, pts, feasible, plan.calibration_z_std, anchor_orig_idx
+    )
+    joint_prob = prob_target * cqa_joint_prob
+
+    nor_prob = (
+        plan.nor_probability
+        if plan.nor_probability is not None
+        else min(PROBABILITY_MAX, max(plan.probability + 0.05, 0.95))
+    )
+    nor_prob = max(nor_prob, plan.probability)
+
+    meets = (joint_prob[:-1] >= plan.probability) & cqa_all_meet & feasible
+    meets_nor = (joint_prob[:-1] >= nor_prob) & cqa_all_meet & feasible
+    anchor_prob = float(joint_prob[-1])
+    anchor_target_prob = float(prob_target[-1])
     fraction = float(np.mean(meets[feasible]))
+    fraction_nor = float(np.mean(meets_nor[feasible]))
     setup_report = {**plan.setup, "n_samples_rejected_by_constraints": n_rejected}
 
     anchor = {
@@ -675,8 +1338,12 @@ def fit_and_score(
         "measured_value": float(plan.y[plan.best_index]),
         "measured_basis": "measured",
         "predicted_mean": float(mean[-1]),
-        "predicted_sd": float(sd[-1]),
+        "predicted_sd": float(cal_sd[-1]),
+        "latent_sd": float(lat_sd[-1]),
+        "predictive_sd": float(obs_sd[-1]),
+        "calibrated_sd": float(cal_sd[-1]),
         "probability_meets_rule": round(anchor_prob, 4),
+        "target_probability_meets_rule": round(anchor_target_prob, 4),
         "predicted_basis": "predicted",
     }
     held = {
@@ -687,13 +1354,14 @@ def fit_and_score(
         "n_samples": n_feasible,
         "anchor": anchor,
         "setup": setup_report,
+        "cqa_constraints": cqa_summaries,
     }
     if anchor_prob < plan.probability:
         raise NotComputed(
             "no_region_found",
             "the model does not give the best measured recipe the required probability of meeting "
-            "the threshold, so no region around it can be claimed",
-            "lower the threshold or the probability, or measure more runs near the best recipe",
+            "the target and CQA constraints, so no region around it can be claimed",
+            "lower the threshold or the probability, relax CQA constraints, or measure more runs near the best recipe",
             diagnostics=diagnostics,
         )
     box = maximal_box(u, meets, anchor_u)
@@ -716,23 +1384,48 @@ def fit_and_score(
             "lower the threshold or the probability, or measure more runs near the best recipe",
             diagnostics={**diagnostics, "n_samples_in_box": n_inside},
         )
-    lo_u, hi_u = box
-    lo = plan.lower + lo_u * (plan.upper - plan.lower)
-    hi = plan.lower + hi_u * (plan.upper - plan.lower)
-    ranges = [
-        {
-            "feature": name,
-            # Rounded INWARD, so a reported endpoint never leaves the box.
-            "low": min(math.ceil(float(lo[i]) * 1e6) / 1e6, float(hi[i])),
-            "high": max(math.floor(float(hi[i]) * 1e6) / 1e6, float(lo[i])),
-            "design_low": float(plan.design_lower[i]),
-            "design_high": float(plan.design_upper[i]),
-            "setup_low": float(plan.lower[i]),
-            "setup_high": float(plan.upper[i]),
-            "basis": "predicted",
-        }
-        for i, name in enumerate(plan.cont_names)
-    ]
+    par_lo_u, par_hi_u = box
+    nor_box, nor_shrink, nor_inside, nor_method = _build_nor_box(
+        box, u, meets, meets_nor, anchor_u, plan, apply_constraints=True
+    )
+    nor_lo_u, nor_hi_u = nor_box
+
+    ranges = _round_box_ranges(par_lo_u, par_hi_u, plan, nor_lo_u=nor_lo_u, nor_hi_u=nor_hi_u)
+    nor_ranges = _round_box_ranges(nor_lo_u, nor_hi_u, plan)
+    par_box_meta = {
+        "construction": (
+            "largest normalized cube around the anchor free of failing samples, each face then "
+            "pushed out (features in analysis order, lower then upper) to the nearest failing "
+            "sample (constraint violators count as failing) or the setup bound, then tightened to the passing samples inside; maximal, "
+            "not necessarily maximum-volume"
+        ),
+        "n_samples_inside": n_inside,
+        "all_samples_inside_meet_rule": True,
+        "corners_satisfy_setup_constraints": True,
+        "constraint_shrink_factor": round(float(shrink), 6),
+        "min_samples_required": MIN_BOX_SAMPLES,
+    }
+    nor_box_meta = {
+        "construction": (
+            "Normal Operating Range nested strictly inside PAR around the anchor"
+        ),
+        "n_samples_inside": nor_inside,
+        "all_samples_inside_meet_par": True,
+        "all_samples_inside_meet_nor": nor_method == "gp_posterior_box",
+        "corners_satisfy_setup_constraints": True,
+        "constraint_shrink_factor": round(float(nor_shrink), 6),
+        "min_samples_required": MIN_BOX_SAMPLES,
+    }
+
+    by_scale = _compute_by_scale(
+        plan, model, cqa_models, u, x_cont, feasible, anchor_x, plan.calibration_z_std, nor_prob
+    )
+    assay_noise_sd = (
+        round(math.sqrt(float(plan.assay_noise_var)), 6)
+        if plan.assay_noise_var is not None and math.isfinite(plan.assay_noise_var) and plan.assay_noise_var > 0
+        else None
+    )
+
     return {
         "status": "computed",
         "method": METHOD,
@@ -743,14 +1436,17 @@ def fit_and_score(
             "Model-based estimate, not a measurement: the largest axis-aligned box around the "
             "best measured recipe in the campaign setup region (grown face by face, then "
             "tightened to the sampled points) in which EVERY sampled point satisfies the setup "
-            "bounds and linear constraints and has GP posterior probability >= "
-            f"{plan.probability} of the target being {'at least' if plan.direction == 'at_least' else 'at most'} "
-            f"{plan.threshold}. Verify it experimentally before relying on it."
+            "bounds and linear constraints and has calibrated predictive probability >= "
+            f"{plan.probability} of meeting the target ({'at least' if plan.direction == 'at_least' else 'at most'} "
+            f"{plan.threshold})"
+            + (f" jointly with {len(cqa_summaries)} CQA constraint(s)" if cqa_summaries else "")
+            + ". Verify it experimentally before relying on it."
         ),
         "rule": {
             "target": plan.target,
             "threshold": plan.threshold,
             "probability": plan.probability,
+            "nor_probability": nor_prob,
             "direction": plan.direction,
             "goal": plan.goal,
             "goal_source": plan.goal_source,
@@ -758,14 +1454,19 @@ def fit_and_score(
         },
         "model": {
             "kind": "gp_posterior",
-            "posterior": "latent (excludes assay noise)",
+            "posterior": "calibrated_predictive (latent + assay noise)",
+            "sigma_source": sigma_source,
             "noise": noise_mode,
+            "assay_noise_sd": assay_noise_sd,
+            "calibration_z_std": plan.calibration_z_std,
+            "calibration_scale_factor": round(float(cal_factor), 4),
             "refit_rows": int(len(y_fit)),
             "fit_restarts": int(restarts),
             "seed": ANALYZE_SEED,
             "note": (
                 "refit on the campaign's rows with the analysis's features and design box; "
-                "probabilities come from the GP's Gaussian posterior (not conformal / not held-out calibrated)"
+                "probabilities use GP predictive sd (latent + assay/fitted noise) scaled by "
+                "max(1.0, held-out calibration z_std)"
             ),
         },
         "setup_applied": True,
@@ -782,19 +1483,30 @@ def fit_and_score(
         },
         "anchor": anchor,
         "ranges": ranges,
-        "box": {
-            "construction": (
-                "largest normalized cube around the anchor free of failing samples, each face then "
-                "pushed out (features in analysis order, lower then upper) to the nearest failing "
-                "sample (constraint violators count as failing) or the setup bound, then tightened to the passing samples inside; maximal, "
-                "not necessarily maximum-volume"
-            ),
-            "n_samples_inside": n_inside,
-            "all_samples_inside_meet_rule": True,
-            "corners_satisfy_setup_constraints": True,
-            "constraint_shrink_factor": round(float(shrink), 6),
-            "min_samples_required": MIN_BOX_SAMPLES,
+        "box": par_box_meta,
+        "par": {
+            "probability": plan.probability,
+            "ranges": ranges,
+            "box": par_box_meta,
+            "fraction_of_design_space_meeting_rule": round(fraction, 4),
         },
+        "nor": {
+            "probability": nor_prob,
+            "method": nor_method,
+            "ranges": nor_ranges,
+            "box": nor_box_meta,
+            "fraction_of_design_space_meeting_rule": round(fraction_nor, 4),
+            "nested_in_par": True,
+        },
+        "cqa_constraints": cqa_summaries,
+        "joint_feasibility": {
+            "n_objectives": 1 + len(cqa_summaries),
+            "anchor_joint_probability": round(anchor_prob, 4),
+            "fraction_meeting_par": round(fraction, 4),
+            "fraction_meeting_nor": round(fraction_nor, 4),
+        },
+        "scale_column": (plan.scale_info or {}).get("column"),
+        "by_scale": by_scale,
         "fraction_of_design_space_meeting_rule": round(fraction, 4),
         "fraction_scope": (
             "share of the Sobol sample of the setup region (design box narrowed by the setup "

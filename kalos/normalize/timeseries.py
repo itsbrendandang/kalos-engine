@@ -19,6 +19,7 @@ import pandas as pd
 from . import units
 
 TimeUnit = Literal["h", "d", "min", "iso"]
+FeedMode = Literal["auto", "cumulative", "bolus"]
 SignalKind = Literal[
     "vcd",
     "viability",
@@ -35,6 +36,7 @@ SignalKind = Literal[
 ]
 
 VALID_TIME_UNITS: tuple[TimeUnit, ...] = ("h", "d", "min", "iso")
+VALID_FEED_MODES: tuple[FeedMode, ...] = ("auto", "cumulative", "bolus")
 VALID_SIGNAL_KINDS: tuple[SignalKind, ...] = (
     "vcd",
     "viability",
@@ -77,6 +79,8 @@ _BIOPROCESS_UNITS: dict[str, _BioUnitDef] = {
     "1e6 cells/ml": _BioUnitDef(lambda v: v, "_e6_ml"),
     "e6 cells/ml": _BioUnitDef(lambda v: v, "_e6_ml"),
     "10^6 cells/ml": _BioUnitDef(lambda v: v, "_e6_ml"),
+    "x10^6 cells/ml": _BioUnitDef(lambda v: v, "_e6_ml"),
+    "10^6/ml": _BioUnitDef(lambda v: v, "_e6_ml"),
     "mm": _BioUnitDef(lambda v: v, "_mm"),
     "mmol/l": _BioUnitDef(lambda v: v, "_mm"),
     "mosm/kg": _BioUnitDef(lambda v: v, "_mosm_kg"),
@@ -209,6 +213,8 @@ class SignalMapping:
     signal_kind: SignalKind
     unit_token: str | None = None
     to_base: bool = False
+    feed_mode: FeedMode = "auto"
+    channel_name: str | None = None
 
 
 @dataclass
@@ -325,6 +331,206 @@ def _time_above_threshold_days(t: np.ndarray, v: np.ndarray, threshold: float) -
     return total
 
 
+_SLUG_CLEAN_RE = re.compile(r"[^a-z0-9]+")
+_FEED_BOLUS_HEADER_RE = re.compile(r"(?:bolus|rate|dose|increment|added)", re.I)
+_FEED_CUMULATIVE_HEADER_RE = re.compile(r"(?:cum(?:ulative)?|total|tot\b|weight|wt\b|balance)", re.I)
+
+
+def channel_slug(raw_name: str, *, explicit_name: str | None = None, used: set[str] | None = None) -> str:
+    """Deterministic snake_case channel identifier for multi-channel signals."""
+    base_src = explicit_name.strip() if explicit_name and explicit_name.strip() else raw_name
+    base = _SLUG_CLEAN_RE.sub("_", base_src.lower()).strip("_") or "channel"
+    if used is None:
+        return base
+    cand = base
+    idx = 2
+    while cand in used:
+        cand = f"{base}_{idx}"
+        idx += 1
+    used.add(cand)
+    return cand
+
+
+def _resolve_feed_mode(vv: np.ndarray, requested: FeedMode, raw_name: str) -> Literal["cumulative", "bolus"]:
+    if requested in ("cumulative", "bolus"):
+        return requested
+    # Explicit header hints win over trajectory heuristics when unambiguous.
+    has_cum_hint = bool(_FEED_CUMULATIVE_HEADER_RE.search(raw_name))
+    has_bolus_hint = bool(_FEED_BOLUS_HEADER_RE.search(raw_name))
+    if has_cum_hint and not has_bolus_hint:
+        return "cumulative"
+    if has_bolus_hint and not has_cum_hint:
+        return "bolus"
+    if len(vv) < 2:
+        return "bolus"
+    diffs = np.diff(vv)
+    # Gravimetric bottle/scale weight decreasing monotonically: [500, 495, 488]
+    if bool(np.all(diffs <= 1e-9)) and float(vv[0]) > float(vv[-1]):
+        return "cumulative"
+    # Cumulative totalizer non-decreasing with at least 2 strict positive steps:
+    # distinguishes [0, 5, 10, 12] (cumulative) from constant bolus [1, 1, 1, 1]
+    # or step-up bolus [0, 5, 5, 5].
+    if bool(np.all(diffs >= -1e-9)) and int(np.sum(diffs > 1e-9)) >= 2:
+        return "cumulative"
+    return "bolus"
+
+
+def _compute_feed_consumption(vv: np.ndarray, mode: FeedMode, raw_name: str) -> float:
+    if len(vv) == 0:
+        return math.nan
+    resolved = _resolve_feed_mode(vv, mode, raw_name)
+    if resolved == "bolus":
+        return float(np.sum(np.maximum(vv, 0.0)))
+    if len(vv) < 2:
+        return 0.0
+    diffs = np.diff(vv)
+    # Decreasing gravimetric weight balance vs increasing totalizer (with reset handling).
+    n_dec = int(np.sum(diffs < -1e-9))
+    n_inc = int(np.sum(diffs > 1e-9))
+    if (bool(np.all(diffs <= 1e-9)) and float(vv[0]) > float(vv[-1])) or (
+        n_dec > n_inc and float(vv[0]) > float(vv[-1])
+    ):
+        return float(np.sum(np.maximum(-diffs, 0.0)))
+    return float(np.sum(np.maximum(diffs, 0.0)))
+
+
+def _extract_channel_features(
+    kind: SignalKind,
+    *,
+    raw_vals: np.ndarray,
+    censored_indices: set[int],
+    valid_idxs: np.ndarray,
+    t_valid: np.ndarray,
+    duration_d: float | None,
+    viability_threshold_pct: float,
+    do_low_threshold_pct: float,
+    temp_shift_delta_c: float,
+    feed_mode: FeedMode,
+    raw_name: str,
+) -> tuple[dict[str, float], float]:
+    """Compute the deterministic feature dictionary for one parsed signal channel."""
+    arr = raw_vals[valid_idxs]
+    mask = np.isfinite(arr)
+    tv = t_valid[mask]
+    vv = arr[mask]
+    feats: dict[str, float] = {}
+    ivcd_val = math.nan
+
+    if kind == "vcd":
+        if len(vv) > 0:
+            peak_idx = int(np.argmax(vv))
+            feats["peak_vcd_e6_ml"] = float(vv[peak_idx])
+            feats["final_vcd_e6_ml"] = float(vv[-1])
+            feats["day_of_peak_vcd_d"] = float(tv[peak_idx])
+        else:
+            feats["peak_vcd_e6_ml"] = math.nan
+            feats["final_vcd_e6_ml"] = math.nan
+            feats["day_of_peak_vcd_d"] = math.nan
+        if len(vv) >= 2 and float(tv[-1]) > float(tv[0]):
+            ivcd_val = _trapezoid(vv, tv)
+        feats["ivcd_e6_cell_days_ml"] = ivcd_val
+    elif kind == "viability":
+        if len(vv) > 0:
+            feats["harvest_viability_pct"] = float(vv[-1])
+            feats["min_viability_pct"] = float(np.min(vv))
+            feats["days_above_viab_threshold_d"] = (
+                _time_above_threshold_days(tv, vv, viability_threshold_pct)
+                if len(vv) >= 2
+                else math.nan
+            )
+        else:
+            feats["harvest_viability_pct"] = math.nan
+            feats["min_viability_pct"] = math.nan
+            feats["days_above_viab_threshold_d"] = math.nan
+    elif kind == "titer":
+        final_censored = len(valid_idxs) > 0 and int(valid_idxs[-1]) in censored_indices
+        if len(arr) > 0 and math.isfinite(float(arr[-1])):
+            final_titer = float(arr[-1])
+        elif final_censored or len(vv) == 0:
+            final_titer = math.nan
+        else:
+            final_titer = float(vv[-1])
+        feats["harvest_titer_g_l"] = final_titer
+        feats["max_titer_g_l"] = float(np.max(vv)) if len(vv) > 0 else math.nan
+        feats["sty_g_l_day"] = (
+            final_titer / duration_d
+            if math.isfinite(final_titer) and duration_d is not None and duration_d > 0.0
+            else math.nan
+        )
+    elif kind in ("glucose", "ammonia", "osmolality", "pco2"):
+        if len(vv) > 0:
+            feats[f"final_{kind}"] = float(vv[-1])
+            feats[f"max_{kind}"] = float(np.max(vv))
+            feats[f"mean_{kind}"] = float(np.mean(vv))
+        else:
+            feats[f"final_{kind}"] = math.nan
+            feats[f"max_{kind}"] = math.nan
+            feats[f"mean_{kind}"] = math.nan
+    elif kind == "lactate":
+        if len(vv) > 0:
+            peak_idx = int(np.argmax(vv))
+            peak_lac = float(vv[peak_idx])
+            final_lac = float(vv[-1])
+            feats["final_lactate_g_l"] = final_lac
+            feats["peak_lactate_g_l"] = peak_lac
+            feats["day_of_peak_lactate_d"] = float(tv[peak_idx])
+            if len(vv) >= 2 and peak_lac > 0.0:
+                shifted = peak_idx < len(vv) - 1 and final_lac <= 0.8 * peak_lac
+                feats["lactate_shift_detected"] = 1.0 if shifted else 0.0
+            else:
+                feats["lactate_shift_detected"] = math.nan
+        else:
+            feats["final_lactate_g_l"] = math.nan
+            feats["peak_lactate_g_l"] = math.nan
+            feats["day_of_peak_lactate_d"] = math.nan
+            feats["lactate_shift_detected"] = math.nan
+    elif kind == "temperature":
+        if len(vv) > 0:
+            t0_temp = float(vv[0])
+            tf_temp = float(vv[-1])
+            feats["temp_initial_c"] = t0_temp
+            feats["temp_final_c"] = tf_temp
+            feats["temp_mean_c"] = float(np.mean(vv))
+            shift_day = math.nan
+            if len(vv) >= 2 and (t0_temp - tf_temp) >= temp_shift_delta_c:
+                for idx_t in range(1, len(vv)):
+                    if (t0_temp - float(vv[idx_t])) >= temp_shift_delta_c:
+                        shift_day = float(tv[idx_t])
+                        break
+            feats["temp_shift_day_d"] = shift_day
+        else:
+            feats["temp_initial_c"] = math.nan
+            feats["temp_final_c"] = math.nan
+            feats["temp_mean_c"] = math.nan
+            feats["temp_shift_day_d"] = math.nan
+    elif kind == "ph":
+        if len(vv) > 0:
+            ph_min = float(np.min(vv))
+            ph_max = float(np.max(vv))
+            feats["ph_mean"] = float(np.mean(vv))
+            feats["ph_min"] = ph_min
+            feats["ph_max"] = ph_max
+            feats["ph_range"] = ph_max - ph_min
+        else:
+            feats["ph_mean"] = math.nan
+            feats["ph_min"] = math.nan
+            feats["ph_max"] = math.nan
+            feats["ph_range"] = math.nan
+    elif kind == "do":
+        if len(vv) > 0:
+            feats["do_mean_pct"] = float(np.mean(vv))
+            feats["do_min_pct"] = float(np.min(vv))
+            feats["do_frac_below_low"] = float(np.mean(vv < do_low_threshold_pct))
+        else:
+            feats["do_mean_pct"] = math.nan
+            feats["do_min_pct"] = math.nan
+            feats["do_frac_below_low"] = math.nan
+    elif kind == "feed":
+        feats["cumulative_feed"] = _compute_feed_consumption(vv, feed_mode, raw_name)
+
+    return feats, ivcd_val
+
+
 def extract_timeseries_features(
     df: pd.DataFrame,
     *,
@@ -335,6 +541,7 @@ def extract_timeseries_features(
     viability_threshold_pct: float = 80.0,
     do_low_threshold_pct: float = 20.0,
     temp_shift_delta_c: float = 1.0,
+    feed_mode: FeedMode = "auto",
 ) -> TimeseriesExtractionResult:
     """Extract deterministic run-level bioprocess features from a time-series dataframe."""
     if run_id_column not in df.columns:
@@ -343,16 +550,16 @@ def extract_timeseries_features(
         raise KeyError(f"missing time column {time_column!r}")
     if time_unit not in VALID_TIME_UNITS:
         raise ValueError(f"invalid time_unit {time_unit!r}")
+    if feed_mode not in VALID_FEED_MODES:
+        raise ValueError(f"invalid feed_mode {feed_mode!r}")
 
     for sig in signals:
         if sig.signal_kind not in VALID_SIGNAL_KINDS:
             raise ValueError(f"invalid signal_kind {sig.signal_kind!r}")
+        if sig.feed_mode not in VALID_FEED_MODES:
+            raise ValueError(f"invalid feed_mode {sig.feed_mode!r} on signal {sig.raw_name!r}")
         if sig.raw_name not in df.columns:
             raise KeyError(f"missing signal column {sig.raw_name!r}")
-
-    seen_kinds = [s.signal_kind for s in signals]
-    if len(set(seen_kinds)) != len(seen_kinds):
-        raise ValueError("duplicate signal_kind mappings in time-series extraction")
 
     if len(df) == 0:
         return TimeseriesExtractionResult(
@@ -385,9 +592,27 @@ def extract_timeseries_features(
             if len(fin) > 0:
                 run_t0[rid] = float(np.min(fin))
 
-    parsed_signals: dict[SignalKind, np.ndarray] = {}
-    signal_censored_indices: dict[SignalKind, set[int]] = {}
-    signal_counts: dict[SignalKind, dict[str, dict[str, int]]] = {}
+    # Group channels by signal_kind so single-channel kinds keep exact legacy names
+    # while multi-channel kinds (e.g. Feed_A/Feed_B, online/offline pH) also emit
+    # `<feature>__<channel_slug>` columns cleanly.
+    kind_counts: dict[SignalKind, int] = {}
+    for sig in signals:
+        kind_counts[sig.signal_kind] = kind_counts.get(sig.signal_kind, 0) + 1
+
+    used_slugs_by_kind: dict[SignalKind, set[str]] = {}
+    channel_slugs: list[str | None] = []
+    for sig in signals:
+        if kind_counts[sig.signal_kind] > 1:
+            used = used_slugs_by_kind.setdefault(sig.signal_kind, set())
+            channel_slugs.append(
+                channel_slug(sig.raw_name, explicit_name=sig.channel_name, used=used)
+            )
+        else:
+            channel_slugs.append(None)
+
+    parsed_channels: list[np.ndarray] = []
+    channel_censored_indices: list[set[int]] = []
+    channel_counts: list[dict[str, dict[str, int]]] = []
     all_censored: list[dict[str, Any]] = []
     censored_by_run: dict[str, list[dict[str, Any]]] = {}
 
@@ -395,9 +620,9 @@ def extract_timeseries_features(
         vals, cens, cens_idxs, cnts = _parse_signal_series(
             work[sig.raw_name], sig, run_ids, time_days_all, run_t0
         )
-        parsed_signals[sig.signal_kind] = vals
-        signal_censored_indices[sig.signal_kind] = cens_idxs
-        signal_counts[sig.signal_kind] = cnts
+        parsed_channels.append(vals)
+        channel_censored_indices.append(cens_idxs)
+        channel_counts.append(cnts)
         all_censored.extend(cens)
         for item in cens:
             censored_by_run.setdefault(str(item["run_id"]), []).append(item)
@@ -438,163 +663,69 @@ def extract_timeseries_features(
             "duration_d": math.nan if duration_d is None else duration_d,
         }
 
-        def _valid_pair(
-            kind: SignalKind,
-            _idxs: np.ndarray = valid_idxs,
-            _tv: np.ndarray = t_valid,
-        ) -> tuple[np.ndarray, np.ndarray]:
-            arr = parsed_signals[kind][_idxs]
-            mask = np.isfinite(arr)
-            return _tv[mask], arr[mask]
+        primary_ivcd = math.nan
+        primary_titer = math.nan
+        has_vcd = False
+        has_titer = False
+        feed_channel_totals: list[float] = []
+        primary_written: set[SignalKind] = set()
 
-        ivcd_val = math.nan
-        if "vcd" in parsed_signals:
-            tv, vv = _valid_pair("vcd")
-            if len(vv) > 0:
-                peak_idx = int(np.argmax(vv))
-                row["peak_vcd_e6_ml"] = float(vv[peak_idx])
-                row["final_vcd_e6_ml"] = float(vv[-1])
-                row["day_of_peak_vcd_d"] = float(tv[peak_idx])
-            else:
-                row["peak_vcd_e6_ml"] = math.nan
-                row["final_vcd_e6_ml"] = math.nan
-                row["day_of_peak_vcd_d"] = math.nan
-            if len(vv) >= 2 and float(tv[-1]) > float(tv[0]):
-                ivcd_val = _trapezoid(vv, tv)
-            row["ivcd_e6_cell_days_ml"] = ivcd_val
-
-        if "viability" in parsed_signals:
-            tv, vv = _valid_pair("viability")
-            if len(vv) > 0:
-                row["harvest_viability_pct"] = float(vv[-1])
-                row["min_viability_pct"] = float(np.min(vv))
-                row["days_above_viab_threshold_d"] = (
-                    _time_above_threshold_days(tv, vv, viability_threshold_pct)
-                    if len(vv) >= 2
-                    else math.nan
-                )
-            else:
-                row["harvest_viability_pct"] = math.nan
-                row["min_viability_pct"] = math.nan
-                row["days_above_viab_threshold_d"] = math.nan
-
-        if "titer" in parsed_signals:
-            titer_all = parsed_signals["titer"][valid_idxs]
-            _, vv = _valid_pair("titer")
-            final_censored = (
-                len(valid_idxs) > 0
-                and int(valid_idxs[-1]) in signal_censored_indices["titer"]
+        for sig_idx, sig in enumerate(signals):
+            eff_feed_mode = sig.feed_mode if sig.feed_mode != "auto" else feed_mode
+            feats, ivcd_val = _extract_channel_features(
+                sig.signal_kind,
+                raw_vals=parsed_channels[sig_idx],
+                censored_indices=channel_censored_indices[sig_idx],
+                valid_idxs=valid_idxs,
+                t_valid=t_valid,
+                duration_d=duration_d,
+                viability_threshold_pct=viability_threshold_pct,
+                do_low_threshold_pct=do_low_threshold_pct,
+                temp_shift_delta_c=temp_shift_delta_c,
+                feed_mode=eff_feed_mode,
+                raw_name=sig.raw_name,
             )
-            if len(titer_all) > 0 and math.isfinite(float(titer_all[-1])):
-                final_titer = float(titer_all[-1])
-            elif final_censored or len(vv) == 0:
-                final_titer = math.nan
+            slug = channel_slugs[sig_idx]
+            is_primary = sig.signal_kind not in primary_written
+            if is_primary:
+                primary_written.add(sig.signal_kind)
+                if sig.signal_kind == "vcd":
+                    has_vcd = True
+                    primary_ivcd = ivcd_val
+                elif sig.signal_kind == "titer":
+                    has_titer = True
+                    primary_titer = feats.get("harvest_titer_g_l", math.nan)
+
+            if slug is None:
+                row.update(feats)
             else:
-                final_titer = float(vv[-1])
-            row["harvest_titer_g_l"] = final_titer
-            row["max_titer_g_l"] = float(np.max(vv)) if len(vv) > 0 else math.nan
-            row["sty_g_l_day"] = (
-                final_titer / duration_d
-                if math.isfinite(final_titer) and duration_d is not None and duration_d > 0.0
+                for fname, fval in feats.items():
+                    row[f"{fname}__{slug}"] = fval
+                if sig.signal_kind == "feed":
+                    feed_channel_totals.append(feats["cumulative_feed"])
+                elif is_primary:
+                    row.update(feats)
+
+        if kind_counts.get("feed", 0) > 1:
+            finite_feeds = [v for v in feed_channel_totals if math.isfinite(v)]
+            row["cumulative_feed"] = float(sum(finite_feeds)) if finite_feeds else math.nan
+
+        if has_titer and has_vcd:
+            row["qp_pg_cell_day"] = (
+                1000.0 * primary_titer / primary_ivcd
+                if math.isfinite(primary_titer) and math.isfinite(primary_ivcd) and primary_ivcd > 0.0
                 else math.nan
             )
-            if "vcd" in parsed_signals:
-                row["qp_pg_cell_day"] = (
-                    1000.0 * final_titer / ivcd_val
-                    if math.isfinite(final_titer) and math.isfinite(ivcd_val) and ivcd_val > 0.0
-                    else math.nan
-                )
-
-        for simple_kind in ("glucose", "ammonia", "osmolality", "pco2"):
-            if simple_kind in parsed_signals:
-                _, vv = _valid_pair(simple_kind)
-                if len(vv) > 0:
-                    row[f"final_{simple_kind}"] = float(vv[-1])
-                    row[f"max_{simple_kind}"] = float(np.max(vv))
-                    row[f"mean_{simple_kind}"] = float(np.mean(vv))
-                else:
-                    row[f"final_{simple_kind}"] = math.nan
-                    row[f"max_{simple_kind}"] = math.nan
-                    row[f"mean_{simple_kind}"] = math.nan
-
-        if "lactate" in parsed_signals:
-            tv, vv = _valid_pair("lactate")
-            if len(vv) > 0:
-                peak_idx = int(np.argmax(vv))
-                peak_lac = float(vv[peak_idx])
-                final_lac = float(vv[-1])
-                row["final_lactate_g_l"] = final_lac
-                row["peak_lactate_g_l"] = peak_lac
-                row["day_of_peak_lactate_d"] = float(tv[peak_idx])
-                if len(vv) >= 2 and peak_lac > 0.0:
-                    shifted = peak_idx < len(vv) - 1 and final_lac <= 0.8 * peak_lac
-                    row["lactate_shift_detected"] = 1.0 if shifted else 0.0
-                else:
-                    row["lactate_shift_detected"] = math.nan
-            else:
-                row["final_lactate_g_l"] = math.nan
-                row["peak_lactate_g_l"] = math.nan
-                row["day_of_peak_lactate_d"] = math.nan
-                row["lactate_shift_detected"] = math.nan
-
-        if "temperature" in parsed_signals:
-            tv, vv = _valid_pair("temperature")
-            if len(vv) > 0:
-                t0_temp = float(vv[0])
-                tf_temp = float(vv[-1])
-                row["temp_initial_c"] = t0_temp
-                row["temp_final_c"] = tf_temp
-                row["temp_mean_c"] = float(np.mean(vv))
-                shift_day = math.nan
-                if len(vv) >= 2 and (t0_temp - tf_temp) >= temp_shift_delta_c:
-                    for idx_t in range(1, len(vv)):
-                        if (t0_temp - float(vv[idx_t])) >= temp_shift_delta_c:
-                            shift_day = float(tv[idx_t])
-                            break
-                row["temp_shift_day_d"] = shift_day
-            else:
-                row["temp_initial_c"] = math.nan
-                row["temp_final_c"] = math.nan
-                row["temp_mean_c"] = math.nan
-                row["temp_shift_day_d"] = math.nan
-
-        if "ph" in parsed_signals:
-            _, vv = _valid_pair("ph")
-            if len(vv) > 0:
-                ph_min = float(np.min(vv))
-                ph_max = float(np.max(vv))
-                row["ph_mean"] = float(np.mean(vv))
-                row["ph_min"] = ph_min
-                row["ph_max"] = ph_max
-                row["ph_range"] = ph_max - ph_min
-            else:
-                row["ph_mean"] = math.nan
-                row["ph_min"] = math.nan
-                row["ph_max"] = math.nan
-                row["ph_range"] = math.nan
-
-        if "do" in parsed_signals:
-            _, vv = _valid_pair("do")
-            if len(vv) > 0:
-                row["do_mean_pct"] = float(np.mean(vv))
-                row["do_min_pct"] = float(np.min(vv))
-                row["do_frac_below_low"] = float(np.mean(vv < do_low_threshold_pct))
-            else:
-                row["do_mean_pct"] = math.nan
-                row["do_min_pct"] = math.nan
-                row["do_frac_below_low"] = math.nan
-
-        if "feed" in parsed_signals:
-            _, vv = _valid_pair("feed")
-            row["cumulative_feed"] = float(np.sum(np.maximum(vv, 0.0))) if len(vv) > 0 else math.nan
 
         rows_out.append(row)
-        run_sig_counts: dict[str, dict[str, int]] = {
-            str(sig.signal_kind): signal_counts[sig.signal_kind].get(
-                rid, {"numeric": 0, "censored": 0, "missing": 0, "non_numeric": 0}
-            )
-            for sig in signals
-        }
+        default_cnt = {"numeric": 0, "censored": 0, "missing": 0, "non_numeric": 0}
+        run_sig_counts: dict[str, dict[str, int]] = {}
+        for sig_idx, sig in enumerate(signals):
+            cnt = channel_counts[sig_idx].get(rid, default_cnt)
+            if str(sig.signal_kind) not in run_sig_counts:
+                run_sig_counts[str(sig.signal_kind)] = cnt
+            if channel_slugs[sig_idx] is not None:
+                run_sig_counts[f"{sig.signal_kind}:{sig.raw_name}"] = cnt
         provenance_out.append(
             RunTimeseriesProvenance(
                 run_id=rid,
@@ -617,14 +748,17 @@ def extract_timeseries_features(
 
 
 __all__ = [
+    "VALID_FEED_MODES",
     "VALID_SIGNAL_KINDS",
     "VALID_TIME_UNITS",
+    "FeedMode",
     "RunTimeseriesProvenance",
     "SignalKind",
     "SignalMapping",
     "TimeUnit",
     "TimeseriesExtractionResult",
     "canonical_bioprocess_suffix",
+    "channel_slug",
     "convert_bioprocess_value",
     "extract_timeseries_features",
     "is_censored_token",

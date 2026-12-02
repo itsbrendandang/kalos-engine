@@ -10,16 +10,21 @@ import sqlite3
 from typing import Any
 
 REANALYZE_MODE = "reanalyze"
+HARMONIZE_MODE = "harmonize"
 
 
 def job_kind_from_params(params_text: Any) -> str:
-    """`'reanalyze'` or `'analysis'`, from the serialized `params.mode` JSON."""
+    """`'reanalyze'`, `'harmonize'`, or `'analysis'`, from the serialized `params.mode` JSON."""
     try:
         data = json.loads(params_text or "{}")
     except (TypeError, ValueError):
         return "analysis"
-    if isinstance(data, dict) and data.get("mode") == REANALYZE_MODE:
-        return REANALYZE_MODE
+    if isinstance(data, dict):
+        mode = data.get("mode")
+        if mode == REANALYZE_MODE:
+            return REANALYZE_MODE
+        if mode == HARMONIZE_MODE:
+            return HARMONIZE_MODE
     return "analysis"
 
 
@@ -47,4 +52,4 @@ def latest_job_refusal(store: Any, *, tenant: str, campaign_id: str) -> dict[str
     }
 
 
-__all__ = ["REANALYZE_MODE", "job_kind_from_params", "latest_job_refusal"]
+__all__ = ["HARMONIZE_MODE", "REANALYZE_MODE", "job_kind_from_params", "latest_job_refusal"]

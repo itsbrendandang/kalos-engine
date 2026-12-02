@@ -157,6 +157,19 @@
   },
   {
     "method": "GET",
+    "path": "/api/audit/verify",
+    "module": "kalos.api.routers.exports",
+    "endpoint": "verify_audit_chain_route",
+    "scopes": [
+      "read"
+    ],
+    "auth": "required",
+    "in_schema": true,
+    "status_code": null,
+    "response_model": null
+  },
+  {
+    "method": "GET",
     "path": "/api/campaign",
     "module": "kalos.api.routers.campaign_routes",
     "endpoint": "get_campaign",
@@ -363,6 +376,32 @@
     "endpoint": "post_titer_history",
     "scopes": [
       "write"
+    ],
+    "auth": "required",
+    "in_schema": true,
+    "status_code": null,
+    "response_model": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/campaigns/{campaign_id}/export/cmc-package",
+    "module": "kalos.api.routers.exports",
+    "endpoint": "export_cmc_package",
+    "scopes": [
+      "write"
+    ],
+    "auth": "required",
+    "in_schema": true,
+    "status_code": null,
+    "response_model": null
+  },
+  {
+    "method": "GET",
+    "path": "/api/campaigns/{campaign_id}/export/cmc-package/{bundle_id}",
+    "module": "kalos.api.routers.exports",
+    "endpoint": "download_cmc_package",
+    "scopes": [
+      "read"
     ],
     "auth": "required",
     "in_schema": true,

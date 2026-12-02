@@ -18,6 +18,7 @@ import functools
 import html as html_lib
 import json
 import logging
+import math
 from pathlib import Path
 from string import Template
 from typing import Any
@@ -37,6 +38,7 @@ from kalos.ingest.uploads import (
 )
 from kalos.runtime.busy import RETRY_AFTER_SECONDS, AnalysisBusy, run_in_slot
 from kalos.scale.readout import (
+    CANDIDATE,
     MIN_RESIDUALS,
     MIN_RUNG_N_FOR_LICENSE,
     NUMBER,
@@ -88,29 +90,16 @@ def _refusal(check: str, detail: str) -> JSONResponse:
     )
 
 
+_ALLOWED_CANDIDATES = ("v0", "physics_mean", "multi_fidelity", "multi_scale_gp")
+
+
 def _parse_target(raw: str) -> tuple[TargetSpec, str, list[str], dict[str, float] | None]:
     """Parse the `target` form field into `(TargetSpec, target_column,
     process_columns, physics_overrides)`.
 
-    Expected shape:
-        {
-          "scale_L": 7500.0,
-          "agitation_rpm": 150.0,
-          "airflow_L_per_min": 300.0,
-          "target_column": "titer_g_per_L",
-          "process_params": {"ph_setpoint": 7.0, "temperature_C": 37.0},
-          "physics_overrides": {"power_number": 6.0}   // optional
-        }
-
-    `agitation_rpm`/`airflow_L_per_min` are OPTIONAL keys: whether they are
-    actually required depends on the uploaded sheet, not the target JSON -
-    `kalos.scale.readout.gate` raises `ValueError` (surfaced below as a 422
-    `invalid_target`) naming whichever is missing only when the sheet
-    records both columns (the "physics" feature set).
-
-    `process_columns` is taken from `process_params`' keys - the same set
-    `kalos.scale.readout.gate` requires to match exactly, so there is only
-    one place a caller names the process parameters.
+    Supports both numeric process parameters and categorical string labels
+    (such as `clone`) inside `process_params`, as well as optional top-level
+    `clone`.
     """
     try:
         data = json.loads(raw)
@@ -128,6 +117,33 @@ def _parse_target(raw: str) -> tuple[TargetSpec, str, list[str], dict[str, float
     if not isinstance(process_params, dict) or not process_params:
         raise _TargetJsonError(f"{_ERR_INVALID_TARGET}: 'process_params' must be a non-empty object")
 
+    parsed_params: dict[str, float | str] = {}
+    for k, v in process_params.items():
+        key = str(k)
+        if isinstance(v, bool):
+            raise _TargetJsonError(f"{_ERR_INVALID_TARGET}: process_params[{key!r}] must not be a boolean")
+        if isinstance(v, (int, float)):
+            fval = float(v)
+            if not math.isfinite(fval):
+                raise _TargetJsonError(f"{_ERR_INVALID_TARGET}: process_params[{key!r}] must be finite")
+            parsed_params[key] = fval
+        elif isinstance(v, str):
+            stripped = v.strip()
+            if not stripped:
+                raise _TargetJsonError(f"{_ERR_INVALID_TARGET}: process_params[{key!r}] must not be blank")
+            parsed_params[key] = stripped
+        else:
+            raise _TargetJsonError(
+                f"{_ERR_INVALID_TARGET}: process_params[{key!r}] must be a number or string label"
+            )
+
+    raw_clone = data.get("clone")
+    clone_val: str | None = None
+    if raw_clone is not None:
+        if not isinstance(raw_clone, str) or not raw_clone.strip():
+            raise _TargetJsonError(f"{_ERR_INVALID_TARGET}: 'clone' must be a non-empty string")
+        clone_val = raw_clone.strip()
+
     physics_overrides = data.get("physics_overrides")
     if physics_overrides is not None and not isinstance(physics_overrides, dict):
         raise _TargetJsonError(f"{_ERR_INVALID_TARGET}: 'physics_overrides' must be an object")
@@ -137,9 +153,10 @@ def _parse_target(raw: str) -> tuple[TargetSpec, str, list[str], dict[str, float
     try:
         target = TargetSpec(
             scale_L=float(data["scale_L"]),
-            process_params={str(k): float(v) for k, v in process_params.items()},
+            process_params=parsed_params,
             agitation_rpm=float(raw_agitation) if raw_agitation is not None else None,
             airflow_L_per_min=float(raw_airflow) if raw_airflow is not None else None,
+            clone=clone_val,
         )
     except (TypeError, ValueError) as exc:
         raise _TargetJsonError(f"{_ERR_INVALID_TARGET}: {exc}") from exc
@@ -147,6 +164,23 @@ def _parse_target(raw: str) -> tuple[TargetSpec, str, list[str], dict[str, float
     target_column = str(data["target_column"])
     process_columns = list(target.process_params)
     return target, target_column, process_columns, physics_overrides
+
+
+def _resolve_candidate(raw_target: str, query_candidate: str | None) -> str:
+    candidate = query_candidate
+    if candidate is None:
+        try:
+            data = json.loads(raw_target)
+            if isinstance(data, dict) and data.get("candidate") is not None:
+                candidate = str(data["candidate"])
+        except json.JSONDecodeError:
+            candidate = None
+    chosen = candidate if candidate is not None else CANDIDATE
+    if chosen not in _ALLOWED_CANDIDATES:
+        raise _TargetJsonError(
+            f"{_ERR_INVALID_TARGET}: candidate must be one of {list(_ALLOWED_CANDIDATES)}"
+        )
+    return chosen
 
 
 # --- HTML rendering ----------------------------------------------------------- #
@@ -202,7 +236,14 @@ def _target_inputs_section(readout: dict[str, Any]) -> str:
         ("Airflow", airflow_text),
     ]
     for name, value in inputs["process_params"].items():
-        rows.append((name, _fmt_sig4(value)))
+        rendered = (
+            _fmt_sig4(value)
+            if isinstance(value, (int, float)) and not isinstance(value, bool)
+            else str(value)
+        )
+        rows.append((name, rendered))
+    if inputs.get("clone") is not None and "clone" not in inputs["process_params"]:
+        rows.append(("clone", str(inputs["clone"])))
     kvs = "".join(_kv(k, v) for k, v in rows)
     return f'<h2>Target inputs</h2><div class="grid">{kvs}</div>'
 
@@ -515,11 +556,19 @@ def _wants_json(accept: str | None) -> bool:
     return json_q > 0 and json_q > _accept_q(accept, _HTML_MEDIA)
 
 
-async def _readout_response(file: UploadFile, target: str, principal: Principal, *, as_json: bool) -> Response:
+async def _readout_response(
+    file: UploadFile,
+    target: str,
+    principal: Principal,
+    *,
+    as_json: bool,
+    candidate: str | None = None,
+) -> Response:
     """Shared body of the HTML and JSON readout routes: identical parsing,
     caps, analysis slot, and refusal envelopes; only the 200 body differs."""
     try:
         target_spec, target_column, process_columns, physics_overrides = _parse_target(target)
+        chosen_candidate = _resolve_candidate(target, candidate)
     except _TargetJsonError as exc:
         return _refusal("invalid_target", str(exc))
 
@@ -538,6 +587,12 @@ async def _readout_response(file: UploadFile, target: str, principal: Principal,
         return JSONResponse({"error": _ERR_PARSE, "code": "parse_error"}, status_code=400)
 
     try:
+        build_kwargs: dict[str, Any] = {
+            "physics_overrides": physics_overrides,
+            "raw_bytes": raw,
+        }
+        if chosen_candidate != CANDIDATE:
+            build_kwargs["candidate"] = chosen_candidate
         readout = await run_in_slot(
             functools.partial(
                 build_readout,
@@ -545,8 +600,7 @@ async def _readout_response(file: UploadFile, target: str, principal: Principal,
                 target_column,
                 process_columns,
                 target_spec,
-                physics_overrides=physics_overrides,
-                raw_bytes=raw,
+                **build_kwargs,
             ),
             tenant=principal.tenant,
         )
@@ -574,6 +628,7 @@ async def scale_readout(
     file: UploadFile = File(...),
     target: str = Form(...),
     format: str | None = Query(default=None),  # noqa: A002 - public query parameter name
+    candidate: str | None = Query(default=None),
     principal: Principal = Depends(require_scope(WRITE)),
 ) -> Response:
     """Upload a multi-scale run sheet plus a target JSON, get back the
@@ -586,7 +641,7 @@ async def scale_readout(
     if format is not None and format not in ("json", "html"):
         return JSONResponse({"error": _ERR_INVALID_FORMAT, "code": "invalid_format"}, status_code=400)
     as_json = format == "json" or (format is None and _wants_json(request.headers.get("accept")))
-    response = await _readout_response(file, target, principal, as_json=as_json)
+    response = await _readout_response(file, target, principal, as_json=as_json, candidate=candidate)
     response.headers["Vary"] = "Accept"
     return response
 
@@ -595,11 +650,12 @@ async def scale_readout(
 async def scale_readout_json(
     file: UploadFile = File(...),
     target: str = Form(...),
+    candidate: str | None = Query(default=None),
     principal: Principal = Depends(require_scope(WRITE)),
 ) -> Response:
     """The JSON readout at its own path (same inputs, scope, caps, slot, and
     refusals as `POST /api/scale/readout`). Stateless (D6)."""
-    return await _readout_response(file, target, principal, as_json=True)
+    return await _readout_response(file, target, principal, as_json=True, candidate=candidate)
 
 
 __all__ = ["INTENDED_USE_STATEMENT", "render_readout_html", "router"]

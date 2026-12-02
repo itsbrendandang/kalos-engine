@@ -68,7 +68,7 @@ a number baked into a comparison.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, fields
 from datetime import UTC
 from typing import Any, Literal
@@ -76,6 +76,7 @@ from typing import Any, Literal
 import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
+from scipy.stats import spearmanr
 
 from kalos import __version__ as ENGINE_VERSION
 from kalos.core.conformal import conformal_interval, q_from_residuals
@@ -94,7 +95,12 @@ from .transfer import (
     DEFAULT_SCALE_FEATURE_CONFIG,
     ScaleFeatureConfig,
     ScaleUpTransferModel,
-    build_feature_matrix,
+    build_category_maps,
+    encode_feature_matrix,
+    infer_categorical_columns,
+)
+from .transfer import (
+    build_feature_matrix as build_feature_matrix,
 )
 
 # --- named constants (every one of these is printed in the readout's ----- #
@@ -164,9 +170,10 @@ class TargetSpec:
     """
 
     scale_L: float
-    process_params: dict[str, float]
+    process_params: dict[str, float | str]
     agitation_rpm: float | None = None
     airflow_L_per_min: float | None = None
+    clone: str | None = None
 
     def to_frame(self, config: ScaleFeatureConfig) -> pd.DataFrame:
         """A single-row frame in the shape `build_feature_matrix` expects.
@@ -177,7 +184,9 @@ class TargetSpec:
         omitting them keeps this frame honest about what was actually
         supplied rather than writing a value that is silently unused.
         """
-        row = dict(self.process_params)
+        row: dict[str, Any] = dict(self.process_params)
+        if self.clone is not None and "clone" not in row:
+            row["clone"] = self.clone
         row[config.scale_column] = self.scale_L
         if self.agitation_rpm is not None:
             row[config.agitation_column] = self.agitation_rpm
@@ -290,9 +299,32 @@ def gate(
             target_ratio=None,
         )
 
+    cat_cols = set(infer_categorical_columns(df, process_columns, config))
+    for col in process_columns:
+        val = target.process_params[col]
+        if col in cat_cols:
+            if not isinstance(val, str) or not val.strip():
+                raise ValueError(f"target.process_params[{col!r}] must be a non-empty string label")
+        else:
+            if isinstance(val, bool) or not isinstance(val, (int, float)) or not np.isfinite(float(val)):
+                raise ValueError(f"target.process_params[{col!r}] must be a finite number")
+
     n_total = len(df)
-    numeric = df[required].apply(pd.to_numeric, errors="coerce")
+    numeric_cols = [c for c in required if c not in cat_cols]
+    numeric = df[numeric_cols].apply(pd.to_numeric, errors="coerce")
     finite_mask = np.isfinite(numeric.to_numpy(dtype=float)).all(axis=1)
+    for col in cat_cols:
+        col_ok = np.array(
+            [
+                v is not None
+                and not (isinstance(v, float) and not np.isfinite(v))
+                and not pd.isna(v)
+                and bool(str(v).strip())
+                for v in df[col].tolist()
+            ],
+            dtype=bool,
+        )
+        finite_mask = finite_mask & col_ok
     n_dropped = int((~finite_mask).sum())
     dropped_fraction = (n_dropped / n_total) if n_total else 1.0
     clean_df = df.loc[finite_mask].reset_index(drop=True)
@@ -419,6 +451,7 @@ def ladder(
     bounds: NDArray[np.float64],
     *,
     config: ScaleFeatureConfig = DEFAULT_SCALE_FEATURE_CONFIG,
+    candidate: str = CANDIDATE,
 ) -> LadderResult:
     """Nested leave-last-scale-out ladder over `df`'s distinct scales.
 
@@ -465,7 +498,14 @@ def ladder(
 
         sub = df.loc[train_mask | df[scale_col].round(6).eq(k)]
         report = leave_one_scale_out_report(
-            sub, target_column, process_columns, config=config, bounds=bounds, include_oof=True, held_out_scales=[k]
+            sub,
+            target_column,
+            process_columns,
+            config=config,
+            bounds=bounds,
+            candidate=candidate,
+            include_oof=True,
+            held_out_scales=[k],
         )
         if not report["per_scale"]:
             skipped.append(SkippedRung(scale_L=k, reason="fold guard skipped this scale (too few rows)"))
@@ -561,8 +601,10 @@ def _can_license(rung: RungResult) -> bool:
 def decide(
     ladder_result: LadderResult,
     requested_ratio: float,
-    target_process_params: dict[str, float],
-    trained_param_ranges: dict[str, tuple[float, float]],
+    target_process_params: Mapping[str, float | str],
+    trained_param_ranges: Mapping[str, tuple[float, float]],
+    *,
+    trained_categorical_levels: Mapping[str, set[str]] | None = None,
 ) -> DecisionResult:
     """The decision table (design doc step 6). Process parameters are
     checked against the trained range separately from the scale axis - the
@@ -608,12 +650,17 @@ def decide(
         )
     assert reference_ratio is not None  # no refusal reasons implies a licensing rung
 
-    out_of_range = sorted(
-        name
-        for name, value in target_process_params.items()
-        if name in trained_param_ranges
-        and not (trained_param_ranges[name][0] <= value <= trained_param_ranges[name][1])
-    )
+    cat_levels = trained_categorical_levels or {}
+    out_of_range_set: set[str] = set()
+    for name, value in target_process_params.items():
+        if name in trained_param_ranges and isinstance(value, (int, float)) and not isinstance(value, bool):
+            lo, hi = trained_param_ranges[name]
+            if not (lo <= float(value) <= hi):
+                out_of_range_set.add(name)
+        elif name in cat_levels:
+            if str(value).strip() not in cat_levels[name]:
+                out_of_range_set.add(name)
+    out_of_range = sorted(out_of_range_set)
 
     reasons: list[str] = []
     warn = False
@@ -810,20 +857,285 @@ def build_backtest(ladder_result: LadderResult) -> dict[str, Any]:
     }
 
 
-def build_divergence(ladder_result: LadderResult) -> dict[str, Any]:
-    """Flag held-out scales whose measured performance diverges from what
-    the model trained on smaller scales predicted (see `DIVERGENCE_RULE`).
-    Never estimates a band from too few residuals: such a scale's
-    `outside_band` is `None` with `band_unavailable_reason`."""
-    if not ladder_result.rungs:
+CLONE_SCALE_SPEARMAN_WARN = 0.5
+CLONE_SCALE_SPEARMAN_CRITICAL = 0.0
+_CLONE_COL_CANDIDATES = ("clone", "strain", "cell_line")
+
+
+def _resolve_clone_column(df: pd.DataFrame, clone_column: str | None) -> str | None:
+    if clone_column and clone_column in df.columns:
+        return clone_column
+    lower_map = {str(c).lower(): str(c) for c in df.columns}
+    if clone_column and clone_column.lower() in lower_map:
+        return lower_map[clone_column.lower()]
+    for cand in _CLONE_COL_CANDIDATES:
+        if cand in df.columns:
+            return cand
+        if cand in lower_map:
+            return lower_map[cand]
+    return None
+
+
+def compute_clone_scale_divergence(
+    df: pd.DataFrame,
+    *,
+    target_column: str,
+    scale_column: str = "scale_L",
+    clone_column: str = "clone",
+    maximize: bool = True,
+) -> dict[str, Any]:
+    """Compute Clone x Scale rank-reversal divergence metrics when multiple
+    clones span multiple scales.
+
+    For each pair of scales ``(s_small, s_large)`` with ``s_small < s_large``
+    sharing at least 2 clones, computes:
+      - Spearman rank correlation of per-clone mean target across the two scales;
+      - inverted top-clone detection (whether the #1 clone at ``s_small`` loses
+        #1 rank to another shared clone at ``s_large``);
+      - structured divergence flags and severity (critical when Spearman < 0 or
+        top clone inverts; warning when 0 <= Spearman < 0.5).
+    """
+    resolved_clone = _resolve_clone_column(df, clone_column)
+    if resolved_clone is None or scale_column not in df.columns or target_column not in df.columns:
         return {
+            "available": False,
+            "reason": "no clone column spanning scales",
+            "diverges": False,
+            "critical": False,
+            "min_spearman": None,
+            "top_clone_inverted": False,
+            "clones": [],
+            "scales_L": [],
+            "scale_pairs": [],
+            "codes": [],
+            "flags": [],
+            "summary": None,
+        }
+
+    scales_num = pd.to_numeric(df[scale_column], errors="coerce").to_numpy(dtype=float)
+    targets_num = pd.to_numeric(df[target_column], errors="coerce").to_numpy(dtype=float)
+    raw_clones = df[resolved_clone].tolist()
+
+    grouped: dict[float, dict[str, list[float]]] = {}
+    all_clones: set[str] = set()
+    for sc, tgt, raw_c in zip(scales_num, targets_num, raw_clones, strict=True):
+        if not (np.isfinite(sc) and sc > 0 and np.isfinite(tgt)):
+            continue
+        if raw_c is None or (isinstance(raw_c, float) and not np.isfinite(raw_c)):
+            continue
+        try:
+            if pd.isna(raw_c):  # type: ignore[call-overload]
+                continue
+        except (TypeError, ValueError):
+            pass
+        c_lbl = str(raw_c).strip()
+        if not c_lbl:
+            continue
+        s_key = _scale_key(float(sc))
+        grouped.setdefault(s_key, {}).setdefault(c_lbl, []).append(float(tgt))
+        all_clones.add(c_lbl)
+
+    multi_clone_scales = sorted(s for s, by_c in grouped.items() if len(by_c) >= 2)
+    if len(multi_clone_scales) < 2 or len(all_clones) < 2:
+        return {
+            "available": False,
+            "reason": "fewer than 2 scales with at least 2 clones each",
+            "diverges": False,
+            "critical": False,
+            "min_spearman": None,
+            "top_clone_inverted": False,
+            "clones": sorted(all_clones),
+            "scales_L": multi_clone_scales,
+            "scale_pairs": [],
+            "codes": [],
+            "flags": [],
+            "summary": None,
+        }
+
+    means_by_scale: dict[float, dict[str, float]] = {
+        s: {c: float(np.mean(vals)) for c, vals in grouped[s].items()}
+        for s in multi_clone_scales
+    }
+
+    scale_pairs: list[dict[str, Any]] = []
+    flags: list[dict[str, Any]] = []
+    spearman_vals: list[float] = []
+    any_inverted = False
+    any_diverges = False
+    any_critical = False
+    all_codes: list[str] = []
+
+    def _best_clone(m: dict[str, float], shared: list[str]) -> str:
+        if maximize:
+            return max(shared, key=lambda c: (m[c], c))
+        return min(shared, key=lambda c: (m[c], c))
+
+    for i in range(len(multi_clone_scales)):
+        for j in range(i + 1, len(multi_clone_scales)):
+            s_small = multi_clone_scales[i]
+            s_large = multi_clone_scales[j]
+            m_small = means_by_scale[s_small]
+            m_large = means_by_scale[s_large]
+            shared = sorted(set(m_small) & set(m_large))
+            if len(shared) < 2:
+                continue
+
+            vals_small = np.array([m_small[c] for c in shared], dtype=float)
+            vals_large = np.array([m_large[c] for c in shared], dtype=float)
+            if np.ptp(vals_small) == 0 or np.ptp(vals_large) == 0:
+                rho: float | None = None
+            else:
+                stat = spearmanr(vals_small, vals_large).statistic
+                rho = float(stat) if np.isfinite(stat) else None
+            if rho is not None:
+                spearman_vals.append(rho)
+
+            top_small = _best_clone(m_small, shared)
+            top_large = _best_clone(m_large, shared)
+            if maximize:
+                strict_small = m_small[top_small] > m_small[top_large] + 1e-12
+                strict_large = m_large[top_large] > m_large[top_small] + 1e-12
+            else:
+                strict_small = m_small[top_small] < m_small[top_large] - 1e-12
+                strict_large = m_large[top_large] < m_large[top_small] - 1e-12
+            inverted = bool(top_small != top_large and strict_small and strict_large)
+
+            pair_codes: list[str] = []
+            if rho is not None and rho < CLONE_SCALE_SPEARMAN_WARN:
+                pair_codes.append("clone_scale_rank_reversal")
+            if inverted:
+                pair_codes.append("top_clone_inverted")
+
+            pair_critical = bool(
+                inverted or (rho is not None and rho < CLONE_SCALE_SPEARMAN_CRITICAL)
+            )
+            pair_diverges = bool(pair_codes)
+            any_inverted = any_inverted or inverted
+            any_diverges = any_diverges or pair_diverges
+            any_critical = any_critical or pair_critical
+            for c in pair_codes:
+                if c not in all_codes:
+                    all_codes.append(c)
+
+            pair_entry = {
+                "small_scale_L": s_small,
+                "large_scale_L": s_large,
+                "shared_clones": shared,
+                "spearman": round(rho, 6) if rho is not None else None,
+                "top_clone_small": top_small,
+                "top_clone_large": top_large,
+                "top_clone_inverted": inverted,
+                "small_means": {c: round(m_small[c], 6) for c in shared},
+                "large_means": {c: round(m_large[c], 6) for c in shared},
+                "diverges": pair_diverges,
+                "critical": pair_critical,
+                "codes": pair_codes,
+            }
+            scale_pairs.append(pair_entry)
+            if pair_diverges:
+                flags.append(
+                    {
+                        "code": "top_clone_inverted" if inverted else "clone_scale_rank_reversal",
+                        "codes": pair_codes,
+                        "severity": "critical" if pair_critical else "warning",
+                        "small_scale_L": s_small,
+                        "large_scale_L": s_large,
+                        "spearman": pair_entry["spearman"],
+                        "top_clone_small": top_small,
+                        "top_clone_large": top_large,
+                        "top_clone_inverted": inverted,
+                        "message": (
+                            f"Clone x Scale divergence between {s_small:g} L and {s_large:g} L: "
+                            f"top clone shifted from {top_small} to {top_large}"
+                            + (f" (Spearman rho={rho:.2f})" if rho is not None else "")
+                            if inverted
+                            else f"Clone x Scale rank reversal between {s_small:g} L and {s_large:g} L "
+                            f"(Spearman rho={rho:.2f})"
+                        ),
+                    }
+                )
+
+    if not scale_pairs:
+        return {
+            "available": False,
+            "reason": "no pair of scales shares at least 2 clones",
+            "diverges": False,
+            "critical": False,
+            "min_spearman": None,
+            "top_clone_inverted": False,
+            "clones": sorted(all_clones),
+            "scales_L": multi_clone_scales,
+            "scale_pairs": [],
+            "codes": [],
+            "flags": [],
+            "summary": None,
+        }
+
+    min_rho = round(min(spearman_vals), 6) if spearman_vals else None
+    summary: str | None = None
+    if flags:
+        summary = "; ".join(f["message"] for f in flags)
+
+    return {
+        "available": True,
+        "diverges": any_diverges,
+        "critical": any_critical,
+        "min_spearman": min_rho,
+        "top_clone_inverted": any_inverted,
+        "clones": sorted(all_clones),
+        "scales_L": multi_clone_scales,
+        "scale_pairs": scale_pairs,
+        "codes": all_codes,
+        "flags": flags,
+        "summary": summary,
+    }
+
+
+def build_divergence(
+    ladder_result: LadderResult,
+    *,
+    clean_df: pd.DataFrame | None = None,
+    target_column: str | None = None,
+    scale_column: str = "scale_L",
+    clone_column: str = "clone",
+) -> dict[str, Any]:
+    """Flag held-out scales whose measured performance diverges from what
+    the model trained on smaller scales predicted (see `DIVERGENCE_RULE`),
+    and compute Clone x Scale rank-reversal divergence when multiple clones
+    span scales in `clean_df`."""
+    clone_scale: dict[str, Any] | None = None
+    if clean_df is not None and target_column is not None:
+        clone_scale = compute_clone_scale_divergence(
+            clean_df,
+            target_column=target_column,
+            scale_column=scale_column,
+            clone_column=clone_column,
+        )
+
+    if not ladder_result.rungs:
+        out_empty: dict[str, Any] = {
             "computed": False,
             "reason": "no backtest rung could be formed, so there is no smaller-scale prediction to compare against",
             "rule": DIVERGENCE_RULE,
         }
+        if clone_scale is not None:
+            out_empty["clone_scale"] = clone_scale
+            out_empty["clone_scale_diverges"] = bool(clone_scale["diverges"])
+        return out_empty
+
     by_scale: dict[float, list[dict[str, float]]] = {}
     for row in ladder_result.oof_rows:
         by_scale.setdefault(_scale_key(row["scale_L"]), []).append(row)
+
+    clone_codes_by_large_scale: dict[float, list[str]] = {}
+    if clone_scale is not None and clone_scale.get("diverges"):
+        for pair in clone_scale.get("scale_pairs", []):
+            if pair.get("diverges"):
+                lkey = _scale_key(float(pair["large_scale_L"]))
+                bucket = clone_codes_by_large_scale.setdefault(lkey, [])
+                for c in pair.get("codes", []):
+                    if c not in bucket:
+                        bucket.append(c)
 
     per_scale: list[dict[str, Any]] = []
     flags: list[dict[str, Any]] = []
@@ -849,6 +1161,9 @@ def build_divergence(ladder_result: LadderResult) -> dict[str, Any]:
             codes.append("outside_backtest_band")
         if not rung.beats_both and not rung.too_few_to_judge:
             codes.append("did_not_beat_baselines")
+        for c in clone_codes_by_large_scale.get(key, []):
+            if c not in codes:
+                codes.append(c)
         entry = {
             "scale_L": rung.scale_L,
             "n": rung.n,
@@ -867,7 +1182,17 @@ def build_divergence(ladder_result: LadderResult) -> dict[str, Any]:
         per_scale.append(entry)
         if codes:
             flags.append({"scale_L": rung.scale_L, "codes": codes})
-    return {"computed": True, "rule": DIVERGENCE_RULE, "flags": flags, "per_scale": per_scale}
+
+    out: dict[str, Any] = {
+        "computed": True,
+        "rule": DIVERGENCE_RULE,
+        "flags": flags,
+        "per_scale": per_scale,
+    }
+    if clone_scale is not None:
+        out["clone_scale"] = clone_scale
+        out["clone_scale_diverges"] = bool(clone_scale["diverges"])
+    return out
 
 
 # --- physics assumption provenance ------------------------------------------- #
@@ -962,21 +1287,17 @@ def _build_physics_config(
 def _normalize_provenance(
     df: pd.DataFrame,
     target_column: str,
+    *,
+    categorical_columns: Sequence[str] = (),
 ) -> tuple[pd.DataFrame, NormalizationPlan, str, str]:
     """Run `kalos.normalize`'s offline plan/apply flow over the raw upload
     for provenance and unit resolution, and return a working frame with the
     ORIGINAL column names restored.
 
-    `offline_plan`/`apply_plan` canonicalize every kept column's name to
-    lowercase snake_case (e.g. `scale_L` -> `scale_l`), which would break
-    every literal column-name match `kalos.scale` makes (`scale_L`,
-    `agitation_rpm`, `airflow_L_per_min` are exact-cased constants). Rather
-    than rename the physics pipeline, this renames the plan's OWN output
-    back to each column's raw name, so the pipeline sees the original
-    literal names with any genuine unit conversion / numeric coercion the
-    plan actually did already applied. The plan JSON and the normalized
-    frame's hash (see `build_readout`) are taken from the plan's untouched
-    output, matching what a client re-running normalization would get.
+    Categorical columns (such as `clone`, which `offline_plan` may tag as
+    `freetext` or `group` and drop/hash) are restored from `df` untouched
+    onto `working` so downstream modeling and Clone x Scale divergence keep
+    their exact string labels.
     """
     plan = offline_plan(df, target_column=target_column)
     result = apply_plan(df, plan)
@@ -986,6 +1307,13 @@ def _normalize_provenance(
         if p.canonical_name is not None and p.canonical_name in result.frame.columns
     }
     working = result.frame.rename(columns=rename_back)
+    preserve = set(categorical_columns)
+    for col in df.columns:
+        if str(col).lower() in _CLONE_COL_CANDIDATES and not pd.api.types.is_numeric_dtype(df[col]):
+            preserve.add(str(col))
+    for col in preserve:
+        if col in df.columns:
+            working[col] = df[col].values
     normalized_csv = result.frame.to_csv(index=False)
     return working, plan, normalized_csv, plan.to_json()
 
@@ -1106,7 +1434,31 @@ def build_readout(
     though nothing in this pipeline currently draws randomness (the GP fit
     and the ladder's leave-one-scale-out splits are both deterministic).
     """
-    working_df, plan, normalized_csv, plan_json = _normalize_provenance(df, target_column)
+    effective_process_columns = list(process_columns)
+    effective_target = target
+    if (
+        target.clone is not None
+        and "clone" in df.columns
+        and "clone" not in effective_process_columns
+    ):
+        effective_process_columns.append("clone")
+        effective_target = TargetSpec(
+            scale_L=target.scale_L,
+            process_params={**target.process_params, "clone": target.clone},
+            agitation_rpm=target.agitation_rpm,
+            airflow_L_per_min=target.airflow_L_per_min,
+            clone=target.clone,
+        )
+
+    cat_hint_cols = [
+        col
+        for col in effective_process_columns
+        if isinstance(effective_target.process_params.get(col), str)
+        or (col in df.columns and not pd.api.types.is_numeric_dtype(df[col]))
+    ]
+    working_df, plan, normalized_csv, plan_json = _normalize_provenance(
+        df, target_column, categorical_columns=cat_hint_cols
+    )
 
     missing_physics_inputs = [
         name
@@ -1120,7 +1472,9 @@ def build_readout(
 
     working_config, physics_assumptions = _build_physics_config(physics_overrides, feature_set=feature_set)
 
-    gate_result = gate(working_df, target_column, process_columns, target, config=working_config)
+    gate_result = gate(
+        working_df, target_column, effective_process_columns, effective_target, config=working_config
+    )
 
     provenance: dict[str, Any] = {
         "engine_version": ENGINE_VERSION,
@@ -1159,10 +1513,11 @@ def build_readout(
         "feature_set": feature_set,
         "missing_physics_inputs": missing_physics_inputs,
         "target_inputs": {
-            "scale_L": target.scale_L,
-            "agitation_rpm": target.agitation_rpm,
-            "airflow_L_per_min": target.airflow_L_per_min,
-            "process_params": dict(target.process_params),
+            "scale_L": effective_target.scale_L,
+            "agitation_rpm": effective_target.agitation_rpm,
+            "airflow_L_per_min": effective_target.airflow_L_per_min,
+            "process_params": dict(effective_target.process_params),
+            **({"clone": effective_target.clone} if effective_target.clone is not None else {}),
         },
         "physics_assumptions": physics_assumptions,
         "provenance": provenance,
@@ -1198,23 +1553,51 @@ def build_readout(
     # explicit bounds spanning training AND target - the SAME box for the
     # ladder backtest and the final fit (R2-9 in the design's decision
     # ledger), so the backtested model and the deployed model agree.
-    X_train, _ = build_feature_matrix(clean_df, list(process_columns), working_config)
-    X_target, _ = build_feature_matrix(target.to_frame(working_config), list(process_columns), working_config)
+    cat_cols = infer_categorical_columns(clean_df, effective_process_columns, working_config)
+    cat_maps = build_category_maps(clean_df, cat_cols) if cat_cols else {}
+    X_train, _, _, _ = encode_feature_matrix(
+        clean_df, effective_process_columns, working_config, category_maps=cat_maps
+    )
+    X_target, _, _, _ = encode_feature_matrix(
+        effective_target.to_frame(working_config),
+        effective_process_columns,
+        working_config,
+        category_maps=cat_maps,
+    )
     bounds = np.vstack(
         [np.minimum(X_train.min(axis=0), X_target.min(axis=0)), np.maximum(X_train.max(axis=0), X_target.max(axis=0))]
     )
 
-    ladder_result = ladder(clean_df, target_column, process_columns, bounds, config=working_config)
+    ladder_result = ladder(
+        clean_df,
+        target_column,
+        effective_process_columns,
+        bounds,
+        config=working_config,
+        candidate=candidate,
+    )
 
+    cat_col_set = set(cat_cols)
     trained_param_ranges = {
-        col: (float(clean_df[col].min()), float(clean_df[col].max())) for col in process_columns
+        col: (float(clean_df[col].min()), float(clean_df[col].max()))
+        for col in effective_process_columns
+        if col not in cat_col_set
     }
-    decision_result = decide(ladder_result, target_ratio, target.process_params, trained_param_ranges)
+    trained_categorical_levels = {
+        col: set(cat_maps[col]) for col in cat_cols if col in cat_maps
+    }
+    decision_result = decide(
+        ladder_result,
+        target_ratio,
+        effective_target.process_params,
+        trained_param_ranges,
+        trained_categorical_levels=trained_categorical_levels,
+    )
     # F10: the target's mixing and aeration (P/V, tip speed, gas velocity, vvm,
     # kLa) against the measured runs' range. Outside -> a warning; far outside
     # on P/V, vvm or kLa -> a refusal (kalos/scale/physics_range.py). Applied on
     # top of the ladder decision: it can only make the answer more cautious.
-    physics = check_physics_range(clean_df, target, working_config)
+    physics = check_physics_range(clean_df, effective_target, working_config)
     base["physics_range"] = physics
     if physics["decision"] == "refuse" and decision_result.decision != REFUSAL:
         decision_result = DecisionResult(
@@ -1237,6 +1620,32 @@ def build_readout(
             out_of_range_params=decision_result.out_of_range_params,
         )
 
+    divergence = build_divergence(
+        ladder_result,
+        clean_df=clean_df,
+        target_column=target_column,
+        scale_column=working_config.scale_column,
+    )
+    clone_scale_div = divergence.get("clone_scale") or {}
+    if clone_scale_div.get("diverges") and clone_scale_div.get("summary"):
+        div_msg = str(clone_scale_div["summary"])
+        if decision_result.decision in (NUMBER, NUMBER_WITH_WARNING):
+            decision_result = DecisionResult(
+                decision=NUMBER_WITH_WARNING,
+                reasons=[*decision_result.reasons, div_msg],
+                reference_ratio=decision_result.reference_ratio,
+                requested_ratio=decision_result.requested_ratio,
+                out_of_range_params=decision_result.out_of_range_params,
+            )
+        else:
+            decision_result = DecisionResult(
+                decision=decision_result.decision,
+                reasons=[*decision_result.reasons, div_msg],
+                reference_ratio=decision_result.reference_ratio,
+                requested_ratio=decision_result.requested_ratio,
+                out_of_range_params=decision_result.out_of_range_params,
+            )
+
     base["decision"] = decision_result.decision
     base["reasons"] = decision_result.reasons
     base["rungs"] = [r.__dict__ for r in ladder_result.rungs]
@@ -1253,19 +1662,23 @@ def build_readout(
     }
     base["scale_points"] = build_scale_points(clean_df, target_column, ladder_result, working_config)
     base["max_trained_scale_L"] = float(np.round(clean_df[working_config.scale_column].to_numpy(dtype=float), 6).max())
-    base["extrapolation"] = extrapolation_statement(target.scale_L, base["max_trained_scale_L"])
+    base["extrapolation"] = extrapolation_statement(effective_target.scale_L, base["max_trained_scale_L"])
     base["backtest"] = build_backtest(ladder_result)
-    base["divergence"] = build_divergence(ladder_result)
+    base["divergence"] = divergence
 
     if decision_result.decision in (REFUSAL, NUMBER_WITH_WARNING):
-        base["data_plan"] = _build_data_plan(ladder_result, decision_result, target.scale_L, clean_df, working_config)
+        base["data_plan"] = _build_data_plan(
+            ladder_result, decision_result, effective_target.scale_L, clean_df, working_config
+        )
 
     if decision_result.decision == REFUSAL:
         return base
 
-    model = ScaleUpTransferModel(list(process_columns), target_column, working_config, candidate=candidate)
+    model = ScaleUpTransferModel(
+        effective_process_columns, target_column, working_config, candidate=candidate
+    )
     model.fit(clean_df, bounds=bounds)
-    mean, _std = model.predict(target.to_frame(working_config))
+    mean, _std = model.predict(effective_target.to_frame(working_config))
     q = q_from_residuals(ladder_result.residuals, alpha=ALPHA)
 
     prediction = float(mean[0])
@@ -1304,6 +1717,7 @@ __all__ = [
     "build_divergence",
     "build_readout",
     "build_scale_points",
+    "compute_clone_scale_divergence",
     "decide",
     "format_liters_plain",
     "gate",
