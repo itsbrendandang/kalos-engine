@@ -19,9 +19,10 @@ from kalos.analysis.parts.intervals import (
 )
 from kalos.analysis.run import _analyze
 from kalos.core.surrogate import Surrogate
+from kalos.ingest.uploads import UploadRejected
 
 
-def _tobit_lod_sheet(seed: int = 17) -> tuple[pd.DataFrame, float]:
+def _tobit_lod_sheet(seed: int = 17, *, numeric_only: bool = False) -> tuple[pd.DataFrame, float]:
     """Synthetic CHO run sheet where high temperature crashes titer below LOD."""
     rng = np.random.default_rng(seed)
     n = 28
@@ -39,7 +40,10 @@ def _tobit_lod_sheet(seed: int = 17) -> tuple[pd.DataFrame, float]:
     titer_cells: list[object] = []
     for idx, (val, crashed) in enumerate(zip(true_titer, is_crash)):
         if crashed:
-            titer_cells.append("<LOD" if idx % 2 == 0 else f"<{lod}")
+            if numeric_only:
+                titer_cells.append(f"<{lod}")
+            else:
+                titer_cells.append("<LOD" if idx % 2 == 0 else f"<{lod}")
         else:
             titer_cells.append(round(float(max(val, lod + 0.2)), 3))
     df = pd.DataFrame({
@@ -50,31 +54,74 @@ def _tobit_lod_sheet(seed: int = 17) -> tuple[pd.DataFrame, float]:
     return df, lod
 
 
-def test_tobit_lod_rows_retained_and_modeled(tmp_path: Path) -> None:
-    """<LOD and <0.4 target rows are preserved and modeled via WarpedSparseGP Tobit."""
-    df, _lod = _tobit_lod_sheet()
-    n_cens = sum(1 for v in df["titer_g_l"] if isinstance(v, str))
-    assert n_cens >= 4
+def test_tobit_lod_rows_retained_and_modeled(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Tobit requires opt-in flag + explicit numeric LOD; symbolic-only <LOD without lod is excluded."""
+    df_mixed, lod = _tobit_lod_sheet()
+    n_cens_total = sum(1 for v in df_mixed["titer_g_l"] if isinstance(v, str))
+    n_sym = sum(1 for v in df_mixed["titer_g_l"] if v == "<LOD")
+    n_num = n_cens_total - n_sym
+    assert n_cens_total >= 4 and n_sym >= 1 and n_num >= 1
 
-    res = _analyze(df, target="titer_g_l", cache_dir=tmp_path)
-    assert res["n"] == len(df)
+    # Default (flag OFF): censored rows are excluded cleanly and never alter default outputs.
+    monkeypatch.delenv("KALOS_TOBIT_CENSORED", raising=False)
+    monkeypatch.delenv("KALOS_FRONTIER_ENGINE", raising=False)
+    res_off = _analyze(df_mixed, target="titer_g_l", cache_dir=tmp_path)
+    assert res_off["n_censored_excluded"] == n_cens_total
+    assert "censored_modeling" not in res_off
+
+    # With KALOS_TOBIT_CENSORED=1 and NO explicit setup.lod, symbolic-only <LOD cells are excluded
+    # with explicit location/reason (no LOD/2 invention), while explicit numeric <0.4 cells are modeled.
+    monkeypatch.setenv("KALOS_TOBIT_CENSORED", "1")
+    res_no_lod = _analyze(df_mixed, target="titer_g_l", cache_dir=tmp_path)
+    assert res_no_lod["n_censored_modeled"] == n_num
+    assert res_no_lod["n_censored_excluded"] == n_sym
+    unm = res_no_lod["data_drops"]["unmodelable_censored_cells"]
+    assert len(unm) == n_sym
+    assert all(entry["reason"] == "symbolic_censored_without_numeric_lod" for entry in unm)
+
+    # With explicit setup={"lod": lod}, both symbolic <LOD and numeric <0.4 rows are modeled cleanly.
+    res = _analyze(df_mixed, target="titer_g_l", setup={"lod": lod}, cache_dir=tmp_path)
+    assert res["n"] == len(df_mixed)
     assert res["n_censored_excluded"] == 0
-    assert res["n_censored_modeled"] == n_cens
-    assert res["data_drops"]["censored_rows_modeled"] == n_cens
+    assert res["n_censored_modeled"] == n_cens_total
+    assert res["data_drops"]["censored_rows_modeled"] == n_cens_total
     assert res["data_drops"]["censored_rows_excluded"] == 0
     assert res["censored_modeling"]["modeled"] is True
     assert res["censored_modeling"]["surrogate"] == "warped_sparse_gp_tobit"
+    assert res["censored_modeling"]["calibration_basis"] == "uncensored_model_held_out"
+    assert res["interval_method"]["coverage_basis"] == "uncensored_model_held_out"
+    assert res["reliability"]["cv_metric_basis"] == "uncensored_rows_standard_gp"
+    assert res["verdict"]["calibration_basis"] == "uncensored_model_held_out"
     assert res["model_diagnostics"]["surrogate_kind"] == "warped_sparse_gp"
-    assert res["model_diagnostics"]["n_censored"] == n_cens
+    assert res["model_diagnostics"]["n_censored"] == n_cens_total
 
     # Proposals should stay out of the high-temp (<LOD crash) region (> 38 C).
     assert len(res["proposals"]) >= 1
     temps = [float(p["recipe"]["temp_c"]) for p in res["proposals"]]
     assert np.mean(temps) < 38.0
+    for p in res["proposals"]:
+        for iv in p["intervals"]:
+            if iv.get("method") != "gp_posterior":
+                assert iv["coverage_basis"] == "uncensored_model_held_out"
+
+    # MIN_FIT_ROWS uncensored guard holds when Tobit is OFF even with censored rows present.
+    small_df = pd.DataFrame({
+        "ph": [6.7, 6.8, 7.0, 7.1, 6.9, 7.2, 6.6],
+        "temp_c": [33.0, 34.0, 35.0, 39.0, 39.5, 40.0, 40.5],
+        "titer_g_l": [3.2, 3.5, 3.8, "<0.4", "<0.4", "<0.4", "<0.4"],
+    }).astype(object)
+    monkeypatch.setenv("KALOS_TOBIT_CENSORED", "0")
+    with pytest.raises(UploadRejected, match="at least 6"):
+        _analyze(small_df, target="titer_g_l", cache_dir=tmp_path)
 
 
-def test_tobit_falls_back_cleanly_with_categorical_or_right_censored(tmp_path: Path) -> None:
+def test_tobit_falls_back_cleanly_with_categorical_or_right_censored(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """Categorical features or right-censored (>100) values fall back without crashing."""
+    monkeypatch.setenv("KALOS_TOBIT_CENSORED", "1")
     df, _ = _tobit_lod_sheet(seed=21)
     df["medium"] = ["M1", "M2", "M3", "M1"] * (len(df) // 4)
     res = _analyze(df, target="titer_g_l", cache_dir=tmp_path)
@@ -85,8 +132,10 @@ def test_tobit_falls_back_cleanly_with_categorical_or_right_censored(tmp_path: P
     assert len(res["proposals"]) >= 1
 
 
-def test_hierarchical_batch_gp_recovers_batch_offsets(tmp_path: Path) -> None:
-    """Batch column metadata is preserved and HierarchicalBatchGP recovers batch offsets."""
+def test_hierarchical_batch_gp_recovers_batch_offsets(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Opt-in HierarchicalBatchGP recovers batch offsets and labels CV metric basis explicitly."""
     rng = np.random.default_rng(101)
     batch_offsets = {"B1": -2.8, "B2": 0.2, "B3": 3.1, "B4": -0.9}
     rows: list[dict[str, object]] = []
@@ -104,12 +153,22 @@ def test_hierarchical_batch_gp_recovers_batch_offsets(tmp_path: Path) -> None:
                 "titer_g_l": round(y, 3),
             })
     df = pd.DataFrame(rows)
+
+    # Default (flag OFF): HierarchicalBatchGP is not applied.
+    monkeypatch.delenv("KALOS_HIERARCHICAL_BATCH_GP", raising=False)
+    res_off = _analyze(df, target="titer_g_l", cache_dir=tmp_path)
+    assert "batch_modeling" not in res_off
+
+    monkeypatch.setenv("KALOS_HIERARCHICAL_BATCH_GP", "1")
     res = _analyze(df, target="titer_g_l", cache_dir=tmp_path)
 
     assert "batch_modeling" in res
     bm = res["batch_modeling"]
     assert bm["applied"] is True
     assert bm["batch_column"] == "batch"
+    assert bm["cv_metric_basis"] in ("within_batch_spearman", "grouped_cv_spearman")
+    assert res["cv_metric_basis"] == bm["cv_metric_basis"]
+    assert res["reliability"]["cv_metric_basis"] == bm["cv_metric_basis"]
     assert res["model_diagnostics"]["surrogate_kind"] == "hierarchical_batch_gp"
     assert bm["batch_vs_assay_share"] > 0.50
     vd = bm["variance_decomposition"]

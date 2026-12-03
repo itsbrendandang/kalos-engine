@@ -71,7 +71,7 @@ STRAIN_KEYS = ("strain_column", "strain_policy", "strain_level", "covariates")
 STRAIN_POLICIES = ("fixed", "factor")
 MAX_CLONE_LABEL_CHARS = 64
 MAX_COVARIATES = 32
-CQA_KEYS = ("cqa_constraints", "operating_bounds", "multi_objective")
+CQA_KEYS = ("cqa_constraints", "multi_objective", "lod", "cqa_min_prob")
 MAX_CQA_CONSTRAINTS = 16
 
 SIGN_CONVENTION = (
@@ -287,45 +287,23 @@ def _normalize_cqa_and_operating(raw: Mapping[str, Any]) -> dict[str, Any]:
         if normalized_cqa:
             out["cqa_constraints"] = normalized_cqa
 
-    ob_raw = raw.get("operating_bounds")
-    if ob_raw is not None:
-        if not isinstance(ob_raw, Mapping):
-            raise SetupInvalid("invalid_setup", "operating_bounds must be an object")
-        if len(ob_raw) > MAX_BOUND_FEATURES:
-            raise SetupInvalid(
-                "invalid_setup",
-                f"operating_bounds may name at most {MAX_BOUND_FEATURES} entries",
-            )
-        normalized_ob: dict[str, dict[str, float | None]] = {}
-        for k, (name, spec) in enumerate(sorted(ob_raw.items(), key=lambda kv: str(kv[0]))):
-            where = f"operating_bounds entry {k + 1}"
-            fname = _feature_name(name, where)
-            if isinstance(spec, Mapping):
-                if set(spec) - {"lo", "hi"}:
-                    raise SetupInvalid("invalid_setup", f"{where} may only set lo and hi")
-                lo_r, hi_r = spec.get("lo"), spec.get("hi")
-            elif isinstance(spec, Sequence) and not isinstance(spec, (str, bytes)) and len(spec) == 2:
-                lo_r, hi_r = spec[0], spec[1]
-            else:
-                raise SetupInvalid(
-                    "invalid_setup", f"{where} must be {{lo?, hi?}} or [lo, hi]"
-                )
-            lo_v = _number(lo_r, f"{where} lo") if lo_r is not None else None
-            hi_v = _number(hi_r, f"{where} hi") if hi_r is not None else None
-            if lo_v is None and hi_v is None:
-                raise SetupInvalid("invalid_bounds", f"{where}: at least one of lo or hi must be set")
-            if lo_v is not None and hi_v is not None and not lo_v < hi_v:
-                raise SetupInvalid("invalid_bounds", f"{where}: lo must be strictly less than hi")
-            normalized_ob[fname] = {"lo": lo_v, "hi": hi_v}
-        if normalized_ob:
-            out["operating_bounds"] = normalized_ob
-
     mo_raw = raw.get("multi_objective")
     if mo_raw is not None:
         if not isinstance(mo_raw, bool):
             raise SetupInvalid("invalid_setup", "multi_objective must be a boolean")
         if mo_raw:
             out["multi_objective"] = True
+    lod_raw = raw.get("lod")
+    if lod_raw is not None:
+        out["lod"] = _number(lod_raw, "lod")
+    min_prob_raw = raw.get("cqa_min_prob")
+    if min_prob_raw is not None:
+        mp = _number(min_prob_raw, "cqa_min_prob")
+        if not (0.0 < mp <= 1.0):
+            raise SetupInvalid(
+                "invalid_setup", "cqa_min_prob must be strictly greater than 0 and at most 1"
+            )
+        out["cqa_min_prob"] = mp
     return out
 
 
@@ -635,11 +613,10 @@ def _validate_cqa_and_operating_against_dataset(
     doc: Mapping[str, Any], ctx: DatasetContext
 ) -> None:
     fix = {"continuous_features": list(ctx.continuous)}
-    cont, cats = set(ctx.continuous), set(ctx.categorical)
+    cats = set(ctx.categorical)
     columns = set(ctx.columns)
     bounded_inputs = {
         *(doc.get("bounds") or {}).keys(),
-        *(doc.get("operating_bounds") or {}).keys(),
         *{
             k
             for row in (doc.get("linear_constraints") or [])
@@ -670,19 +647,6 @@ def _validate_cqa_and_operating_against_dataset(
                 "name CQA columns exactly as in the sheet header",
                 fix,
             )
-    for k, (name, ob) in enumerate((doc.get("operating_bounds") or {}).items()):
-        if name in cont:
-            observed = ctx.ranges.get(name)
-            if observed is not None:
-                lo = observed[0] if ob.get("lo") is None else max(float(ob["lo"]), observed[0])
-                hi = observed[1] if ob.get("hi") is None else min(float(ob["hi"]), observed[1])
-                if not hi > lo:
-                    raise SetupInvalid(
-                        "bounds_outside_data",
-                        f"operating_bounds entry {k + 1} does not overlap the observed range",
-                        "widen the bound to overlap `feature_ranges`",
-                        fix,
-                    )
 
 
 def _validate_strain_against_dataset(doc: Mapping[str, Any], ctx: DatasetContext) -> None:
@@ -738,10 +702,12 @@ def analysis_setup(doc: Mapping[str, Any]) -> dict[str, Any]:
             out[key] = list(doc[key]) if key == "covariates" else doc[key]
     if "cqa_constraints" in doc:
         out["cqa_constraints"] = [dict(c) for c in doc["cqa_constraints"]]
-    if "operating_bounds" in doc:
-        out["operating_bounds"] = {k: dict(v) for k, v in doc["operating_bounds"].items()}
     if "multi_objective" in doc:
         out["multi_objective"] = bool(doc["multi_objective"])
+    if "lod" in doc:
+        out["lod"] = float(doc["lod"])
+    if "cqa_min_prob" in doc:
+        out["cqa_min_prob"] = float(doc["cqa_min_prob"])
     return out
 
 
@@ -775,7 +741,6 @@ class SetupPlan:
     refusal: dict[str, Any] | None = None
     n_dropped: int = 0
     cqa_constraints: list[dict[str, Any]] = field(default_factory=list)
-    operating_bounds_applied: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     @property
     def minimize(self) -> bool:
@@ -838,10 +803,6 @@ class SetupPlan:
         }
         if self.cqa_constraints:
             out["cqa_constraints"] = [dict(c) for c in self.cqa_constraints]
-        if self.operating_bounds_applied:
-            out["operating_bounds_applied"] = {
-                k: dict(v) for k, v in self.operating_bounds_applied.items()
-            }
         return out
 
     def result_fields(self) -> dict[str, Any]:
@@ -992,41 +953,6 @@ def plan_setup(
                          exc.what_would_fix_it)
             plan.linear_constraints = []
     plan.cqa_constraints = [dict(c) for c in (setup.get("cqa_constraints") or [])]
-    seen_cqa_cols = {str(c["column"]) for c in plan.cqa_constraints}
-    for name, ob in (setup.get("operating_bounds") or {}).items():
-        if isinstance(ob, Mapping):
-            lo_r, hi_r = ob.get("lo"), ob.get("hi")
-        elif isinstance(ob, Sequence) and not isinstance(ob, (str, bytes)) and len(ob) == 2:
-            lo_r, hi_r = ob[0], ob[1]
-        else:
-            continue
-        if name in pos and name not in cats:
-            j = pos[name]
-            olo, ohi = float(box[0, j]), float(box[1, j])
-            lo = olo if lo_r is None else max(float(lo_r), olo)
-            hi = ohi if hi_r is None else min(float(hi_r), ohi)
-            if not hi > lo:
-                plan._refuse(
-                    "bounds_outside_data",
-                    "an operating_bounds entry does not overlap the observed range of its "
-                    "feature in this sheet",
-                    "widen the bound to overlap `feature_ranges`",
-                )
-                continue
-            box[0, j], box[1, j] = lo, hi
-            plan.operating_bounds_applied[name] = {
-                "requested": [None if lo_r is None else float(lo_r), None if hi_r is None else float(hi_r)],
-                "applied": [lo, hi],
-            }
-        elif name != target and name not in cats and name not in seen_cqa_cols:
-            if lo_r is not None or hi_r is not None:
-                plan.cqa_constraints.append({
-                    "column": str(name),
-                    "lower": None if lo_r is None else float(lo_r),
-                    "upper": None if hi_r is None else float(hi_r),
-                    "hard": True,
-                })
-                seen_cqa_cols.add(str(name))
     return plan
 
 
@@ -1067,10 +993,6 @@ def anonymize_setup_block(block: Mapping[str, Any], alias: Any) -> dict[str, Any
             if isinstance(c, Mapping) and c.get("column") is not None else c
             for c in out["cqa_constraints"]
         ]
-    if isinstance(out.get("operating_bounds_applied"), Mapping):
-        out["operating_bounds_applied"] = {
-            alias(str(k)): v for k, v in out["operating_bounds_applied"].items()
-        }
     return out
 
 

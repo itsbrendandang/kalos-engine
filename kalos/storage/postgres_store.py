@@ -10,8 +10,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
+import re
 import time
+import unicodedata
 import uuid
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
@@ -69,6 +72,244 @@ class PostgresCampaignConflict(PostgresStoreError):
 
 class PostgresReasonRequired(PostgresStoreError):
     """A result correction requires a non-empty reason."""
+
+
+class PostgresGateNotFound(LookupError):
+    """The gate key is not a stage in the campaign's current definitions."""
+
+
+class PostgresDecisionLimitReached(RuntimeError):
+    """The campaign already holds MAX_DECISIONS_PER_CAMPAIGN gate decisions."""
+
+
+class PostgresGateValidationError(ValueError):
+    """A gate decision input failed validation."""
+
+    def __init__(self, code: str, reason: str) -> None:
+        super().__init__(reason)
+        self.code = code
+        self.reason = reason
+
+
+class PostgresGateBlockedError(RuntimeError):
+    """A `go` decision was rejected because critical blockers exist without override=True."""
+
+    def __init__(
+        self,
+        *,
+        gate: str,
+        blockers: list[dict[str, Any]],
+        divergence_flags: list[dict[str, Any]],
+    ) -> None:
+        super().__init__(
+            f"gate {gate} has unresolved blockers or critical Clone x Scale divergence"
+        )
+        self.gate = gate
+        self.blockers = blockers
+        self.divergence_flags = divergence_flags
+
+
+_PG_DEFAULT_STAGES: tuple[dict[str, Any], ...] = (
+    {"key": "S1", "label": "HT media screen", "min_L": None, "max_L": None, "nominal_L": None},
+    {"key": "S2", "label": "HT microbioreactor", "min_L": 0.0001, "max_L": 0.003, "nominal_L": None},
+    {"key": "S3", "label": "Flask", "min_L": 0.05, "max_L": 0.25, "nominal_L": None},
+    {"key": "S4", "label": "Bench bioreactor", "min_L": 0.5, "max_L": 1.0, "nominal_L": None},
+    {"key": "S5", "label": "Bioreactor", "min_L": 2.0, "max_L": 50.0, "nominal_L": [2.0, 10.0, 50.0]},
+    {"key": "S6", "label": "Data package and handoff", "min_L": None, "max_L": None, "nominal_L": None},
+)
+_GATE_DECISIONS = ("go", "no_go", "pending")
+_MAX_DECISIONS_PER_CAMPAIGN = 1000
+_MAX_GATE_NOTE_CHARS = 2000
+_NOTE_FORBIDDEN_CATS = {"Cc", "Cf", "Cs", "Zl", "Zp"}
+_NOTE_ALLOWED_CTRL = {"\n", "\r", "\t"}
+_MAX_DRIFT_DROP = 0.20
+_MAX_DRIFT_SLOPE_BY_AGE_KIND: dict[str, float] = {"passage": -0.015, "pdl": -0.005}
+_VOL_RE = re.compile(r"^\s*([0-9]+(?:\.[0-9]+)?)\s*(uL|µL|ul|mL|ml|L|l|liter|liters)\s*$")
+_VOL_MULT = {"uL": 1e-6, "µL": 1e-6, "ul": 1e-6, "mL": 1e-3, "ml": 1e-3, "L": 1.0, "l": 1.0, "liter": 1.0, "liters": 1.0}
+
+
+def _tenant_audit_lock_key(tenant: str) -> int:
+    """Return a deterministic signed 64-bit integer advisory lock key scoped to `tenant`."""
+    digest = hashlib.sha256(f"kalos:audit:{tenant}".encode()).digest()
+    return int.from_bytes(digest[:8], byteorder="big", signed=True)
+
+
+def _canonical_setting_json(doc: Mapping[str, Any]) -> str:
+    return json.dumps(doc, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
+
+def _check_gate_text(value: object, *, field_name: str, empty_code: str, invalid_code: str) -> str:
+    if not isinstance(value, str):
+        raise PostgresGateValidationError(empty_code, f"{field_name} is required")
+    cleaned = value.strip()
+    if not cleaned:
+        raise PostgresGateValidationError(empty_code, f"{field_name} must be non-empty")
+    if len(cleaned) > _MAX_GATE_NOTE_CHARS:
+        raise PostgresGateValidationError(invalid_code, f"{field_name} must be at most {_MAX_GATE_NOTE_CHARS} characters")
+    for ch in cleaned:
+        if ch in _NOTE_ALLOWED_CTRL:
+            continue
+        if unicodedata.category(ch) in _NOTE_FORBIDDEN_CATS:
+            raise PostgresGateValidationError(invalid_code, f"{field_name} contains forbidden control characters")
+    return cleaned
+
+
+def _pg_num(value: Any) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    v = float(value)
+    return v if math.isfinite(v) else None
+
+
+def _pg_extract_volume_L(rec: Mapping[str, Any]) -> float | None:
+    for k in ("scale_L", "volume_L", "reactor_volume_L"):
+        v = _pg_num(rec.get(k))
+        if v is not None and v > 0:
+            return v
+    raw = rec.get("scale") or rec.get("scale_label") or rec.get("vessel")
+    if isinstance(raw, str):
+        m = _VOL_RE.match(raw)
+        if m:
+            val = float(m.group(1)) * _VOL_MULT[m.group(2)]
+            if math.isfinite(val) and val > 0:
+                return val
+    return None
+
+
+def _evaluate_pg_gate_blockers(
+    analysis: Mapping[str, Any] | None,
+    *,
+    stage: Mapping[str, Any] | None,
+    state: Mapping[str, Any] | None,
+    titer_history: list[tuple[Any, ...]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Compute critical/warning gate blockers for `record_gate_decision` without upward imports."""
+    blockers: list[dict[str, Any]] = []
+    divergence_flags: list[dict[str, Any]] = []
+
+    if isinstance(analysis, Mapping):
+        strain = analysis.get("strain_block")
+        if isinstance(strain, Mapping) and strain.get("available"):
+            not_sep: set[str] = set()
+            confounded: list[str] = []
+            disagreed: set[str] = set()
+            for ref in strain.get("refusals") or []:
+                if isinstance(ref, Mapping) and ref.get("code") == "clone_effect_not_separable":
+                    lv = ref.get("level")
+                    if isinstance(lv, str) and lv.strip():
+                        not_sep.add(lv.strip())
+            for lvl in strain.get("levels") or []:
+                if not isinstance(lvl, Mapping):
+                    continue
+                lbl = str(lvl.get("label") or "").strip()
+                for flag in lvl.get("flags") or []:
+                    if not isinstance(flag, str):
+                        continue
+                    if flag.startswith("clone_confounded_with:") and lbl:
+                        not_sep.add(lbl)
+                        col_name = flag.split(":", 1)[1].strip()
+                        if col_name and col_name not in confounded:
+                            confounded.append(col_name)
+                    elif flag == "clone_effect_methods_disagree" and lbl:
+                        disagreed.add(lbl)
+            if confounded or not_sep:
+                blockers.append({
+                    "code": "strain_confounded",
+                    "severity": "critical",
+                    "source": "strain_block",
+                    "message": "Clone effect is confounded / not separable across design blocks",
+                    "detail": {"confounded_with": confounded, "clones": sorted(not_sep)},
+                })
+            if disagreed:
+                blockers.append({
+                    "code": "strain_effect_methods_disagree",
+                    "severity": "critical",
+                    "source": "strain_block",
+                    "message": "Clone effect estimation methods disagree in sign",
+                    "detail": {"clones": sorted(disagreed)},
+                })
+
+        clone_scale: Mapping[str, Any] | None = None
+        for cand_div in (
+            analysis.get("divergence"),
+            (analysis.get("scale_readout") or {}).get("divergence")
+            if isinstance(analysis.get("scale_readout"), Mapping)
+            else None,
+        ):
+            if isinstance(cand_div, Mapping) and isinstance(cand_div.get("clone_scale"), Mapping):
+                clone_scale = cand_div["clone_scale"]
+                break
+        if clone_scale is not None:
+            divergence_flags = list(clone_scale.get("flags") or [])
+            if clone_scale.get("diverges"):
+                sev = "critical" if clone_scale.get("critical") else "warning"
+                codes = clone_scale.get("codes") or ["clone_scale_rank_reversal"]
+                blockers.append({
+                    "code": "top_clone_inverted" if clone_scale.get("top_clone_inverted") else codes[0],
+                    "severity": sev,
+                    "source": "scale_readout",
+                    "message": str(clone_scale.get("summary") or "Clone x Scale divergence detected"),
+                })
+
+    # Passage / PDL drift on clone_titer_history (grouped per scale_label so cross-scale titer shifts do not mix)
+    superseded = {
+        int(r[7]) for r in titer_history if len(r) > 7 and r[7] is not None and not isinstance(r[7], bool)
+    }
+    grouped: dict[tuple[str, str, str, str | None], dict[float, list[float]]] = {}
+    for row in titer_history:
+        rid, label, basis, val_raw, unit, age_kind, age_raw, _prev = row[:8]
+        raw_sl = row[8] if len(row) > 8 else None
+        scale_label = raw_sl.strip() if isinstance(raw_sl, str) and raw_sl.strip() else None
+        if rid in superseded:
+            continue
+        age_v = _pg_num(age_raw)
+        val_v = _pg_num(val_raw)
+        if (
+            not isinstance(label, str)
+            or not label.strip()
+            or not isinstance(basis, str)
+            or age_kind not in _MAX_DRIFT_SLOPE_BY_AGE_KIND
+            or age_v is None
+            or val_v is None
+        ):
+            continue
+        v_norm = float(val_v) / 1000.0 if (basis == "harvest_titer" and unit == "mg/L") else float(val_v)
+        grouped.setdefault((label.strip(), basis, str(age_kind), scale_label), {}).setdefault(
+            round(float(age_v), 6), []
+        ).append(v_norm)
+
+    flagged_clones: set[str] = set()
+    for (label, _basis, age_kind, _scale_lbl), by_age in sorted(
+        grouped.items(), key=lambda it: (it[0][0], it[0][1], it[0][2], it[0][3] or "")
+    ):
+        if len(by_age) < 2:
+            continue
+        ages = sorted(by_age)
+        vals = [sum(by_age[a]) / len(by_age[a]) for a in ages]
+        mean_a = sum(ages) / len(ages)
+        mean_v = sum(vals) / len(vals)
+        denom = sum((a - mean_a) ** 2 for a in ages)
+        if denom <= 0:
+            continue
+        slope = sum((a - mean_a) * (v - mean_v) for a, v in zip(ages, vals)) / denom
+        start_v = vals[0]
+        baseline = abs(start_v) if abs(start_v) > 1e-12 else 1.0
+        rel_drop = (start_v - vals[-1]) / baseline
+        rel_slope = slope / baseline
+        if slope < 0.0 and (rel_drop >= _MAX_DRIFT_DROP or rel_slope <= _MAX_DRIFT_SLOPE_BY_AGE_KIND[age_kind]):
+            flagged_clones.add(label)
+    if flagged_clones:
+        blockers.append({
+            "code": "clone_passage_drift",
+            "severity": "critical",
+            "source": "clone_titer_history",
+            "message": f"Unacceptable passage/PDL productivity drift detected for clone(s): {', '.join(sorted(flagged_clones))}",
+            "detail": {"clones": sorted(flagged_clones)},
+        })
+
+    # Also check stage max_L scoped runs in state for simple clone-scale top inversion if needed
+    _ = (stage, state)
+    return blockers, divergence_flags
 
 
 def _validate_campaign_id(campaign_id: object) -> str:
@@ -621,6 +862,8 @@ class PostgresCampaignRepo:
         c_outcome = _clip(outcome, 64)
         c_request_id = _clip(request_id, 128)
 
+        lock_key = _tenant_audit_lock_key(tenant)
+        cur.execute("SELECT pg_advisory_xact_lock(%s)", (lock_key,))
         cur.execute(
             "SELECT detail FROM audit_log WHERE tenant = %s ORDER BY id DESC LIMIT 1 FOR UPDATE",
             (tenant,),
@@ -1009,7 +1252,7 @@ class PostgresCampaignStore:
         if kind not in ("setup", "stages"):
             raise ValueError("unknown settings kind")
         self._check(tenant, campaign_id)
-        blob = json.dumps(value, sort_keys=True, allow_nan=False)
+        blob = _canonical_setting_json(value)
         if len(blob) > MAX_SETTING_JSON_CHARS:
             raise PostgresStoreError(f"settings document exceeds {MAX_SETTING_JSON_CHARS} characters")
         now = float(self._clock())
@@ -1025,11 +1268,14 @@ class PostgresCampaignStore:
                 (campaign_id, tenant, kind),
             )
             prev_row = cur.fetchone()
-            prev_sha = (
-                hashlib.sha256(prev_row[0].encode("utf-8")).hexdigest()
-                if prev_row is not None and isinstance(prev_row[0], str)
-                else None
-            )
+            prev_sha: str | None = None
+            if prev_row is not None and isinstance(prev_row[0], str):
+                try:
+                    prev_obj = json.loads(prev_row[0])
+                    prev_canon = _canonical_setting_json(prev_obj) if isinstance(prev_obj, Mapping) else prev_row[0]
+                except ValueError:
+                    prev_canon = prev_row[0]
+                prev_sha = hashlib.sha256(prev_canon.encode("utf-8")).hexdigest()
             new_sha = hashlib.sha256(blob.encode("utf-8")).hexdigest()
             cur.execute(
                 "INSERT INTO campaign_settings (campaign_id, tenant, kind, value, updated_at, updated_by) "
@@ -1117,25 +1363,131 @@ class PostgresCampaignStore:
         evidence: list[Mapping[str, Any]] | None = None,
         decided_by: str | None = None,
         auth_method: str | None = None,
+        override: bool = False,
+        override_reason: str | None = None,
     ) -> dict[str, Any]:
         self._check(tenant, campaign_id)
+        if decision not in _GATE_DECISIONS:
+            raise PostgresGateValidationError(
+                "invalid_decision", f"decision must be one of {_GATE_DECISIONS}"
+            )
+        clean_note = _check_gate_text(
+            note, field_name="note", empty_code="note_required", invalid_code="invalid_note"
+        )
+        clean_override_reason = (
+            _check_gate_text(
+                override_reason,
+                field_name="override_reason",
+                empty_code="override_reason_required",
+                invalid_code="invalid_override_reason",
+            )
+            if override
+            else None
+        )
+        ev_items = list(evidence or [])
         now = float(self._clock())
-        ev_json = json.dumps(list(evidence or []), sort_keys=True)
         who = _clip(decided_by, 256)
         method = _clip(auth_method, 64)
+        ack_blockers: list[str] = []
         with self._txn(write=True) as cur:
             row = PostgresCampaignRepo.fetch_campaign_row(cur, tenant, campaign_id)
             if row is None:
                 raise PostgresCampaignNotFound()
             if row.archived_at is not None:
                 raise PostgresCampaignArchived()
+
+            cur.execute(
+                "SELECT value FROM campaign_settings WHERE campaign_id = %s AND tenant = %s AND kind = %s",
+                (campaign_id, tenant, "stages"),
+            )
+            st_row = cur.fetchone()
+            stages_list: list[dict[str, Any]] = list(_PG_DEFAULT_STAGES)
+            if st_row is not None and isinstance(st_row[0], str):
+                try:
+                    parsed_st = json.loads(st_row[0])
+                    if isinstance(parsed_st, Mapping) and isinstance(parsed_st.get("stages"), list):
+                        stages_list = [s for s in parsed_st["stages"] if isinstance(s, dict) and s.get("key")]
+                except ValueError:
+                    pass
+            stage_by_key = {str(s["key"]): s for s in stages_list}
+            if gate not in stage_by_key:
+                raise PostgresGateNotFound(f"unknown gate: {gate}")
+
+            cur.execute(
+                "SELECT COUNT(*) FROM gate_decisions WHERE tenant = %s AND campaign_id = %s",
+                (tenant, campaign_id),
+            )
+            cnt_row = cur.fetchone()
+            existing_count = int(cnt_row[0]) if cnt_row is not None else 0
+            if existing_count >= _MAX_DECISIONS_PER_CAMPAIGN:
+                raise PostgresDecisionLimitReached(
+                    f"campaign has reached the limit of {_MAX_DECISIONS_PER_CAMPAIGN} gate decisions"
+                )
+
+            if decision == "go":
+                cur.execute(
+                    "SELECT state FROM analyses WHERE campaign_id = %s AND tenant = %s",
+                    (campaign_id, tenant),
+                )
+                an_row = cur.fetchone()
+                analysis_doc: dict[str, Any] | None = None
+                if an_row is not None and isinstance(an_row[0], str):
+                    try:
+                        parsed_an = json.loads(an_row[0])
+                        if isinstance(parsed_an, dict):
+                            analysis_doc = parsed_an
+                    except ValueError:
+                        analysis_doc = None
+                cur.execute(
+                    "SELECT id, label, basis, value, unit, age_kind, age_value, previous_id, scale_label "
+                    "FROM clone_titer_history WHERE tenant = %s AND campaign_id = %s ORDER BY id ASC",
+                    (tenant, campaign_id),
+                )
+                titer_rows = list(cur.fetchall() or [])
+                blockers, div_flags = _evaluate_pg_gate_blockers(
+                    analysis_doc,
+                    stage=stage_by_key[gate],
+                    state=row.state(),
+                    titer_history=titer_rows,
+                )
+                critical_blockers = [b for b in blockers if b.get("severity") == "critical"]
+                if critical_blockers and not override:
+                    raise PostgresGateBlockedError(
+                        gate=gate,
+                        blockers=critical_blockers,
+                        divergence_flags=div_flags,
+                    )
+                if override:
+                    ack_blockers = [str(b["code"]) for b in critical_blockers if b.get("code")]
+
+            if override:
+                ev_json = json.dumps(
+                    {
+                        "items": ev_items,
+                        "override": True,
+                        "override_reason": clean_override_reason,
+                        "acknowledged_blockers": ack_blockers,
+                    },
+                    sort_keys=True,
+                    separators=(",", ":"),
+                    allow_nan=False,
+                )
+            else:
+                ev_json = json.dumps(ev_items, sort_keys=True, separators=(",", ":"), allow_nan=False)
+
             cur.execute(
                 "INSERT INTO gate_decisions (tenant, campaign_id, gate, decision, note, evidence, "
                 "decided_by, auth_method, decided_at) "
                 "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
-                (tenant, campaign_id, gate, decision, note, ev_json, who, method, now),
+                (tenant, campaign_id, gate, decision, clean_note, ev_json, who, method, now),
             )
             row_id = int(cur.fetchone()[0])
+            detail = (
+                f"gate={gate};decision={decision};evidence={len(ev_items)};"
+                f"override={1 if override else 0};id={row_id}"
+            )
+            if ack_blockers:
+                detail += f";ack={','.join(ack_blockers)}"
             PostgresCampaignRepo.insert_audit_row(
                 cur,
                 tenant=tenant,
@@ -1146,18 +1498,22 @@ class PostgresCampaignStore:
                 campaign_id=campaign_id,
                 job_id=None,
                 request_id=None,
-                detail=f"gate={gate};decision={decision};id={row_id}",
+                detail=detail,
                 now=now,
             )
         return {
             "id": row_id,
             "gate": gate,
             "decision": decision,
-            "note": note,
-            "evidence_linked": list(evidence or []),
+            "note": clean_note,
+            "evidence_linked": ev_items,
+            "override": bool(override),
+            "override_reason": clean_override_reason,
+            "acknowledged_blockers": ack_blockers,
             "decided_by": who,
             "auth_method": method,
             "decided_at": now,
+            "basis": "recorded",
         }
 
 
@@ -1204,6 +1560,10 @@ __all__ = [
     "PostgresCampaignNotFound",
     "PostgresCampaignRepo",
     "PostgresCampaignStore",
+    "PostgresDecisionLimitReached",
+    "PostgresGateBlockedError",
+    "PostgresGateNotFound",
+    "PostgresGateValidationError",
     "PostgresReasonRequired",
     "PostgresStoreError",
     "create_campaign_store_from_env",

@@ -50,6 +50,7 @@ from kalos.config.settings import (
     cv_workers_setting,
     feas_onehot_cat_setting,
     frontier_engine_setting,
+    hierarchical_batch_gp_setting,
 )
 from kalos.core.conformal import q_from_residuals
 from kalos.core.splits import row_hash_groups
@@ -57,7 +58,6 @@ from kalos.domains import ColumnRoles
 from kalos.ingest.cells import cell_labels, to_numbers
 
 _CACHE_LOCK = threading.Lock()
-_TORCH_FIT_LOCK = threading.Lock()
 _CACHE_OFF = frozenset({"0", "false", "no", "off"})
 
 
@@ -141,17 +141,16 @@ def fit_surrogate_cached(
                     stats["hits"] = stats.get("hits", 0) + 1
             return cached, True
 
-    with _TORCH_FIT_LOCK:
-        model = Surrogate().fit(
-            Xa,
-            ya,
-            bounds=ba,
-            cat_dims=cat_dims,
-            noise=noise_arg,
-            restarts=restarts,
-            restart_seed=restart_seed,
-            check_conditioning=check_conditioning,
-        )
+    model = Surrogate().fit(
+        Xa,
+        ya,
+        bounds=ba,
+        cat_dims=cat_dims,
+        noise=noise_arg,
+        restarts=restarts,
+        restart_seed=restart_seed,
+        check_conditioning=check_conditioning,
+    )
     if stats is not None:
         with _CACHE_LOCK:
             stats["misses"] = stats.get("misses", 0) + 1
@@ -249,10 +248,9 @@ class _BatchCVSurrogate:
             else:
                 groups_tr.append("B0")
         b = bounds if bounds is not None else np.vstack([np.min(Xa, axis=0), np.max(Xa, axis=0)])
-        with _TORCH_FIT_LOCK:
-            self._model = HierarchicalBatchGP().fit(
-                Xa, ya, groups_tr, b, seed=self._seed, n_restarts=3
-            )
+        self._model = HierarchicalBatchGP().fit(
+            Xa, ya, groups_tr, b, seed=self._seed, n_restarts=3
+        )
         return self
 
     def posterior(
@@ -282,10 +280,9 @@ class _FrontierCVSurrogate:
 
         _ = cat_dims
         b = bounds if bounds is not None else np.vstack([np.min(X, axis=0), np.max(X, axis=0)])
-        with _TORCH_FIT_LOCK:
-            self._model = WarpedSparseGP(
-                use_input_warp=True, use_output_warp=True, robust=True
-            ).fit(X, y, b, seed=self._seed)
+        self._model = WarpedSparseGP(
+            use_input_warp=True, use_output_warp=True, robust=True
+        ).fit(X, y, b, seed=self._seed)
         return self
 
     def posterior(
@@ -668,12 +665,13 @@ def evaluate_trust(
     rho = rep["spearman"]
     oof_a, oof_p, oof_s = rep["oof_actual"], rep["oof_pred"], rep["oof_std"]
 
-    # HierarchicalBatchGP applicability check when valid batch metadata is present.
+    # HierarchicalBatchGP opt-in applicability check (`KALOS_HIERARCHICAL_BATCH_GP`, default off).
     batch_gp_applicable = False
     batch_gp_info: dict[str, Any] | None = None
     _batch_col = prep.batch_col_primary
     if (
-        _batch_col is not None
+        hierarchical_batch_gp_setting()
+        and _batch_col is not None
         and _batch_col in prep.batch_labels
         and not cat_dims
         and not constraint_applied
@@ -741,6 +739,9 @@ def evaluate_trust(
                     rep = hgp_rep
                     rho = float(eff_hgp_rho)
                     oof_a, oof_p, oof_s = rep["oof_actual"], rep["oof_pred"], rep["oof_std"]
+                    metric_basis = (
+                        "within_batch_spearman" if same_batch_split else "grouped_cv_spearman"
+                    )
                     batch_gp_info = {
                         "applied": True,
                         "batch_column": _batch_col,
@@ -748,6 +749,8 @@ def evaluate_trust(
                         "variance_decomposition": vd,
                         "batch_vs_assay_share": round(float(batch_vs_assay), 4),
                         "batch_effects": hgp_probe.batch_effects(),
+                        "cv_metric_basis": metric_basis,
+                        "within_batch_spearman": round(float(eff_hgp_rho), 3),
                         "cv_spearman_batch_gp": round(float(eff_hgp_rho), 3),
                     }
         except (RuntimeError, ValueError):
@@ -815,6 +818,9 @@ def evaluate_trust(
             ),
         ],
     }
+    if batch_gp_applicable and batch_gp_info is not None:
+        reliability["cv_metric_basis"] = batch_gp_info["cv_metric_basis"]
+        reliability["within_batch_spearman"] = batch_gp_info["within_batch_spearman"]
 
     reliability["space_filling_advice"] = (
         None

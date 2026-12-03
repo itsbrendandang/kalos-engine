@@ -108,29 +108,64 @@ def test_cumulative_vs_bolus_feed_modes_and_multi_channels() -> None:
     assert r1["ph_mean"] == pytest.approx(7.025)
 
 
-def test_cumulative_feed_reset_and_neutral_header_auto_detection() -> None:
-    df = pd.DataFrame(
+def test_cumulative_feed_reset_and_ambiguous_auto_mode_refusal() -> None:
+    # Neutral header with escalating trajectory [10, 20, 30] could be escalating bolus OR cumulative -> refuse
+    ambiguous_df = pd.DataFrame(
+        {
+            "Vessel": ["R1", "R1", "R1"],
+            "Day": [0.0, 1.0, 2.0],
+            "Feed_mL": [10.0, 20.0, 30.0],
+        }
+    )
+    with pytest.raises(ValueError, match="Feed_mL"):
+        extract_timeseries_features(
+            ambiguous_df,
+            run_id_column="Vessel",
+            time_column="Day",
+            time_unit="d",
+            signals=[SignalMapping("Feed_mL", "feed", feed_mode="auto")],
+        )
+
+    # Explicit bolus vs cumulative resolves the escalating schedule cleanly
+    bolus_res = extract_timeseries_features(
+        ambiguous_df,
+        run_id_column="Vessel",
+        time_column="Day",
+        time_unit="d",
+        signals=[SignalMapping("Feed_mL", "feed", feed_mode="bolus")],
+    )
+    assert bolus_res.frame.iloc[0]["cumulative_feed"] == pytest.approx(60.0)
+
+    cum_res = extract_timeseries_features(
+        ambiguous_df,
+        run_id_column="Vessel",
+        time_column="Day",
+        time_unit="d",
+        signals=[SignalMapping("Feed_mL", "feed", feed_mode="cumulative")],
+    )
+    assert cum_res.frame.iloc[0]["cumulative_feed"] == pytest.approx(20.0)
+
+    # Reset mid-run in explicit cumulative mode + unambiguous cumulative header -> (5-0)+(10-5)+(4-0) = 14
+    df_reset = pd.DataFrame(
         {
             "Vessel": ["R1"] * 5,
             "Day": [0.0, 1.0, 2.0, 3.0, 4.0],
-            # Neutral header with strictly increasing cumulative readings -> auto detects cumulative (net 14)
-            "Feed": [0.0, 5.0, 10.0, 12.0, 14.0],
-            # Reset mid-run in explicit cumulative mode -> (5-0)+(10-5)+(4-0) = 14
+            "Feed_Total_mL": [0.0, 5.0, 10.0, 12.0, 14.0],
             "Feed_Reset": [0.0, 5.0, 10.0, 0.0, 4.0],
         }
     )
     res = extract_timeseries_features(
-        df,
+        df_reset,
         run_id_column="Vessel",
         time_column="Day",
         time_unit="d",
         signals=[
-            SignalMapping("Feed", "feed", feed_mode="auto"),
+            SignalMapping("Feed_Total_mL", "feed", feed_mode="auto"),
             SignalMapping("Feed_Reset", "feed", feed_mode="cumulative"),
         ],
     )
     row = res.frame.iloc[0]
-    assert row["cumulative_feed__feed"] == pytest.approx(14.0)
+    assert row["cumulative_feed__feed_total_ml"] == pytest.approx(14.0)
     assert row["cumulative_feed__feed_reset"] == pytest.approx(14.0)
     assert row["cumulative_feed"] == pytest.approx(28.0)
 
@@ -515,6 +550,49 @@ def test_harmonize_apply_and_campaign_setup_forwarding_audit_and_async_job(
     assert setup_resp.json()["setup"]["bounds"] == {temp_canon: {"lo": 34.0, "hi": 36.5}}
     assert setup_resp.json()["settings_in_sync"] is True
 
+    # Verify engine-computed provenance & harmonize_spec are persisted in stored campaign analysis
+    stored_analysis = store.load_analysis(tenant="acme", campaign_id=cid_sync)
+    assert stored_analysis is not None
+    assert stored_analysis["harmonize"]["provenance"]["source_hashes"] == draft["source_hashes"]
+    assert stored_analysis["harmonize_spec"]["primary_target"] == spec_obj["primary_target"]
+
+    # Ambiguous feed trajectory in /apply surfaces cleanly as 400 ambiguous_feed_mode
+    ts_ambig_files = [
+        ("files", ("meta.csv", _csv_bytes(["Vessel_ID", "Clone"], [["R1", "A"], ["R2", "B"]]), "text/csv")),
+        ("files", ("ts.csv", _csv_bytes(["Vessel_ID", "Day", "Feed_mL", "Titer_g_L"], [
+            ["R1", 0, 10.0, 0.5], ["R1", 1, 20.0, 1.5], ["R1", 2, 30.0, 2.5],
+            ["R2", 0, 10.0, 0.4], ["R2", 1, 20.0, 1.2], ["R2", 2, 30.0, 2.0],
+        ]), "text/csv")),
+    ]
+    ts_draft = client.post(
+        "/api/harmonize/draft", files=ts_ambig_files, data={"mode": "offline"}, headers=_headers("a-admin")
+    ).json()
+    ambig_resp = client.post(
+        "/api/harmonize/apply",
+        files=ts_ambig_files,
+        data={"spec_json": json.dumps(ts_draft["spec"])},
+        headers=_headers("a-admin"),
+    )
+    assert ambig_resp.status_code == 400
+    assert ambig_resp.json()["code"] == "ambiguous_feed_mode"
+
+    # Failed campaign harmonize (e.g. AnalysisBusy 503) must NOT persist forwarded setup
+    cid_fail = client.post("/api/campaigns", json={"name": "Fail No Setup"}, headers=_headers("a-admin")).json()["id"]
+    from kalos.runtime.busy import AnalysisBusy
+
+    def _busy_slot(*_args: Any, **_kwargs: Any) -> Any:
+        raise AnalysisBusy()
+
+    monkeypatch.setattr("kalos.api.routers.harmonize.run_in_slot", _busy_slot)
+    busy_resp = client.post(
+        f"/api/campaigns/{cid_fail}/harmonize",
+        files=files,
+        data={"spec_json": spec_json},
+        headers=_headers("a-admin"),
+    )
+    assert busy_resp.status_code == 503
+    assert client.get(f"/api/campaigns/{cid_fail}/setup", headers=_headers("a-admin")).json()["source"] == "default"
+
     # Async campaign harmonize enqueues background job & returns 202 with Location
     cid_async = client.post("/api/campaigns", json={"name": "Async Queue"}, headers=_headers("a-admin")).json()["id"]
     async_resp = client.post(
@@ -529,12 +607,13 @@ def test_harmonize_apply_and_campaign_setup_forwarding_audit_and_async_job(
     assert async_resp.headers["location"] == f"/api/jobs/{job_id}"
     assert async_body["job"]["state"] == "queued"
     assert async_body["harmonize"]["setup_forwarded"]["applied"] is True
+    assert async_body["harmonize"]["provenance"]["source_hashes"] == draft["source_hashes"]
     assert any(
         e["action"] == "campaign.harmonize.submit" and e["campaign_id"] == cid_async and e["outcome"] == "ok"
         for e in store.audit_entries(tenant="acme")
     )
 
-    # Disabled background jobs -> 503 service_unavailable
+    # Disabled background jobs -> 503 service_unavailable AND must NOT mutate setup
     monkeypatch.setenv("KALOS_JOBS_ENABLED", "0")
     cid_dis = client.post("/api/campaigns", json={"name": "Disabled Jobs"}, headers=_headers("a-admin")).json()["id"]
     dis_resp = client.post(
@@ -545,3 +624,4 @@ def test_harmonize_apply_and_campaign_setup_forwarding_audit_and_async_job(
     )
     assert dis_resp.status_code == 503
     assert dis_resp.json()["code"] == "service_unavailable"
+    assert client.get(f"/api/campaigns/{cid_dis}/setup", headers=_headers("a-admin")).json()["source"] == "default"

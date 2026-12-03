@@ -528,6 +528,7 @@ class _RangesBody(BaseModel):
     basis: Literal["target"] = "target"
     cqa_constraints: list[_CQAConstraintIn] | None = Field(default=None, max_length=16)
     scale_column: Annotated[str, _Strict(), Field(min_length=1, max_length=256)] | None = None
+    calibrate_uncertainty: Annotated[bool, _Strict()] = False
 
 
 async def _compute_operating_ranges_payload(
@@ -562,6 +563,7 @@ async def _compute_operating_ranges_payload(
             goal=goal, goal_source=goal_source, column_for=column_for, display_level=display_level,
             cqa_constraints=cqa_list, nor_probability=body.nor_probability,
             scale_column=body.scale_column,
+            calibrate_uncertainty=body.calibrate_uncertainty,
         )
         from kalos.config.settings import blob_store_setting
         from kalos.storage.blob_store import blob_store_from_env
@@ -593,10 +595,20 @@ async def _compute_operating_ranges_payload(
     ] if plan.cat_names else ["model-based: verify the range experimentally before relying on it"]
     z_std = (calibration or {}).get("z_std")
     if isinstance(z_std, (int, float)) and z_std > 1.0:
-        caveats.append(
-            f"held-out calibration z_std={z_std} > 1: the GP's bands were too narrow on held-out runs, "
-            "so probabilities are scaled by calibration z_std"
-        )
+        if body.calibrate_uncertainty:
+            caveats.append(
+                f"held-out calibration z_std={z_std} > 1: the GP's bands were too narrow on held-out runs, "
+                "so probabilities are scaled by calibration z_std (calibrate_uncertainty=true)"
+            )
+        else:
+            caveats.append(
+                f"held-out calibration z_std={z_std} > 1 indicates narrow GP bands; "
+                "uncalibrated predictive sd was used (calibrate_uncertainty=false)"
+            )
+    if result.get("cqa_constraints") and isinstance(result.get("joint_feasibility"), dict):
+        ind_caveat = result["joint_feasibility"].get("independence_caveat")
+        if isinstance(ind_caveat, str) and ind_caveat:
+            caveats.append(ind_caveat)
     return {
         "campaign_id": campaign_id,
         **result,
@@ -731,6 +743,7 @@ class _CmcPackageBody(BaseModel):
     nor_probability: _Probability | None = None
     cqa_constraints: list[_CQAConstraintIn] | None = Field(default=None, max_length=16)
     scale_column: Annotated[str, _Strict(), Field(min_length=1, max_length=256)] | None = None
+    calibrate_uncertainty: Annotated[bool, _Strict()] = False
     format: Literal["zip", "json"] = "zip"
     harmonize_spec: dict[str, Any] | None = None
     source_hashes: dict[str, Annotated[str, _Strict(), Field(min_length=64, max_length=64)]] | None = None
@@ -769,16 +782,29 @@ def _collect_source_hashes(
     prov: dict[str, Any] = prov_raw if isinstance(prov_raw, dict) else {}
     harmonize_raw = analysis.get("harmonize") if isinstance(analysis, dict) else None
     harmonize_block: dict[str, Any] = harmonize_raw if isinstance(harmonize_raw, dict) else {}
-    packet_hashes: dict[str, str] = {}
-    if isinstance(harmonize_block.get("source_hashes"), dict):
-        packet_hashes.update({str(k): str(v) for k, v in harmonize_block["source_hashes"].items()})
+    harmonize_prov_raw = harmonize_block.get("provenance")
+    harmonize_prov: dict[str, Any] = harmonize_prov_raw if isinstance(harmonize_prov_raw, dict) else {}
+    eng_hashes_raw = harmonize_prov.get("source_hashes")
+    packet_hashes: dict[str, str] = (
+        {str(k): str(v) for k, v in eng_hashes_raw.items()}
+        if isinstance(eng_hashes_raw, dict)
+        else {}
+    )
+    caller_hashes_section: dict[str, Any] | None = None
     if extra_hashes:
-        packet_hashes.update({str(k): str(v) for k, v in extra_hashes.items()})
+        caller_hashes_section = {
+            "caller_supplied": True,
+            "unverified": True,
+            "hashes": dict(sorted((str(k), str(v)) for k, v in extra_hashes.items())),
+        }
     return {
         "analysis_input_sha256": run.get("input_sha256"),
         "sheet_hash": run.get("sheet_hash"),
         "proposal_provenance_sha256": prov.get("provenance_sha256"),
         "packet_source_hashes": dict(sorted(packet_hashes.items())),
+        "packet_source_hashes_verified": bool(packet_hashes),
+        "packet_provenance_source": "analysis.harmonize.provenance.source_hashes" if packet_hashes else None,
+        "caller_supplied_source_hashes": caller_hashes_section,
         "snapshots": [
             {
                 "id": s.get("id"),
@@ -793,25 +819,49 @@ def _collect_source_hashes(
     }
 
 
-def _resolve_harmonize_spec(
-    analysis: dict[str, Any] | None,
-    override: dict[str, Any] | None,
-) -> dict[str, Any] | None:
-    raw = override
-    if raw is None and isinstance(analysis, dict):
-        cand = analysis.get("harmonize_spec")
-        if isinstance(cand, dict):
-            raw = cand
-    if raw is None:
-        return None
+def _parse_and_wrap_harmonize_spec(
+    raw: dict[str, Any] | str,
+    *,
+    caller_supplied: bool,
+) -> dict[str, Any]:
     from kalos.normalize.harmonize_spec import HarmonizeSpec
 
-    spec = HarmonizeSpec.from_json(json.dumps(raw))
+    raw_json = raw if isinstance(raw, str) else json.dumps(raw)
+    spec = HarmonizeSpec.from_json(raw_json)
     spec.validate()
     return {
         "spec_sha256": spec.spec_sha256(),
         "spec": json.loads(spec.to_json()),
+        "caller_supplied": caller_supplied,
+        "unverified": caller_supplied,
     }
+
+
+def _resolve_harmonize_spec(
+    analysis: dict[str, Any] | None,
+    override: dict[str, Any] | None,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """Return `(stored_engine_spec, caller_supplied_spec)` without mixing verified and unverified input."""
+    stored_raw: dict[str, Any] | str | None = None
+    if isinstance(analysis, dict):
+        cand = analysis.get("harmonize_spec")
+        if isinstance(cand, (dict, str)):
+            stored_raw = cand
+        elif isinstance(analysis.get("harmonize"), dict):
+            nested = analysis["harmonize"].get("spec")
+            if isinstance(nested, (dict, str)):
+                stored_raw = nested
+    stored_entry = (
+        _parse_and_wrap_harmonize_spec(stored_raw, caller_supplied=False)
+        if stored_raw is not None
+        else None
+    )
+    caller_entry = (
+        _parse_and_wrap_harmonize_spec(override, caller_supplied=True)
+        if override is not None
+        else None
+    )
+    return stored_entry, caller_entry
 
 
 def _collect_clones_and_history(
@@ -883,7 +933,7 @@ async def export_cmc_package(
         return campaign_not_found_response()
 
     try:
-        harmonize_section = _resolve_harmonize_spec(analysis, req.harmonize_spec)
+        harmonize_section, caller_harmonize_section = _resolve_harmonize_spec(analysis, req.harmonize_spec)
     except (json.JSONDecodeError, KeyError, TypeError, ValueError):
         _audit(store, principal, "campaign.export_cmc_package", 400, campaign_id, detail="code=invalid_harmonize_spec")
         return _error(400, "invalid_harmonize_spec", "harmonize_spec is not a valid HarmonizeSpec")
@@ -895,6 +945,7 @@ async def export_cmc_package(
             nor_probability=req.nor_probability,
             cqa_constraints=req.cqa_constraints,
             scale_column=req.scale_column,
+            calibrate_uncertainty=req.calibrate_uncertainty,
         )
         operating_ranges_section, or_status = await _compute_operating_ranges_payload(
             campaign_id, rng_body, principal, store, state, analysis, setup
@@ -958,6 +1009,7 @@ async def export_cmc_package(
         "setup": setup,
         "source_hashes": source_hashes_section,
         "harmonize_spec": harmonize_section,
+        "caller_supplied_harmonize_spec": caller_harmonize_section,
         "analysis_summary": analysis_summary,
         "operating_ranges": operating_ranges_section,
         "clones_and_history": clones_section,
@@ -980,6 +1032,8 @@ async def export_cmc_package(
     }
     if harmonize_section is not None:
         sections["sections/harmonize_spec.json"] = harmonize_section
+    if caller_harmonize_section is not None:
+        sections["sections/caller_supplied_harmonize_spec.json"] = caller_harmonize_section
 
     file_digests = {
         name: hashlib.sha256(_canonical_json_bytes(payload)).hexdigest()

@@ -36,6 +36,7 @@ from kalos.analysis.parts.refusals import (
 from kalos.analysis.parts.strain_roles import StrainPlan, resolve_strain
 from kalos.analysis.parts.strain_state import StrainState
 from kalos.analysis.setup_settings import SetupPlan, plan_setup
+from kalos.config.settings import frontier_engine_setting, tobit_censored_setting
 from kalos.domains import ColumnRoles, DesignSpace, Dimension, DomainProfile
 from kalos.ingest.cells import (
     BLANK,
@@ -112,6 +113,7 @@ class PreparedAnalysis:
     bounds_with_censored: np.ndarray | None = None
     n_censored_left: int = 0
     n_censored_unmodelable: int = 0
+    unmodelable_censored_cells: list[dict[str, Any]] = field(default_factory=list)
     batch_labels: dict[str, np.ndarray] = field(default_factory=dict)
     batch_col_primary: str | None = None
 
@@ -132,27 +134,14 @@ def _parse_censored_target_cell(value: Any) -> tuple[str | None, float | None]:
     return "left", parse_number(rest)
 
 
-def _infer_symbolic_lod(
-    y_unc: np.ndarray,
-    explicit_bounds: Sequence[float | None],
-    *,
-    attr_lod: Any = None,
-) -> float:
-    """Resolve a finite LOD for symbolic `<LOD`/`BLQ` cells without silent zeroing."""
-    if isinstance(attr_lod, (int, float)) and not isinstance(attr_lod, bool):
-        f_attr = float(attr_lod)
-        if math.isfinite(f_attr):
-            return f_attr
-    numeric_bounds = [float(b) for b in explicit_bounds if b is not None and math.isfinite(float(b))]
-    if numeric_bounds:
-        return float(np.median(numeric_bounds))
-    if y_unc.size > 0:
-        pos = y_unc[y_unc > 0.0]
-        if pos.size > 0:
-            return 0.5 * float(np.min(pos))
-        spread = max(float(np.std(y_unc)), 1.0)
-        return float(np.min(y_unc)) - 0.5 * spread
-    return 0.0
+def _resolve_explicit_lod(attr_lod: Any, setup_lod: Any) -> float | None:
+    """Return an explicit finite numeric LOD if supplied by caller/setup, else None."""
+    for candidate in (setup_lod, attr_lod):
+        if isinstance(candidate, (int, float)) and not isinstance(candidate, bool):
+            val = float(candidate)
+            if math.isfinite(val):
+                return val
+    return None
 
 
 def prepare_analysis(
@@ -347,8 +336,12 @@ def prepare_analysis(
     if not cont_feats and not kept_cats:
         raise UploadRejected(_ERR_NO_PROCESS_INPUTS, code="no_process_inputs")
 
-    # Classify censored cells into left-censored target rows (modelable by Tobit
-    # when continuous-only and unconstrained) vs unmodelable censored rows.
+    # Classify censored cells into left-censored target rows with an explicit numeric bound
+    # (or user-supplied setup/attr LOD) vs unmodelable symbolic-only/right/feature censored rows.
+    explicit_lod = _resolve_explicit_lod(
+        df.attrs.get("kalos_lod"),
+        (setup or {}).get("lod") if isinstance(setup, Mapping) else None,
+    )
     raw_tgt_vals = df[resolved_target].tolist()
     tgt_cens_dir = np.empty(len(df), dtype=object)
     tgt_cens_bound: list[float | None] = [None] * len(df)
@@ -363,17 +356,54 @@ def prepare_analysis(
     feat_cens = np.zeros(len(df), dtype=bool)
     for c in cont_feats:
         feat_cens |= feat_kind[c] == CENSORED
-    left_cens_mask = (tgt_cens_dir == "left") & ~inc & ~feat_cens & active
+    has_resolved_bound = np.array(
+        [
+            (tgt_cens_bound[i] is not None) or (explicit_lod is not None)
+            for i in range(len(df))
+        ],
+        dtype=bool,
+    )
+    left_cens_mask = (tgt_cens_dir == "left") & has_resolved_bound & ~inc & ~feat_cens & active
     right_cens_mask = tgt_cens_dir == "right"
-    unmodelable_cens_mask = (feat_cens | right_cens_mask) & ~inc & active
+    symbolic_without_lod_mask = (tgt_cens_dir == "left") & ~has_resolved_bound
+    unmodelable_cens_mask = (feat_cens | right_cens_mask | symbolic_without_lod_mask) & ~inc & active
     cens_left_pos = np.flatnonzero(left_cens_mask)
     n_censored_left = int(len(cens_left_pos))
     n_censored_unmodelable = int(unmodelable_cens_mask.sum())
+    unmodelable_censored_cells: list[dict[str, Any]] = []
+    for raw_pos in np.flatnonzero(unmodelable_cens_mask):
+        cens_pos = int(raw_pos)
+        idx_val = df.index[cens_pos]
+        row_loc: int | str = int(idx_val) if isinstance(idx_val, (int, np.integer)) else str(idx_val)
+        if symbolic_without_lod_mask[cens_pos]:
+            unmodelable_censored_cells.append({
+                "row_index": row_loc,
+                "column": str(resolved_target),
+                "value": str(raw_tgt_vals[cens_pos]),
+                "reason": "symbolic_censored_without_numeric_lod",
+            })
+        elif right_cens_mask[cens_pos]:
+            unmodelable_censored_cells.append({
+                "row_index": row_loc,
+                "column": str(resolved_target),
+                "value": str(raw_tgt_vals[cens_pos]),
+                "reason": "right_censored_not_supported",
+            })
+        for c in cont_feats:
+            if feat_kind[c][cens_pos] == CENSORED:
+                unmodelable_censored_cells.append({
+                    "row_index": row_loc,
+                    "column": str(c),
+                    "value": str(df.iloc[cens_pos][c]),
+                    "reason": "censored_feature_not_supported",
+                })
 
+    tobit_enabled = frontier_engine_setting() or tobit_censored_setting()
     n_rows_dropped = int((inc & active).sum())
     n_censored_rows = int((cens & ~inc & active).sum())
     can_count_tobit_rows = (
-        n_censored_left > 0
+        tobit_enabled
+        and n_censored_left > 0
         and not kept_cats
         and constraint is None
         and not _cqa_col_names
@@ -512,15 +542,14 @@ def prepare_analysis(
             if str(c) in absent_zero:
                 Xc_cens_zf[c] = Xc_cens_raw[c].fillna(0.0)
         cont_cens_arr = Xc_cens_zf.to_numpy(float)
-        sym_lod = _infer_symbolic_lod(
-            y,
-            [tgt_cens_bound[int(i)] for i in cens_left_pos],
-            attr_lod=df.attrs.get("kalos_lod") or (setup or {}).get("lod"),
-        )
         lod_vals: list[float] = []
         for i in cens_left_pos:
             b_val = tgt_cens_bound[int(i)]
-            lod_vals.append(sym_lod if b_val is None else float(b_val))
+            if b_val is not None:
+                lod_vals.append(float(b_val))
+            else:
+                assert explicit_lod is not None
+                lod_vals.append(float(explicit_lod))
         lod_cens = np.asarray(lod_vals, dtype=np.float64)
         X_with_censored = np.vstack([X, cont_cens_arr])
         y_with_censored = np.concatenate([y, lod_cens])
@@ -606,6 +635,7 @@ def prepare_analysis(
         bounds_with_censored=bounds_with_censored,
         n_censored_left=n_censored_left,
         n_censored_unmodelable=n_censored_unmodelable,
+        unmodelable_censored_cells=unmodelable_censored_cells,
         batch_labels=batch_labels,
         batch_col_primary=batch_col_primary,
     )

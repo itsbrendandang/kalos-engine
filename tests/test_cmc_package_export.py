@@ -127,7 +127,7 @@ def test_nor_vs_par_joint_cqa_and_per_scale_operating_ranges() -> None:
     }
     col_map = {c: c for c in df.columns}
 
-    # 1. Single-target plan (no CQA constraint)
+    # 1. Single-target plan (no CQA constraint, default calibrate_uncertainty=False)
     plan_single = build_plan(
         state,
         analysis,
@@ -140,8 +140,12 @@ def test_nor_vs_par_joint_cqa_and_per_scale_operating_ranges() -> None:
         display_level=lambda _c, lbl: lbl,
     )
     res_single = fit_and_score(plan_single)
+    assert res_single["model"]["calibration_opt_in"] is False
+    assert res_single["model"]["calibration_applied"] is False
+    assert res_single["model"]["calibration_scale_factor"] == 1.0
+    assert res_single["anchor"]["calibrated_sd"] == pytest.approx(res_single["anchor"]["predictive_sd"])
 
-    # 2. Joint multi-CQA plan adding hmw_pct <= 1.8
+    # 2. Joint multi-CQA plan adding hmw_pct <= 1.8 with explicit calibrate_uncertainty=True
     plan_joint = build_plan(
         state,
         analysis,
@@ -153,15 +157,20 @@ def test_nor_vs_par_joint_cqa_and_per_scale_operating_ranges() -> None:
         column_for=col_map,
         display_level=lambda _c, lbl: lbl,
         cqa_constraints=[{"column": "hmw_pct", "op": "<=", "threshold": 1.8}],
+        calibrate_uncertainty=True,
     )
     res_joint = fit_and_score(plan_joint)
 
     assert res_joint["status"] == "computed"
     assert res_joint["joint_feasibility"]["n_objectives"] == 2
+    assert res_joint["joint_feasibility"]["joint_method"] == "product_of_independent_marginals"
+    assert "independent marginal" in res_joint["joint_feasibility"]["independence_caveat"].lower()
     assert len(res_joint["cqa_constraints"]) == 1
     assert res_joint["cqa_constraints"][0]["column"] == "hmw_pct"
 
-    # Calibrated uncertainty scaled by z_std=1.4
+    # Calibrated uncertainty scaled by z_std=1.4 only when opted in
+    assert res_joint["model"]["calibration_opt_in"] is True
+    assert res_joint["model"]["calibration_applied"] is True
     assert res_joint["model"]["calibration_z_std"] == 1.4
     assert res_joint["model"]["calibration_scale_factor"] == 1.4
     assert res_joint["anchor"]["calibrated_sd"] > res_joint["anchor"]["predictive_sd"]
@@ -256,25 +265,6 @@ def test_cmc_package_export_immutable_blob_and_integrity(env) -> None:
         campaign_id=cid,
     )[0]
     store.set_result(run["id"], 12.1, tenant="acme", campaign_id=cid, actor="alice@acme", audit=True)
-    # Keep analysis synced with current generation and setup hash
-    synced_analysis = _analysis_for(df, z_std=1.2)
-    synced_analysis["setup"] = {
-        "status": "applied",
-        "goal": "maximize",
-        "hash": setup_hash(normalize_setup(setup_doc)),
-        "bounds_applied": {},
-        "constraints_applied": [],
-        "warnings": [],
-        "refusal": None,
-    }
-    store.save_analysis(
-        synced_analysis,
-        "multiscale_packet.csv",
-        tenant="acme",
-        campaign_id=cid,
-        campaign_generation=store.generation_of(tenant="acme", campaign_id=cid),
-    )
-
     harmonize_spec_payload = {
         "schema_version": "kalos-harmonize/1",
         "primary_target": "titer",
@@ -291,13 +281,59 @@ def test_cmc_package_export_immutable_blob_and_integrity(env) -> None:
             }
         ],
     }
+    caller_spec_payload = {
+        "schema_version": "kalos-harmonize/1",
+        "primary_target": "titer",
+        "cqa_columns": [],
+        "tables": [
+            {
+                "table_id": "caller_override.csv",
+                "kind": "run_metadata",
+                "join_key": "run_id",
+                "columns": [
+                    {"raw_name": "run_id", "canonical_name": "run_id", "semantic_role": "run_id"},
+                    {"raw_name": "titer", "canonical_name": "titer", "semantic_role": "target"},
+                ],
+            }
+        ],
+    }
+
+    # Keep analysis synced with current generation, setup hash, and engine harmonize provenance
+    synced_analysis = _analysis_for(df, z_std=1.2)
+    synced_analysis["setup"] = {
+        "status": "applied",
+        "goal": "maximize",
+        "hash": setup_hash(normalize_setup(setup_doc)),
+        "bounds_applied": {},
+        "constraints_applied": [],
+        "warnings": [],
+        "refusal": None,
+    }
+    synced_analysis["harmonize"] = {
+        "provenance": {
+            "source_hashes": {
+                "engine_meta.csv": "aa" * 32,
+                "engine_assays.xlsx": "bb" * 32,
+            }
+        },
+        "spec": harmonize_spec_payload,
+    }
+    store.save_analysis(
+        synced_analysis,
+        "multiscale_packet.csv",
+        tenant="acme",
+        campaign_id=cid,
+        campaign_generation=store.generation_of(tenant="acme", campaign_id=cid),
+    )
+
     req_body = {
         "threshold": 10.0,
         "probability": 0.85,
         "nor_probability": 0.95,
         "cqa_constraints": [{"column": "hmw_pct", "op": "<=", "threshold": 1.8}],
+        "calibrate_uncertainty": True,
         "format": "zip",
-        "harmonize_spec": harmonize_spec_payload,
+        "harmonize_spec": caller_spec_payload,
         "source_hashes": {"meta.csv": "11" * 32, "assays.xlsx": "22" * 32},
     }
 
@@ -312,6 +348,7 @@ def test_cmc_package_export_immutable_blob_and_integrity(env) -> None:
     manifest = body["manifest"]
     assert manifest["audit_chain_valid"] is True
     assert "sections/harmonize_spec.json" in manifest["file_digests"]
+    assert "sections/caller_supplied_harmonize_spec.json" in manifest["file_digests"]
     assert "sections/operating_ranges.json" in manifest["file_digests"]
 
     # Download ZIP and verify SHA-256 + internal section digests
@@ -328,6 +365,7 @@ def test_cmc_package_export_immutable_blob_and_integrity(env) -> None:
             "dossier.json",
             "sections/source_hashes.json",
             "sections/harmonize_spec.json",
+            "sections/caller_supplied_harmonize_spec.json",
             "sections/operating_ranges.json",
             "sections/clones.json",
             "sections/stages_gates.json",
@@ -335,13 +373,54 @@ def test_cmc_package_export_immutable_blob_and_integrity(env) -> None:
             "sections/audit_verification.json",
         } <= names
         dossier = json.loads(zf.read("dossier.json"))
+        # Engine-computed harmonize spec & hashes remain verified and isolated from caller inputs
         assert dossier["harmonize_spec"]["spec"]["primary_target"] == "titer"
-        assert dossier["source_hashes"]["packet_source_hashes"]["meta.csv"] == "11" * 32
+        assert dossier["harmonize_spec"]["spec"]["tables"][0]["table_id"] == "meta.csv"
+        assert dossier["harmonize_spec"]["caller_supplied"] is False
+        assert dossier["harmonize_spec"]["unverified"] is False
+        assert dossier["caller_supplied_harmonize_spec"]["caller_supplied"] is True
+        assert dossier["caller_supplied_harmonize_spec"]["unverified"] is True
+        assert dossier["caller_supplied_harmonize_spec"]["spec"]["tables"][0]["table_id"] == "caller_override.csv"
+
+        assert dossier["source_hashes"]["packet_source_hashes"] == {
+            "engine_assays.xlsx": "bb" * 32,
+            "engine_meta.csv": "aa" * 32,
+        }
+        assert dossier["source_hashes"]["packet_source_hashes_verified"] is True
+        assert "meta.csv" not in dossier["source_hashes"]["packet_source_hashes"]
+        caller_hashes = dossier["source_hashes"]["caller_supplied_source_hashes"]
+        assert caller_hashes == {
+            "caller_supplied": True,
+            "unverified": True,
+            "hashes": {"assays.xlsx": "22" * 32, "meta.csv": "11" * 32},
+        }
         assert dossier["operating_ranges"]["status"] == "computed"
         assert dossier["operating_ranges"]["nor"]["nested_in_par"] is True
+        assert dossier["operating_ranges"]["model"]["calibration_applied"] is True
         assert dossier["clones_and_history"]["n_clones"] == 1
         assert dossier["stages_and_gates"]["gate_decisions"]["S5"]["latest"][0]["decision"] == "go"
         assert dossier["audit_verification"]["valid"] is True
+
+    # Without stored harmonize provenance, caller-supplied fields remain strictly unverified
+    bare_cid = store.create_campaign(tenant="acme", name="mAb-Unverified")["id"]
+    r_bare = tc.post(
+        f"/api/campaigns/{bare_cid}/export/cmc-package",
+        json={
+            "format": "json",
+            "harmonize_spec": caller_spec_payload,
+            "source_hashes": {"caller.csv": "99" * 32},
+        },
+        headers=_hdr("a-write"),
+    )
+    assert r_bare.status_code == 200
+    bare_dl = tc.get(r_bare.json()["download_path"], headers=_hdr("a-read"))
+    bare_dossier = bare_dl.json()
+    assert bare_dossier["harmonize_spec"] is None
+    assert bare_dossier["caller_supplied_harmonize_spec"]["caller_supplied"] is True
+    assert bare_dossier["caller_supplied_harmonize_spec"]["unverified"] is True
+    assert bare_dossier["source_hashes"]["packet_source_hashes"] == {}
+    assert bare_dossier["source_hashes"]["packet_source_hashes_verified"] is False
+    assert bare_dossier["source_hashes"]["caller_supplied_source_hashes"]["unverified"] is True
 
     # Download JSON view from the same bundle
     dl_json = tc.get(

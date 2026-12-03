@@ -659,15 +659,65 @@ def _split_composite_sample_ids(df: pd.DataFrame, warnings: list[str]) -> pd.Dat
     return df
 
 
-def _drop_trailing_summary_rows(df: pd.DataFrame) -> pd.DataFrame:
-    """Drop trailing blank or instrument summary rows (e.g. Average / StdDev)."""
+_TRAILING_SUMMARY_TOKENS = frozenset(
+    {
+        "average",
+        "mean",
+        "avg",
+        "std dev",
+        "stddev",
+        "sd",
+        "summary",
+        "cv%",
+        "%cv",
+        "min",
+        "max",
+        "count",
+    }
+)
+
+
+def _is_blank_cell(val: object) -> bool:
+    if val is None or val is pd.NA:
+        return True
+    if isinstance(val, float) and pd.isna(val):
+        return True
+    return str(val).strip() == ""
+
+
+def _drop_trailing_summary_rows(df: pd.DataFrame, warnings: list[str]) -> pd.DataFrame:
+    """Drop strictly trailing blank or instrument summary rows (e.g. Average / StdDev)
+    from the bottom of the table and record dropped row locations and reasons."""
     if df.empty:
         return df
-    first_col = df.iloc[:, 0].astype(str).str.strip().str.lower()
-    mask = ~first_col.isin({"average", "mean", "std dev", "stddev", "sd", "summary"})
-    if not mask.all():
-        return df.loc[mask].reset_index(drop=True)
-    return df
+
+    dropped_indices: list[int] = []
+    dropped_reasons: list[str] = []
+    cutoff = len(df)
+    for idx in range(len(df) - 1, -1, -1):
+        row_vals = df.iloc[idx].tolist()
+        if all(_is_blank_cell(v) for v in row_vals):
+            cutoff = idx
+            dropped_indices.append(idx)
+            dropped_reasons.append(f"row {idx}: blank trailing row")
+            continue
+        first_tok = "" if _is_blank_cell(row_vals[0]) else str(row_vals[0]).strip().lower()
+        if first_tok in _TRAILING_SUMMARY_TOKENS:
+            cutoff = idx
+            dropped_indices.append(idx)
+            dropped_reasons.append(f"row {idx} ({str(row_vals[0]).strip()!r}): trailing instrument summary row")
+            continue
+        break
+
+    if not dropped_indices:
+        return df
+    dropped_indices.reverse()
+    dropped_reasons.reverse()
+    warnings.append(
+        f"dropped {len(dropped_indices)} trailing summary/blank row(s) at data rows {dropped_indices}: "
+        + "; ".join(dropped_reasons)
+    )
+    return df.iloc[:cutoff].reset_index(drop=True)
 
 
 def parse_nova_vicell_export(
@@ -690,7 +740,7 @@ def parse_nova_vicell_export(
     if df.empty:
         raise UploadRejected(_ERR_EMPTY, code="empty_file")
 
-    df = _drop_trailing_summary_rows(df)
+    df = _drop_trailing_summary_rows(df, warnings)
     df = _split_composite_sample_ids(df, warnings)
 
     return InstrumentParseResult(

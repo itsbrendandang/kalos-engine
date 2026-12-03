@@ -89,13 +89,6 @@ class _CqaConstraint(BaseModel):
     hard: Annotated[bool, _Strict()] = True
 
 
-class _OperatingBound(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    lo: _Num | None = None
-    hi: _Num | None = None
-
-
 class _SetupBody(BaseModel):
     """PUT body: the WHOLE setup (a replace, not a patch). Omitted keys take
     their defaults: goal maximize, no bounds, no constraints, no unit."""
@@ -119,10 +112,9 @@ class _SetupBody(BaseModel):
     cqa_constraints: list[_CqaConstraint] | None = Field(
         default=None, max_length=MAX_CQA_CONSTRAINTS
     )
-    operating_bounds: dict[_Name, _OperatingBound | tuple[_Num | None, _Num | None]] | None = Field(
-        default=None, max_length=MAX_BOUND_FEATURES
-    )
     multi_objective: Annotated[bool, _Strict()] | None = None
+    lod: _Num | None = None
+    cqa_min_prob: _Num | None = None
 
 
 def _view(store: CampaignStore, tenant: str, campaign_id: str) -> dict[str, Any]:

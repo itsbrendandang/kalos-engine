@@ -50,7 +50,7 @@ from kalos.campaigns.campaign import (
     CampaignStore,
     get_campaign_store,
 )
-from kalos.campaigns.campaign_settings import SettingTooLarge, put_setting
+from kalos.campaigns.campaign_settings import SettingTooLarge, get_setting, put_setting
 from kalos.campaigns.stages import (
     EVIDENCE_ID_PATTERN,
     GATE_HISTORY_PREVIEW,
@@ -212,16 +212,19 @@ def _gates_view(
     analysis = store.load_analysis(tenant=tenant, campaign_id=campaign_id)
     state = store.get(tenant=tenant, campaign_id=campaign_id)
     titer_history = load_campaign_titer_history(store, tenant=tenant, campaign_id=campaign_id)
+    setup = get_setting(store, tenant=tenant, campaign_id=campaign_id, kind="setup")
     gates = [
         {**_gate_summary(s["key"], summaries.get(s["key"]), with_history=True),
          "stage_label": s["label"], "in_stage_definitions": True,
          "computed_evidence": computed_evidence(
-             analysis, stage=s, state=state, titer_history=titer_history
+             analysis, stage=s, state=state, titer_history=titer_history, setup=setup
          )}
         for s in doc["stages"] if only_gate is None or s["key"] == only_gate
     ]
     orphan_evidence = (
-        computed_evidence(analysis, stage=None, state=state, titer_history=titer_history)
+        computed_evidence(
+            analysis, stage=None, state=state, titer_history=titer_history, setup=setup
+        )
         if any(k not in keys for k in summaries)
         else None
     )

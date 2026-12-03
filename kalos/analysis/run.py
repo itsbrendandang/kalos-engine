@@ -276,7 +276,20 @@ def _analyze_body(
             return name
         return f"col_{_hash(name)[:8]}" if _is_identifier_name(name) else name
 
+    if prep.unmodelable_censored_cells and isinstance(result.get("data_drops"), dict):
+        result["data_drops"]["unmodelable_censored_cells"] = [
+            {
+                **entry,
+                "column": _alias(str(entry["column"])),
+            }
+            for entry in prep.unmodelable_censored_cells[:100]
+        ]
+
     if prop.censored_modeled > 0:
+        tobit_cal_note = (
+            "CV trust metrics and conformal intervals describe the standard GP on "
+            "uncensored rows, not the WarpedSparseGP Tobit posterior."
+        )
         result["n"] = len(prep.y) + int(prop.censored_modeled)
         result["n_censored_excluded"] = int(prep.n_censored_unmodelable)
         result["n_censored_modeled"] = int(prop.censored_modeled)
@@ -288,13 +301,38 @@ def _analyze_body(
             "surrogate": "warped_sparse_gp_tobit",
             "n_censored_modeled": int(prop.censored_modeled),
             "n_censored_excluded": int(prep.n_censored_unmodelable),
+            "calibration_basis": "uncensored_model_held_out",
+            "calibration_note": tobit_cal_note,
         }
+        if isinstance(result.get("interval_method"), dict):
+            result["interval_method"]["coverage_basis"] = "uncensored_model_held_out"
+            result["interval_method"]["calibration_note"] = tobit_cal_note
+        for p_row in result.get("proposals") or []:
+            for iv in p_row.get("intervals") or []:
+                if isinstance(iv, dict) and iv.get("method") != "gp_posterior":
+                    iv["coverage_basis"] = "uncensored_model_held_out"
+        if isinstance(result.get("reliability"), dict):
+            result["reliability"]["cv_metric_basis"] = "uncensored_rows_standard_gp"
+            unmodeled = list(result["reliability"].get("unmodeled") or [])
+            note_unm = "tobit censored posterior uncertainty (intervals calibrated on uncensored standard GP)"
+            if note_unm not in unmodeled:
+                unmodeled.append(note_unm)
+            result["reliability"]["unmodeled"] = unmodeled
+        if isinstance(result.get("verdict"), dict):
+            result["verdict"]["calibration_basis"] = "uncensored_model_held_out"
+            result["verdict"]["calibration_note"] = tobit_cal_note
 
     if prop.batch_gp_used and trust.batch_gp_info is not None:
         batch_info = dict(trust.batch_gp_info)
         if anonymize and isinstance(batch_info.get("batch_column"), str):
             batch_info["batch_column"] = _alias(batch_info["batch_column"])
         result["batch_modeling"] = batch_info
+        result["cv_metric_basis"] = batch_info.get("cv_metric_basis", "grouped_cv_spearman")
+        if "within_batch_spearman" in batch_info:
+            result["within_batch_spearman"] = batch_info["within_batch_spearman"]
+
+    if prop.cqa_sobol_fill_ins > 0:
+        result["cqa_sobol_fill_ins"] = int(prop.cqa_sobol_fill_ins)
 
     if trust.calibration_mode == "shift_weighted":
         shift_cal = calibrate_shift_weighted(
