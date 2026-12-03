@@ -5,6 +5,7 @@ Torch-free at import time: `Surrogate` and `propose_batch` are imported inside
 """
 from __future__ import annotations
 
+import os
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -25,13 +26,35 @@ from kalos.analysis.stages.trust import (
     fit_surrogate_cached,
     get_surrogate_cache,
 )
-from kalos.config.settings import frontier_engine_setting, space_filling_small_n_setting
+from kalos.config.settings import (
+    frontier_engine_setting,
+    hierarchical_batch_gp_setting,
+    space_filling_small_n_setting,
+    tobit_censored_setting,
+)
 from kalos.core.replicates import (
     aggregate_replicates,
     heteroscedasticity_report,
     noise_report,
 )
 from kalos.ingest.cells import to_numbers
+from kalos.ingest.uploads import MIN_FIT_ROWS
+
+DEFAULT_CQA_MIN_PROB = 0.50
+
+
+def _resolve_cqa_min_prob(setup: Mapping[str, Any] | None) -> float:
+    """Resolve configurable hard-CQA feasibility probability threshold (default 0.50)."""
+    raw: Any = setup.get("cqa_min_prob") if isinstance(setup, Mapping) else None
+    if raw is None:
+        env_raw = os.environ.get("KALOS_CQA_MIN_PROB", "").strip()
+        if not env_raw:
+            return DEFAULT_CQA_MIN_PROB
+        raw = float(env_raw)
+    val = float(raw)
+    if not (0.0 < val <= 1.0):
+        raise ValueError(f"cqa_min_prob must be in (0, 1]; got {val!r}")
+    return val
 
 
 @dataclass
@@ -65,6 +88,7 @@ class ProposalResult:
     cqa_predictions: list[dict[str, Any]] = field(default_factory=list)
     multiobjective_info: dict[str, Any] | None = None
     cache_stats: dict[str, int] = field(default_factory=dict)
+    cqa_sobol_fill_ins: int = 0
 
 
 def _propose_multi_cqa_batch(
@@ -81,7 +105,8 @@ def _propose_multi_cqa_batch(
     feasibility_classifier: Any | None,
     maximize: bool,
     seed: int,
-) -> Any:
+    min_prob: float = DEFAULT_CQA_MIN_PROB,
+) -> tuple[Any, int]:
     """Acquire a batch under multiple upper and/or lower output CQA constraints."""
     import torch
     from botorch.acquisition.logei import qLogNoisyExpectedImprovement
@@ -206,7 +231,7 @@ def _propose_multi_cqa_batch(
         raw_cand, _ = optimize_acqf(
             acq_function=acq, bounds=b, q=q, num_restarts=6, raw_samples=128, **opt_kw
         )
-    def _cqa_feasible_mask(pts: np.ndarray, min_prob: float = 0.40) -> np.ndarray:
+    def _cqa_feasible_mask(pts: np.ndarray, threshold: float = min_prob) -> np.ndarray:
         if len(pts) == 0:
             return np.zeros(0, dtype=bool)
         ok_arr = np.ones(len(pts), dtype=bool)
@@ -229,7 +254,7 @@ def _propose_multi_cqa_batch(
                 prob = np.clip(ndtr((float(hi_b) - cm) / cs), 0.0, 1.0)
             else:
                 prob = np.ones_like(cm)
-            ok_arr &= prob >= min_prob
+            ok_arr &= prob >= threshold
         return ok_arr
 
     out = _finish(raw_cand)
@@ -278,6 +303,7 @@ def _propose_multi_cqa_batch(
             ):
                 accepted.append(pt)
                 n_replaced += 1
+    cqa_sobol_fill_ins = 0
     if len(accepted) < q:
         sobol_gen = torch.quasirandom.SobolEngine(
             dimension=len(lower), scramble=True, seed=int(seed) + 500
@@ -299,10 +325,10 @@ def _propose_multi_cqa_batch(
                     row, accepted + pending_rows, lower, upper, cat_dims, NEAR_DUPLICATE_TOL
                 ):
                     accepted.append(row)
-                    n_replaced += 1
+                    cqa_sobol_fill_ins += 1
     X_out = np.vstack(accepted) if accepted else np.empty((0, len(lower)))
     notice = None if X_out.shape[0] >= q else _fewer_notice(q, X_out.shape[0], NEAR_DUPLICATE_TOL)
-    return ProposalBatch(X_out, q, n_replaced, float(NEAR_DUPLICATE_TOL), notice)
+    return ProposalBatch(X_out, q, n_replaced, float(NEAR_DUPLICATE_TOL), notice), cqa_sobol_fill_ins
 
 
 def run_proposals(
@@ -343,8 +369,10 @@ def run_proposals(
     has_cqa_bo = bool(active_cqas) and not is_legacy_single_floor
     has_explicit_mo = bool((setup or {}).get("multi_objective")) and bool(active_cqas)
 
+    tobit_enabled = frontier_engine_setting() or tobit_censored_setting()
     has_tobit_censored = bool(
-        prep.n_censored_left > 0
+        tobit_enabled
+        and prep.n_censored_left > 0
         and prep.X_with_censored is not None
         and prep.y_with_censored is not None
         and prep.censored_mask is not None
@@ -355,7 +383,8 @@ def run_proposals(
         and not active_cqas
     )
     use_batch_gp = bool(
-        trust.batch_gp_applicable
+        hierarchical_batch_gp_setting()
+        and trust.batch_gp_applicable
         and prep.batch_col_primary is not None
         and prep.batch_col_primary in prep.batch_labels
         and not cat_dims
@@ -432,7 +461,11 @@ def run_proposals(
             )
             X_fit, y_fit = prep.X_with_censored, prep.y_with_censored
             censored_modeled = int(prep.n_censored_left)
-        except (ValueError, RuntimeError, np.linalg.LinAlgError):
+        except (ValueError, RuntimeError, np.linalg.LinAlgError) as exc:
+            if len(y) < MIN_FIT_ROWS:
+                from kalos.core.surrogate import FitError
+
+                raise FitError("Tobit model could not be fit with fewer than MIN_FIT_ROWS uncensored rows") from exc
             s = None
             censored_modeled = 0
             use_frontier = (
@@ -505,6 +538,7 @@ def run_proposals(
         and trust.verdict.get("state") != "reliable"
         and n_distinct_recipes < 2 * X.shape[1]
     )
+    cqa_sobol_fill_ins = 0
     multiobjective_info: dict[str, Any] | None = None
     if prep.setup_plan is not None and prep.setup_plan.refused:
         proposal = withheld_batch(prep.setup_plan, q=5, d=X.shape[1])
@@ -684,8 +718,9 @@ def run_proposals(
         )
         eff_fixed = prep.strain.propose_kwargs().get("fixed_features")
         eff_maximize = not (prep.setup_plan.minimize if prep.setup_plan is not None else _minimize)
+        eff_min_prob = _resolve_cqa_min_prob(setup)
         try:
-            proposal = _propose_multi_cqa_batch(
+            proposal, cqa_sobol_fill_ins = _propose_multi_cqa_batch(
                 s,
                 hard_cqas,
                 eff_bounds,
@@ -698,6 +733,7 @@ def run_proposals(
                 feasibility_classifier=trust.feas_clf if trust.gated else None,
                 maximize=eff_maximize,
                 seed=ANALYZE_SEED,
+                min_prob=eff_min_prob,
             )
         except (RuntimeError, ValueError):
             if prep.setup_plan is not None and eff_constraints:
@@ -817,4 +853,5 @@ def run_proposals(
         cqa_predictions=cqa_predictions,
         multiobjective_info=multiobjective_info,
         cache_stats=cache_stats,
+        cqa_sobol_fill_ins=cqa_sobol_fill_ins,
     )

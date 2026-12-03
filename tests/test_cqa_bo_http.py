@@ -105,8 +105,8 @@ def _cqa_sheet(seed: int = 12) -> pd.DataFrame:
     })
 
 
-def test_http_setup_accepts_cqa_constraints_and_operating_bounds(env) -> None:
-    """PUT /api/campaigns/{id}/setup validates, stores, and returns CQA bounds & operating_bounds."""
+def test_http_setup_accepts_cqa_constraints_and_rejects_operating_bounds(env) -> None:
+    """PUT /api/campaigns/{id}/setup validates, stores, and returns CQA bounds, lod, and cqa_min_prob."""
     tc, store = env
     df = _cqa_sheet()
     cid = store.create_campaign(tenant="acme", name="cqa-bo", created_by="bob")["id"]
@@ -118,14 +118,23 @@ def test_http_setup_accepts_cqa_constraints_and_operating_bounds(env) -> None:
     assert r_def.status_code == 200
     assert r_def.json()["hash"] == DEFAULT_SETUP_HASH
 
+    # Redundant operating_bounds field is rejected (use `bounds` instead).
+    r_ob = tc.put(
+        f"/api/campaigns/{cid}/setup",
+        json={"bounds": {"ph": {"lo": 6.5, "hi": 7.3}}, "operating_bounds": {"temp_c": [31.5, 37.5]}},
+        headers=_headers("a-write"),
+    )
+    assert r_ob.status_code == 400
+
     payload = {
         "goal": "maximize",
-        "bounds": {"ph": {"lo": 6.5, "hi": 7.3}},
-        "operating_bounds": {"temp_c": [31.5, 37.5]},
+        "bounds": {"ph": {"lo": 6.5, "hi": 7.3}, "temp_c": {"lo": 31.5, "hi": 37.5}},
         "cqa_constraints": [
             {"column": "HMW_pct", "upper": 5.0, "hard": True},
             {"column": "viability_pct", "lower": 85.0, "upper": 100.0, "hard": True},
         ],
+        "lod": 0.25,
+        "cqa_min_prob": 0.55,
     }
     r_put = tc.put(f"/api/campaigns/{cid}/setup", json=payload, headers=_headers("a-write"))
     assert r_put.status_code == 200, r_put.text
@@ -134,11 +143,12 @@ def test_http_setup_accepts_cqa_constraints_and_operating_bounds(env) -> None:
         {"column": "HMW_pct", "lower": None, "upper": 5.0, "hard": True},
         {"column": "viability_pct", "lower": 85.0, "upper": 100.0, "hard": True},
     ]
-    assert body["setup"]["operating_bounds"] == {"temp_c": {"lo": 31.5, "hi": 37.5}}
+    assert body["setup"]["lod"] == 0.25
+    assert body["setup"]["cqa_min_prob"] == 0.55
     assert body["hash"] == setup_hash(normalize_setup(payload))
     assert tc.get(f"/api/campaigns/{cid}/setup", headers=_headers("a-read")).json() == body
 
-    # Validation errors on invalid CQA constraints
+    # Validation errors on invalid CQA constraints & cqa_min_prob
     for bad_payload in (
         {"cqa_constraints": [{"column": "HMW_pct"}]},
         {"cqa_constraints": [{"column": "HMW_pct", "lower": 10.0, "upper": 5.0}]},
@@ -146,6 +156,8 @@ def test_http_setup_accepts_cqa_constraints_and_operating_bounds(env) -> None:
         {"cqa_constraints": [{"column": "no_such_col", "upper": 36.0}]},
         {"bounds": {"temp_c": {"lo": 32.0, "hi": 37.0}}, "cqa_constraints": [{"column": "temp_c", "upper": 36.0}]},
         {"cqa_constraints": [{"column": "HMW_pct", "upper": 5.0}, {"column": "HMW_pct", "lower": 1.0}]},
+        {"cqa_min_prob": 0.0},
+        {"cqa_min_prob": 1.5},
     ):
         r_bad = tc.put(
             f"/api/campaigns/{cid}/setup",
@@ -194,8 +206,8 @@ def test_cqa_upper_and_lower_bounds_enforced_in_analyze_via_http_setup(env, tmp_
     for p in constrained["proposals"]:
         assert p["pred_HMW_pct"]["mean"] <= 5.2
         assert p["pred_viability_pct"]["mean"] >= 84.5
-        assert p["pred_HMW_pct"]["p_feasible"] >= 0.4
-        assert p["pred_viability_pct"]["p_feasible"] >= 0.4
+        assert p["pred_HMW_pct"]["p_feasible"] >= 0.5
+        assert p["pred_viability_pct"]["p_feasible"] >= 0.5
         # Oracle check on temp_c: feasible HMW region has temp_c <= ~35.2
         assert float(p["recipe"]["temp_c"]) < 36.0
 

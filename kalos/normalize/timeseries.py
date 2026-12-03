@@ -354,7 +354,9 @@ def channel_slug(raw_name: str, *, explicit_name: str | None = None, used: set[s
 def _resolve_feed_mode(vv: np.ndarray, requested: FeedMode, raw_name: str) -> Literal["cumulative", "bolus"]:
     if requested in ("cumulative", "bolus"):
         return requested
-    # Explicit header hints win over trajectory heuristics when unambiguous.
+    # Explicit header hints win; require unambiguous hint whenever trajectory is
+    # monotonically increasing (e.g. [10, 20, 30] could be escalating bolus OR
+    # cumulative totalizer) or strictly decreasing (bottle weight vs tapering bolus).
     has_cum_hint = bool(_FEED_CUMULATIVE_HEADER_RE.search(raw_name))
     has_bolus_hint = bool(_FEED_BOLUS_HEADER_RE.search(raw_name))
     if has_cum_hint and not has_bolus_hint:
@@ -364,14 +366,13 @@ def _resolve_feed_mode(vv: np.ndarray, requested: FeedMode, raw_name: str) -> Li
     if len(vv) < 2:
         return "bolus"
     diffs = np.diff(vv)
-    # Gravimetric bottle/scale weight decreasing monotonically: [500, 495, 488]
-    if bool(np.all(diffs <= 1e-9)) and float(vv[0]) > float(vv[-1]):
-        return "cumulative"
-    # Cumulative totalizer non-decreasing with at least 2 strict positive steps:
-    # distinguishes [0, 5, 10, 12] (cumulative) from constant bolus [1, 1, 1, 1]
-    # or step-up bolus [0, 5, 5, 5].
-    if bool(np.all(diffs >= -1e-9)) and int(np.sum(diffs > 1e-9)) >= 2:
-        return "cumulative"
+    is_monotone_decreasing = bool(np.all(diffs <= 1e-9)) and float(vv[0]) > float(vv[-1])
+    is_escalating_monotone = bool(np.all(diffs >= -1e-9)) and int(np.sum(diffs > 1e-9)) >= 2
+    if is_monotone_decreasing or is_escalating_monotone:
+        raise ValueError(
+            f"ambiguous feed trajectory in column {raw_name!r} without an unambiguous "
+            "cumulative or bolus header hint; specify explicit feed_mode='cumulative' or 'bolus'"
+        )
     return "bolus"
 
 

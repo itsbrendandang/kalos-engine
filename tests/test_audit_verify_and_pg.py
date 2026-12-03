@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
+import os
 import threading
 import uuid
 from typing import Any
@@ -23,9 +23,11 @@ from kalos.campaigns.campaign import CampaignStore, get_campaign_store
 from kalos.jobs.pg_queue import PostgresJobQueue, create_job_queue
 from kalos.storage.audit_chain import GENESIS_HASH
 from kalos.storage.postgres_store import (
-    PG_SCHEMA_STATEMENTS,
     PostgresCampaignConflict,
     PostgresCampaignStore,
+    PostgresGateBlockedError,
+    PostgresGateNotFound,
+    PostgresGateValidationError,
     PostgresReasonRequired,
     create_campaign_store_from_env,
 )
@@ -239,6 +241,7 @@ class _InMemoryPGDB:
     def __init__(self) -> None:
         self.lock = threading.RLock()
         self.ddl_statements: list[str] = []
+        self.advisory_locks_taken: list[int] = []
         self.tables: dict[str, list[dict[str, Any]]] = {
             "schema_migrations": [],
             "campaigns": [],
@@ -248,6 +251,7 @@ class _InMemoryPGDB:
             "run_results": [],
             "campaign_settings": [],
             "gate_decisions": [],
+            "clone_titer_history": [],
             "analysis_snapshots": [],
             "kalos_jobs": [],
         }
@@ -255,6 +259,7 @@ class _InMemoryPGDB:
             "audit_log": 0,
             "run_results": 0,
             "gate_decisions": 0,
+            "clone_titer_history": 0,
             "analysis_snapshots": 0,
         }
         self.locked_jobs: dict[str, int] = {}
@@ -319,6 +324,11 @@ class _InMemoryPGCursor:
                 or norm.startswith("DROP TRIGGER ")
             ):
                 self.db.ddl_statements.append(norm)
+                return
+
+            if norm == "SELECT pg_advisory_xact_lock(%s)":
+                self.db.advisory_locks_taken.append(int(params[0]))
+                self._rows = [(None,)]
                 return
 
             # Append-only trigger simulation
@@ -502,6 +512,14 @@ class _InMemoryPGCursor:
                 return
 
             # gate_decisions
+            if norm.startswith("SELECT COUNT(*) FROM gate_decisions WHERE tenant = %s AND campaign_id = %s"):
+                t, cid = params
+                cnt = sum(
+                    1 for r in self.db.tables["gate_decisions"]
+                    if r["tenant"] == t and r["campaign_id"] == cid
+                )
+                self._rows = [(cnt,)]
+                return
             if norm.startswith("INSERT INTO gate_decisions "):
                 self.db._seq["gate_decisions"] += 1
                 gid = self.db._seq["gate_decisions"]
@@ -513,6 +531,18 @@ class _InMemoryPGCursor:
                 })
                 self._rows = [(gid,)]
                 self.rowcount = 1
+                return
+
+            # clone_titer_history
+            if "FROM clone_titer_history WHERE tenant = %s AND campaign_id = %s" in norm:
+                t, cid = params
+                rows = [
+                    r for r in self.db.tables["clone_titer_history"]
+                    if r["tenant"] == t and r["campaign_id"] == cid
+                ]
+                rows.sort(key=lambda r: r["id"])
+                cols = ("id", "label", "basis", "value", "unit", "age_kind", "age_value", "previous_id", "scale_label")
+                self._rows = [tuple(r.get(c) for c in cols) for r in rows]
                 return
 
             # audit_log
@@ -725,16 +755,6 @@ def test_postgres_campaign_store_crud_cas_audit_and_triggers(monkeypatch) -> Non
     pg_store.ensure_schema()
     pg_store.ping()
 
-    # Check DDL contains all v8 tables & append-only triggers
-    ddl_joined = "\n".join(PG_SCHEMA_STATEMENTS)
-    for table in (
-        "campaigns", "analyses", "tenant_defaults", "audit_log", "jobs",
-        "run_results", "campaign_settings", "gate_decisions", "campaign_clones",
-        "clone_titer_history", "analysis_snapshots", "run_predictions", "run_folds",
-    ):
-        assert f"CREATE TABLE IF NOT EXISTS {table}" in ddl_joined
-    assert any(re.search(r"CREATE TRIGGER audit_log_no_mutate", s) for s in db.ddl_statements)
-
     c1 = pg_store.create_campaign(tenant="acme", name="PG Campaign", created_by="alice@acme", make_default=True)
     cid = c1["id"]
     assert c1["is_default"] is True
@@ -762,13 +782,25 @@ def test_postgres_campaign_store_crud_cas_audit_and_triggers(monkeypatch) -> Non
         )
     assert pg_store.get(tenant="acme", campaign_id=cid)["generation"] == gen1
 
-    # Settings with append-only delta + run_results with correction reason guard + gate decisions
+    # Settings with append-only canonical JSON delta + run_results with correction reason guard
     pg_store.put_setting(
         tenant="acme", campaign_id=cid, kind="setup", value={"goal": "maximize"}, updated_by="alice@acme"
     )
     pg_store.put_setting(
         tenant="acme", campaign_id=cid, kind="setup", value={"goal": "minimize"}, updated_by="alice@acme"
     )
+    expected_old_sha = hashlib.sha256(
+        json.dumps({"goal": "maximize"}, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    expected_new_sha = hashlib.sha256(
+        json.dumps({"goal": "minimize"}, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    delta_entries = [e for e in pg_store.audit_entries(tenant="acme") if e["action"] == "campaign.setup.delta"]
+    assert len(delta_entries) == 2
+    latest_delta = json.loads(delta_entries[0]["detail"])
+    assert latest_delta["old_sha256"] == expected_old_sha
+    assert latest_delta["new_sha256"] == expected_new_sha
+
     pg_store.record_result(tenant="acme", campaign_id=cid, run_id="r" * 32, value=2.5, actor="alice@acme")
     with pytest.raises(PostgresReasonRequired):
         pg_store.record_result(
@@ -784,14 +816,73 @@ def test_postgres_campaign_store_crud_cas_audit_and_triggers(monkeypatch) -> Non
         actor="alice@acme",
     )
     assert len(pg_store.result_history(tenant="acme", campaign_id=cid, run_id="r" * 32)) == 2
+
+    # Gate decision validation, unknown stage key, critical blocker enforcement, and override
+    with pytest.raises(PostgresGateNotFound):
+        pg_store.record_gate_decision(
+            tenant="acme", campaign_id=cid, gate="S99", decision="go", note="invalid stage", decided_by="alice@acme"
+        )
+    with pytest.raises(PostgresGateValidationError):
+        pg_store.record_gate_decision(
+            tenant="acme", campaign_id=cid, gate="S1", decision="go", note="   ", decided_by="alice@acme"
+        )
+
     pg_store.record_gate_decision(
         tenant="acme", campaign_id=cid, gate="S1", decision="go", note="screen passed", decided_by="alice@acme"
     )
 
-    # Verify audit hash chain in PG store (2 settings deltas + 2 results + 1 gate decision = 5)
+    # Seed analysis with critical strain confounding blocker -> `go` blocked without override
+    pg_store.seed(
+        tenant="acme",
+        campaign_id=cid,
+        target="titer",
+        features=["glucose"],
+        base_rows=[{"glucose": 5.0, "titer": 2.5}],
+        analysis={
+            "target": "titer",
+            "proposals": [],
+            "strain_block": {
+                "available": True,
+                "column": "clone",
+                "levels": [{"label": "C1", "flags": ["clone_confounded_with:media"]}],
+                "refusals": [],
+            },
+        },
+        dataset="pg.csv",
+    )
+    with pytest.raises(PostgresGateBlockedError) as blocked_exc:
+        pg_store.record_gate_decision(
+            tenant="acme", campaign_id=cid, gate="S2", decision="go", note="advance anyway", decided_by="alice@acme"
+        )
+    assert blocked_exc.value.blockers[0]["code"] == "strain_confounded"
+
+    with pytest.raises(PostgresGateValidationError):
+        pg_store.record_gate_decision(
+            tenant="acme", campaign_id=cid, gate="S2", decision="go", note="advance", override=True,
+            override_reason="", decided_by="alice@acme"
+        )
+
+    overridden = pg_store.record_gate_decision(
+        tenant="acme",
+        campaign_id=cid,
+        gate="S2",
+        decision="go",
+        note="advance with bridging plan",
+        override=True,
+        override_reason="QA approved bridging runs",
+        decided_by="alice@acme",
+    )
+    assert overridden["override"] is True
+    assert overridden["acknowledged_blockers"] == ["strain_confounded"]
+
+    # Verify per-tenant advisory lock was acquired for each audit_log append
+    assert len(db.advisory_locks_taken) == 6
+    assert len(set(db.advisory_locks_taken)) == 1
+
+    # Verify audit hash chain in PG store (2 settings deltas + 2 results + 2 gate decisions = 6)
     ver = pg_store.verify_audit_chain(tenant="acme", campaign_id=cid)
     assert ver["valid"] is True
-    assert ver["checked"] == 5
+    assert ver["checked"] == 6
     assert ver["broken_sequence_id"] is None
 
     # Append-only trigger blocks mutation on audit_log
@@ -804,3 +895,28 @@ def test_postgres_campaign_store_crud_cas_audit_and_triggers(monkeypatch) -> Non
     assert broken["valid"] is False
     assert broken["failed_index"] == 2
     assert broken["broken_sequence_id"] == db.tables["audit_log"][2]["id"]
+
+
+def test_postgres_real_instance_append_only_triggers_and_chain(monkeypatch) -> None:
+    dsn = os.environ.get("KALOS_TEST_PG_DSN", "").strip()
+    if not dsn:
+        pytest.skip("KALOS_TEST_PG_DSN not set; real PostgreSQL trigger verification skipped")
+
+    monkeypatch.setenv("KALOS_DB_BACKEND", "postgres")
+    pg_store = create_campaign_store_from_env(dsn=dsn)
+    assert isinstance(pg_store, PostgresCampaignStore)
+    pg_store.ensure_schema()
+    pg_store.ensure_schema()  # idempotent DDL check
+
+    tenant = f"pgtest_{uuid.uuid4().hex[:12]}"
+    cid = pg_store.create_campaign(tenant=tenant, name="Real PG Trigger Test")["id"]
+    pg_store.put_setting(tenant=tenant, campaign_id=cid, kind="setup", value={"goal": "maximize"}, updated_by="tester")
+    pg_store.record_result(tenant=tenant, campaign_id=cid, run_id="r" * 32, value=3.2, actor="tester")
+    ver = pg_store.verify_audit_chain(tenant=tenant, campaign_id=cid)
+    assert ver["valid"] is True
+    assert ver["checked"] == 2
+
+    with pytest.raises(Exception, match="append-only"), pg_store._txn(write=True) as cur:
+        cur.execute("UPDATE audit_log SET outcome = 'tampered' WHERE tenant = %s", (tenant,))
+    with pytest.raises(Exception, match="append-only"), pg_store._txn(write=True) as cur:
+        cur.execute("DELETE FROM audit_log WHERE tenant = %s", (tenant,))

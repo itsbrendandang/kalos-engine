@@ -160,11 +160,28 @@ def test_nova_flex2_and_vicell_blu_sample_logs() -> None:
     nova_res = parse_nova_vicell_export(nova_csv, filename="flex2_samples.csv")
     assert nova_res.instrument == "nova_flex2"
     assert len(nova_res.df) == 4  # trailing Average row dropped
+    assert any("trailing summary/blank row" in w and "[4]" in w for w in nova_res.warnings)
     assert list(nova_res.df["Run_ID"]) == ["BR01", "BR01", "BR01", "BR02"]
     assert nova_res.df["Sample_Day (d)"].tolist() == pytest.approx([0.0, 4.0, 7.0, 0.0])
     assert nova_res.df["Titer (mg/L)"].iloc[0] == "<LOD"
     assert nova_res.df["Titer (mg/L)"].iloc[3] == "BLQ"
     assert float(nova_res.df["Titer (mg/L)"].iloc[2]) == pytest.approx(3400.0)
+
+    # Non-trailing row named "Mean" in the middle of real samples is NOT dropped,
+    # whereas a trailing Mean + StdDev block IS dropped with explicit row warnings.
+    nova_mid_summary = (
+        b"Instrument,BioProfile FLEX2\n"
+        b"Sample ID,Gluc,Lac,VCD,Viability\n"
+        b"BR01_D00,4.5,0.2,0.5,98.0\n"
+        b"Mean,4.1,0.5,3.5,96.0\n"
+        b"BR02_D00,4.4,0.3,0.6,97.5\n"
+        b"Average,4.3,0.3,1.5,97.2\n"
+        b"StdDev,0.2,0.1,1.7,1.0\n"
+    )
+    mid_res = parse_nova_vicell_export(nova_mid_summary, filename="flex2_mid.csv")
+    assert len(mid_res.df) == 3
+    assert "Mean" in list(mid_res.df["Sample ID"])
+    assert any("[3, 4]" in w and "Average" in w and "StdDev" in w for w in mid_res.warnings)
 
     vicell_csv = (
         b"Vi-CELL BLU\n"
@@ -237,3 +254,26 @@ def test_end_to_end_cho_packet_harmonization() -> None:
     # BR01 titer 2200 mg/L -> 2.2 g/L; BR02 titer 1900 mg/L -> 1.9 g/L
     r1 = res.frame.loc[res.frame["run_id"] == "BR01"].iloc[0]
     assert r1["harvest_titer_g_l"] == pytest.approx(2.2)
+
+
+def test_parse_upload_wires_cho_parsers_and_carries_warnings() -> None:
+    dasgip_upload = (
+        b"[Header]\n"
+        b"Experiment;CHO_SingleUpload\n"
+        b"Unit;BR-09\n"
+        b"[Data]\n"
+        b"Duration;pH.PV;DO.PV;VCD\n"
+        b"[h];[pH];[%];[1e6 cells/mL]\n"
+        b"0;7,10;45,0;0,5\n"
+        b"24;7,05;40,0;2,5\n"
+        b"48;7,00;42,0;6,0\n"
+    )
+    parsed = parse_upload(dasgip_upload, filename="dasgip_export.csv")
+    assert parsed.instrument == "dasgip_mfcs"
+    assert list(parsed.df["Run_ID"]) == ["BR-09", "BR-09", "BR-09"]
+    assert "Duration (h)" in parsed.df.columns
+    assert parsed.df["Duration (h)"].tolist() == pytest.approx([0.0, 24.0, 48.0])
+    assert parsed.warnings
+    assert parsed.context()["upload_warnings"] == parsed.warnings
+    assert parsed.df.attrs["kalos_upload_warnings"] == parsed.warnings
+

@@ -590,11 +590,25 @@ def record_decision(
                     analysis = None
             state = row.state()
             titer_history = _titer_rows_in_txn(conn, tenant, campaign_id)
+            setup_row = conn.execute(
+                "SELECT value FROM campaign_settings "
+                "WHERE campaign_id = ? AND tenant = ? AND kind = ?",
+                (campaign_id, tenant, "setup"),
+            ).fetchone()
+            setup_doc: dict[str, Any] | None = None
+            if setup_row is not None:
+                try:
+                    parsed_s = json.loads(setup_row[0])
+                    if isinstance(parsed_s, dict):
+                        setup_doc = {"value": parsed_s}
+                except ValueError:
+                    setup_doc = None
             ev = computed_evidence(
                 analysis,
                 stage=stage_by_key[gate],
                 state=state,
                 titer_history=titer_history,
+                setup=setup_doc,
             )
             critical_blockers = [
                 b for b in (ev.get("blockers") or []) if isinstance(b, dict) and b.get("severity") == "critical"
@@ -800,6 +814,8 @@ def _scope_runs_to_stage(
     stage: Mapping[str, Any] | None,
     target_col: str | None,
     clone_col_hint: str | None,
+    *,
+    minimize: bool = False,
 ) -> dict[str, Any] | None:
     if not stage:
         return None
@@ -856,7 +872,7 @@ def _scope_runs_to_stage(
         "n_missing_volume": n_missing,
         "volumes_L": sorted(vols),
         "clones": sorted(clones),
-        "best_measured": max(targets) if targets else None,
+        "best_measured": (min(targets) if minimize else max(targets)) if targets else None,
     }
 
 
@@ -915,12 +931,65 @@ def _extract_strain_flags(analysis: Mapping[str, Any] | None) -> dict[str, Any]:
     }
 
 
+def _resolve_minimize_goal(
+    analysis: Mapping[str, Any] | None,
+    setup: Mapping[str, Any] | None = None,
+    state: Mapping[str, Any] | None = None,
+) -> bool:
+    """Return True when the campaign objective is to minimize the target."""
+    setup_doc: dict[str, Any] | None = None
+    if isinstance(setup, Mapping):
+        if isinstance(setup.get("value"), Mapping):
+            setup_doc = dict(setup)
+        elif "goal" in setup:
+            setup_doc = {"value": dict(setup)}
+
+    try:
+        from kalos.analysis.operating_ranges import NotComputed, resolve_goal
+    except ImportError:
+        resolve_goal = None  # type: ignore[assignment]
+        NotComputed = Exception  # type: ignore[assignment,misc]
+
+    if resolve_goal is not None and analysis is not None:
+        try:
+            return resolve_goal(setup_doc, dict(analysis)) == "minimize"
+        except NotComputed:
+            pass
+
+    if isinstance(setup_doc, Mapping):
+        val = setup_doc.get("value")
+        if isinstance(val, Mapping):
+            g = val.get("goal")
+            if isinstance(g, str) and g.strip().lower() in ("minimize", "maximize"):
+                return g.strip().lower() == "minimize"
+
+    if isinstance(analysis, Mapping):
+        nested_setup = analysis.get("setup")
+        strain_summary = analysis.get("strain_summary")
+        for candidate in (
+            analysis.get("goal"),
+            nested_setup.get("goal") if isinstance(nested_setup, Mapping) else None,
+            strain_summary.get("outcome_direction") if isinstance(strain_summary, Mapping) else None,
+        ):
+            if isinstance(candidate, str) and candidate.strip().lower() in ("minimize", "maximize"):
+                return candidate.strip().lower() == "minimize"
+
+    if isinstance(state, Mapping):
+        g = state.get("goal")
+        if isinstance(g, str) and g.strip().lower() in ("minimize", "maximize"):
+            return g.strip().lower() == "minimize"
+
+    return False
+
+
 def _compute_clone_scale_evidence(
     runs: Sequence[Mapping[str, Any]],
     target_col: str | None,
     stage: Mapping[str, Any] | None,
     analysis: Mapping[str, Any] | None,
     clone_col_hint: str | None,
+    *,
+    minimize: bool = False,
 ) -> dict[str, Any]:
     max_L = _num(stage.get("max_L")) if isinstance(stage, Mapping) else None
     records: list[dict[str, Any]] = []
@@ -944,6 +1013,7 @@ def _compute_clone_scale_evidence(
             target_column=t_key,
             scale_column="scale_L",
             clone_column="clone",
+            maximize=not minimize,
         )
         if cs.get("available"):
             return cs
@@ -991,7 +1061,7 @@ def _compute_passage_drift(
     }
     active = [r for r in rows if r.get("id") not in superseded_ids]
 
-    grouped: dict[tuple[str, str, str], list[tuple[float, float]]] = {}
+    grouped: dict[tuple[str, str, str, str | None], list[tuple[float, float]]] = {}
     for r in active:
         label = r.get("label")
         basis = r.get("basis")
@@ -999,6 +1069,8 @@ def _compute_passage_drift(
         age_val = _num(r.get("age_value"))
         val = _num(r.get("value"))
         unit = r.get("unit")
+        raw_sl = r.get("scale_label")
+        scale_label = raw_sl.strip() if isinstance(raw_sl, str) and raw_sl.strip() else None
         if (
             not isinstance(label, str)
             or not label.strip()
@@ -1009,11 +1081,16 @@ def _compute_passage_drift(
         ):
             continue
         v_norm = float(val) / 1000.0 if (basis == "harvest_titer" and unit == "mg/L") else float(val)
-        grouped.setdefault((label.strip(), basis, str(age_kind)), []).append((float(age_val), v_norm))
+        grouped.setdefault((label.strip(), basis, str(age_kind), scale_label), []).append(
+            (float(age_val), v_norm)
+        )
 
     series_out: list[dict[str, Any]] = []
     flagged_clones: set[str] = set()
-    for (label, basis, age_kind), pts in sorted(grouped.items()):
+    for (label, basis, age_kind, scale_label), pts in sorted(
+        grouped.items(),
+        key=lambda item: (item[0][0], item[0][1], item[0][2], item[0][3] or ""),
+    ):
         # Aggregate replicate observations at the same age_value.
         by_age: dict[float, list[float]] = {}
         for age, v in pts:
@@ -1047,6 +1124,7 @@ def _compute_passage_drift(
                 "label": label,
                 "basis": basis,
                 "age_kind": age_kind,
+                "scale_label": scale_label,
                 "n_points": len(pts),
                 "n_distinct_ages": len(ages),
                 "age_min": float(ages[0]),
@@ -1074,6 +1152,7 @@ def computed_evidence(
     stage: Mapping[str, Any] | None = None,
     state: Mapping[str, Any] | None = None,
     titer_history: Sequence[Mapping[str, Any]] | None = None,
+    setup: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Read-only summary of stored analysis plus stage-scoped runs, `strain_block`
     confounding/disagreement flags, Clone x Scale rank-reversal divergence, and
@@ -1081,8 +1160,13 @@ def computed_evidence(
     strain_flags = _extract_strain_flags(analysis)
     clone_col_hint = strain_flags.get("column")
     runs, target_col = _collect_run_records(state, analysis)
-    stage_scope = _scope_runs_to_stage(runs, stage, target_col, clone_col_hint)
-    clone_scale = _compute_clone_scale_evidence(runs, target_col, stage, analysis, clone_col_hint)
+    minimize = _resolve_minimize_goal(analysis, setup=setup, state=state)
+    stage_scope = _scope_runs_to_stage(
+        runs, stage, target_col, clone_col_hint, minimize=minimize
+    )
+    clone_scale = _compute_clone_scale_evidence(
+        runs, target_col, stage, analysis, clone_col_hint, minimize=minimize
+    )
     passage_drift = _compute_passage_drift(titer_history)
 
     divergence_flags: list[dict[str, Any]] = list(clone_scale.get("flags") or [])

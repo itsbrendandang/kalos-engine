@@ -21,10 +21,11 @@ from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from kalos.analysis.pipeline import preflight_upload
+from kalos.analysis.pipeline import compute_upload_analysis, preflight_upload
 from kalos.analysis.setup_settings import (
     DEFAULT_SETUP,
     SetupInvalid,
+    analysis_setup,
     check_feasible,
     normalize_setup,
 )
@@ -38,7 +39,8 @@ from kalos.api.routers.campaigns import _audit, _auth_method, _valid_campaign_id
 from kalos.assist.hooks import after_write as _assist_after_write
 from kalos.campaigns.campaign import CampaignError, CampaignStore, get_campaign_store
 from kalos.campaigns.campaign_settings import SettingTooLarge, put_setting
-from kalos.campaigns.setup import load_setup
+from kalos.campaigns.publish import publish_upload_analysis
+from kalos.campaigns.setup import load_setup, setup_for_analysis
 from kalos.ingest.packet import LoadedPacket, load_packet_bytes
 from kalos.ingest.uploads import (
     MAX_UPLOAD_BYTES,
@@ -121,7 +123,7 @@ def _continuous_features_from_roles(roles_dict: dict[str, Any] | None) -> set[st
     return feats - cats
 
 
-def _forward_spec_to_campaign_setup(
+def _prepare_forwarded_setup(
     store: CampaignStore,
     *,
     tenant: str,
@@ -129,10 +131,9 @@ def _forward_spec_to_campaign_setup(
     spec: HarmonizeSpec,
     roles_dict: dict[str, Any],
     frame: pd.DataFrame,
-    principal: Principal,
     replace_existing: bool,
-) -> dict[str, Any]:
-    """Forward `spec.operating_bounds` & `spec.cqa_columns` to campaign setup when present."""
+) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    """Validate and build the setup document in memory without mutating `store`."""
     cqa_cols = spec.cqa_targets()
     cqa_bounds = spec.cqa_bounds()
     all_bounds = spec.bounded_features()
@@ -184,7 +185,7 @@ def _forward_spec_to_campaign_setup(
         "skipped_bounds": skipped_bounds,
     }
     if not valid_bounds and not cqa_constraints:
-        return summary
+        return None, summary
 
     try:
         existing_row = load_setup(store, tenant=tenant, campaign_id=campaign_id)
@@ -217,6 +218,27 @@ def _forward_spec_to_campaign_setup(
             {k: (v["lo"], v["hi"]) for k, v in doc["bounds"].items()},
             doc["linear_constraints"],
         )
+    except SetupInvalid as exc:
+        log.warning("could not forward harmonize operating_bounds to setup: %s", scrubbed_failure(exc))
+        return None, summary
+    summary["bounds"] = doc["bounds"]
+    return doc, summary
+
+
+def _persist_forwarded_setup(
+    store: CampaignStore,
+    *,
+    tenant: str,
+    campaign_id: str,
+    doc: dict[str, Any] | None,
+    summary: dict[str, Any],
+    principal: Principal,
+) -> dict[str, Any]:
+    """Persist validated forwarded setup AFTER analysis/enqueue has succeeded."""
+    if doc is None:
+        return summary
+    cqa_cols = summary.get("cqa_columns") or []
+    try:
         put_setting(
             store,
             tenant=tenant,
@@ -231,9 +253,8 @@ def _forward_spec_to_campaign_setup(
             ),
         )
         summary["applied"] = True
-        summary["bounds"] = doc["bounds"]
     except (SetupInvalid, SettingTooLarge, CampaignError) as exc:
-        log.warning("could not forward harmonize operating_bounds to setup: %s", scrubbed_failure(exc))
+        log.warning("could not persist harmonize setup: %s", scrubbed_failure(exc))
     return summary
 
 
@@ -462,6 +483,8 @@ def _harmonize_for_campaign_sync(
         raise UploadRejected("Harmonized dataset exceeds upload size limit.", code="payload_too_large")
     meta: dict[str, Any] = {
         "provenance": harmonized.provenance,
+        "source_hashes": dict(harmonized.provenance.get("source_hashes") or {}),
+        "harmonize_spec": json.loads(spec.to_json()),
         "join_audit": harmonized.join_audit,
         "censored_cells": harmonized.censored_cells[:MAX_CENSORED_RETURNED],
         "censored_total": len(harmonized.censored_cells),
@@ -471,6 +494,108 @@ def _harmonize_for_campaign_sync(
         "cqa_bounds": spec.cqa_bounds(),
     }
     return csv_bytes, roles_dict, meta, harmonized.frame
+
+
+def _spec_value_error_response(exc: Exception) -> JSONResponse:
+    if isinstance(exc, ValueError) and "ambiguous feed trajectory" in str(exc):
+        return JSONResponse(
+            {
+                "error": (
+                    "A feed column has an ambiguous trajectory without an unambiguous "
+                    "cumulative or bolus header hint; set explicit feed_mode "
+                    "('cumulative' or 'bolus') in the harmonize spec."
+                ),
+                "code": "ambiguous_feed_mode",
+            },
+            status_code=400,
+        )
+    return JSONResponse(
+        {"error": "the harmonize spec is invalid or does not match the uploaded tables", "code": "invalid_spec"},
+        status_code=400,
+    )
+
+
+def _run_harmonized_upload_sync(
+    csv_bytes: bytes,
+    target: str,
+    anonymize: bool,
+    roles_json: str,
+    *,
+    tenant: str,
+    store: CampaignStore,
+    campaign_id: str,
+    expected_generation: Any,
+    pending_setup_doc: dict[str, Any] | None,
+    setup_summary: dict[str, Any],
+    harmonize_meta: dict[str, Any],
+    principal: Principal,
+) -> dict[str, Any]:
+    """Run analysis + publish harmonized provenance atomically, then persist setup."""
+    import time
+
+    from kalos.api import app as api_app
+
+    setup_for_fit = (
+        analysis_setup(pending_setup_doc)
+        if pending_setup_doc is not None
+        else setup_for_analysis(store, tenant=tenant, campaign_id=campaign_id)
+    )
+    gov = TenantGovernance.from_env()
+    base_analyze = api_app._analyze
+
+    def _guarded_analyze(df_in: pd.DataFrame, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        gov.check_row_quota(tenant, len(df_in))
+        t0 = time.monotonic()
+        try:
+            return base_analyze(df_in, *args, **kwargs)
+        finally:
+            api_app.record_fit_duration(time.monotonic() - t0)
+
+    cqa_cons = setup_summary.get("cqa_constraints") or None
+    df, result = compute_upload_analysis(
+        csv_bytes,
+        target,
+        anonymize,
+        "harmonized_packet.csv",
+        roles_json,
+        analyze=_guarded_analyze,
+        setup=setup_for_fit,
+        cqa_constraints=cqa_cons,
+    )
+
+    persisted_summary = dict(setup_summary)
+    if pending_setup_doc is not None:
+        persisted_summary["applied"] = True
+    full_meta = {**harmonize_meta, "setup_forwarded": persisted_summary}
+    published_result: dict[str, Any] = {
+        **result,
+        "harmonize": full_meta,
+        "harmonize_spec": harmonize_meta.get("harmonize_spec"),
+    }
+
+    publish_kwargs: dict[str, Any] = (
+        {} if expected_generation is api_app._NO_GUARD else {"expected_generation": expected_generation}
+    )
+    generation = publish_upload_analysis(
+        store,
+        published_result,
+        "harmonized_packet.csv",
+        tenant=tenant,
+        campaign_id=campaign_id,
+        df=df,
+        **publish_kwargs,
+    )
+    # Persist setup ONLY after analysis and campaign publish have succeeded.
+    persisted_summary = _persist_forwarded_setup(
+        store,
+        tenant=tenant,
+        campaign_id=campaign_id,
+        doc=pending_setup_doc,
+        summary=persisted_summary,
+        principal=principal,
+    )
+    full_meta["setup_forwarded"] = persisted_summary
+    return {**published_result, "rows_stored": generation is not None, "harmonize": full_meta}
 
 
 @router.post("/api/harmonize/draft")
@@ -556,11 +681,10 @@ async def apply_packet_harmonize(
         return response
     except (_InvalidSpecError, KeyError, ValueError) as exc:
         log.warning("harmonize apply invalid spec: %s", scrubbed_failure(exc))
-        _audit(store, principal, "harmonize.apply", 400, audited_cid, detail="code=invalid_spec")
-        return JSONResponse(
-            {"error": "the harmonize spec is invalid or does not match the uploaded tables", "code": "invalid_spec"},
-            status_code=400,
-        )
+        response = _spec_value_error_response(exc)
+        err_code = "ambiguous_feed_mode" if "ambiguous feed trajectory" in str(exc) else "invalid_spec"
+        _audit(store, principal, "harmonize.apply", 400, audited_cid, detail=f"code={err_code}")
+        return response
 
 
 @router.post("/api/campaigns/{campaign_id}/harmonize")
@@ -579,7 +703,6 @@ async def harmonize_into_campaign(
     """Harmonize a multi-file packet with an approved spec and analyze/seed the campaign."""
     from kalos.api.app import (
         _NO_GUARD,
-        _run_uploaded_sync,
         _upload_target,
         upload_error_response,
     )
@@ -634,12 +757,23 @@ async def harmonize_into_campaign(
         return response
     except (_InvalidSpecError, KeyError, ValueError) as exc:
         log.warning("campaign harmonize invalid spec: %s", scrubbed_failure(exc))
-        response = JSONResponse(
-            {"error": "the harmonize spec is invalid or does not match the uploaded tables", "code": "invalid_spec"},
-            status_code=400,
-        )
-        _audit(store, principal, "campaign.harmonize", 400, campaign_id)
+        response = _spec_value_error_response(exc)
+        err_code = "ambiguous_feed_mode" if "ambiguous feed trajectory" in str(exc) else "invalid_spec"
+        _audit(store, principal, "campaign.harmonize", 400, campaign_id, detail=f"code={err_code}")
         return response
+
+    pending_setup_doc, setup_summary = await run_in_threadpool(
+        functools.partial(
+            _prepare_forwarded_setup,
+            store,
+            tenant=principal.tenant,
+            campaign_id=campaign_id,
+            spec=spec,
+            roles_dict=roles_dict,
+            frame=harmonized_frame,
+            replace_existing=replace,
+        )
+    )
 
     if use_async:
         try:
@@ -663,18 +797,10 @@ async def harmonize_into_campaign(
             _audit(store, principal, "campaign.harmonize.submit", response.status_code, campaign_id)
             return response
 
-        setup_forwarded = await run_in_threadpool(
-            _forward_spec_to_campaign_setup,
-            store,
-            tenant=principal.tenant,
-            campaign_id=campaign_id,
-            spec=spec,
-            roles_dict=roles_dict,
-            frame=harmonized_frame,
-            principal=principal,
-            replace_existing=replace,
-        )
-        harmonize_meta["setup_forwarded"] = setup_forwarded
+        expected_summary = dict(setup_summary)
+        if pending_setup_doc is not None:
+            expected_summary["applied"] = True
+        harmonize_meta["setup_forwarded"] = expected_summary
 
         try:
             job = await run_in_threadpool(
@@ -701,6 +827,19 @@ async def harmonize_into_campaign(
             _audit(store, principal, "campaign.harmonize.submit", response.status_code, campaign_id)
             return response
 
+        if pending_setup_doc is not None:
+            harmonize_meta["setup_forwarded"] = await run_in_threadpool(
+                functools.partial(
+                    _persist_forwarded_setup,
+                    store,
+                    tenant=principal.tenant,
+                    campaign_id=campaign_id,
+                    doc=pending_setup_doc,
+                    summary=dict(setup_summary),
+                    principal=principal,
+                )
+            )
+
         response = JSONResponse(
             {"job": job, "harmonize": harmonize_meta},
             status_code=202,
@@ -716,36 +855,26 @@ async def harmonize_into_campaign(
         )
         return response
 
-    setup_forwarded = await run_in_threadpool(
-        _forward_spec_to_campaign_setup,
-        store,
-        tenant=principal.tenant,
-        campaign_id=campaign_id,
-        spec=spec,
-        roles_dict=roles_dict,
-        frame=harmonized_frame,
-        principal=principal,
-        replace_existing=replace,
-    )
-    harmonize_meta["setup_forwarded"] = setup_forwarded
-
     try:
-        result = await run_in_slot(
+        out_body = await run_in_slot(
             functools.partial(
-                _run_uploaded_sync,
+                _run_harmonized_upload_sync,
                 csv_bytes,
                 roles_dict["target"],
                 anonymize,
-                "harmonized_packet.csv",
                 json.dumps(roles_dict),
                 tenant=principal.tenant,
                 store=store,
                 campaign_id=campaign_id,
                 expected_generation=expected_generation,
+                pending_setup_doc=pending_setup_doc,
+                setup_summary=setup_summary,
+                harmonize_meta=harmonize_meta,
+                principal=principal,
             ),
             tenant=principal.tenant,
         )
-        response = JSONResponse({**result, "harmonize": harmonize_meta})
+        response = JSONResponse(out_body)
     except AnalysisBusy as busy:
         response = JSONResponse(
             {"error": str(busy), "code": "engine_busy"},

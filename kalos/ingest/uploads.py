@@ -856,12 +856,21 @@ class ParsedUpload:
     # run record can say which sheet it read without carrying the name.
     sheet_index: int | None = None
     sheet_hash: str | None = None
+    warnings: list[str] = field(default_factory=list)
+    instrument: str | None = None
+    instrument_metadata: dict[str, str] = field(default_factory=dict)
 
     def context(self) -> dict:
-        """The keys the API response carries (Excel uploads only)."""
-        if self.kind != "excel":
-            return {}
-        return {"sheets": list(self.sheets), "sheet_used": self.sheet_used}
+        """The keys the API response carries (Excel sheet metadata + optional upload warnings)."""
+        out: dict[str, Any] = {}
+        if self.kind == "excel":
+            out["sheets"] = list(self.sheets)
+            out["sheet_used"] = self.sheet_used
+        if self.warnings:
+            out["upload_warnings"] = list(self.warnings)
+        if self.instrument is not None:
+            out["instrument"] = self.instrument
+        return out
 
     def annotate(self, rej: UploadRejected) -> UploadRejected:
         """Return `rej` with this workbook's sheet context, and, for a
@@ -1176,10 +1185,29 @@ def _normalize_eu_decimal_commas(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
-def _parse_text(raw: bytes) -> ParsedUpload:
+def _parse_text(raw: bytes, *, filename: str | None = None) -> ParsedUpload:
     text = _decode_text(raw)
     if text == "" or text.isspace():  # no copy, unlike text.strip()
         raise UploadRejected(_ERR_EMPTY, code="empty_file")
+
+    from .cho_parsers import parse_cho_export
+
+    cho = parse_cho_export(text, filename=filename)
+    if cho is not None:
+        df = _record_header(_apply_orientation_prepass(cho.df), 0, [])
+        if cho.warnings:
+            df.attrs["kalos_upload_warnings"] = list(cho.warnings)
+        df.attrs["kalos_instrument"] = cho.instrument
+        if cho.metadata:
+            df.attrs["kalos_instrument_metadata"] = dict(cho.metadata)
+        return ParsedUpload(
+            df,
+            "text",
+            warnings=list(cho.warnings),
+            instrument=cho.instrument,
+            instrument_metadata=dict(cho.metadata),
+        )
+
     sep = _sniff_text_delimiter(text)
     # Refuse an over-cap file BEFORE pandas parses it (review M2). The count
     # stops one record past the cap, so the streaming pass is bounded too. A
@@ -1253,7 +1281,7 @@ def parse_upload(
         parsed = _parse_excel(raw, sheet)
     else:
         _reject_non_tabular(raw, filename)
-        parsed = _parse_text(raw)
+        parsed = _parse_text(raw, filename=filename)
     # Column names are always strings: an xlsx header cell holding the number 1
     # arrives from pandas as the int 1, which would never equal a requested
     # `target="1"` and would mix types in every name list downstream.

@@ -17,8 +17,10 @@ from kalos.config.settings import (
     calibration_mode_setting,
     check_env_settings,
     cv_workers_setting,
+    hierarchical_batch_gp_setting,
     job_backend_setting,
     llm_provider_setting,
+    tobit_censored_setting,
 )
 from kalos.jobs import queue as jobs
 from kalos.jobs.pg_queue import PostgresJobQueue
@@ -44,6 +46,14 @@ def test_wave2_settings_env_contracts(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setenv("KALOS_CV_WORKERS", "4")
     assert cv_workers_setting() == 4
+    monkeypatch.delenv("KALOS_HIERARCHICAL_BATCH_GP", raising=False)
+    monkeypatch.delenv("KALOS_TOBIT_CENSORED", raising=False)
+    assert hierarchical_batch_gp_setting() is False
+    assert tobit_censored_setting() is False
+    monkeypatch.setenv("KALOS_HIERARCHICAL_BATCH_GP", "1")
+    monkeypatch.setenv("KALOS_TOBIT_CENSORED", "1")
+    assert hierarchical_batch_gp_setting() is True
+    assert tobit_censored_setting() is True
     check_env_settings()
 
     monkeypatch.delenv("KALOS_JOB_BACKEND", raising=False)
@@ -52,7 +62,7 @@ def test_wave2_settings_env_contracts(monkeypatch: pytest.MonkeyPatch) -> None:
     check_env_settings()
 
 
-def test_pipeline_forwards_cqa_operating_bounds_and_calibration_mode(tmp_path: Path) -> None:
+def test_pipeline_forwards_cqa_setup_and_calibration_mode(tmp_path: Path) -> None:
     rng = np.random.default_rng(11)
     n = 16
     df = pd.DataFrame({
@@ -74,9 +84,8 @@ def test_pipeline_forwards_cqa_operating_bounds_and_calibration_mode(tmp_path: P
         False,
         "run.csv",
         roles_json,
-        setup={"goal": "maximize"},
+        setup={"goal": "maximize", "bounds": {"temp_c": {"lo": 33.0, "hi": 37.0}}},
         cqa_constraints=[{"column": "hmw_pct", "upper": 5.0, "hard": True}],
-        operating_bounds={"temp_c": {"lo": 33.0, "hi": 37.0}},
         calibration_mode="shift_weighted",
     )
 
@@ -101,13 +110,13 @@ def test_pipeline_forwards_cqa_operating_bounds_and_calibration_mode(tmp_path: P
         "run.csv",
         roles_json,
         analyze=partial_analyze,
+        setup={"goal": "maximize", "bounds": {"temp_c": {"lo": 33.0, "hi": 37.0}}},
         cqa_constraints=[{"column": "hmw_pct", "upper": 5.0, "hard": True}],
-        operating_bounds={"temp_c": {"lo": 33.0, "hi": 37.0}},
         calibration_mode="shift_weighted",
     )
     assert result["target"] == "titer_g_l"
     assert seen["kwargs"]["setup"]["goal"] == "maximize"
-    assert seen["kwargs"]["setup"]["operating_bounds"] == {"temp_c": {"lo": 33.0, "hi": 37.0}}
+    assert seen["kwargs"]["setup"]["bounds"] == {"temp_c": {"lo": 33.0, "hi": 37.0}}
     assert seen["kwargs"]["cqa_constraints"] == [{"column": "hmw_pct", "upper": 5.0, "hard": True}]
     assert seen["kwargs"]["calibration_mode"] == "shift_weighted"
 

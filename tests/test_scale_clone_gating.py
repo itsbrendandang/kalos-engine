@@ -19,6 +19,7 @@ from fastapi.testclient import TestClient
 from kalos.api import app as app_module
 from kalos.api.app import app, get_campaign_store
 from kalos.campaigns import campaign as campaign_module
+from kalos.campaigns.campaign_settings import put_setting
 from kalos.campaigns.clone_registry import append_titer, put_clone
 from kalos.campaigns.stages import computed_evidence
 from kalos.scale.evaluation import leave_one_scale_out_report
@@ -481,3 +482,175 @@ def test_gate_blocks_on_strain_confounding_and_pdl_drift(client_env):
         "strain_effect_methods_disagree",
         "clone_passage_drift",
     }
+
+
+def test_minimize_goal_clone_scale_gating_and_stage_best(client_env):
+    """Minimize-goal campaigns treat lower target as better across Clone x Scale and stage_scope."""
+    tc, store = client_env
+
+    # Consistent minimize ordering (Clone_A < Clone_B < Clone_C at 0.25 L and 50 L) -> no inversion.
+    consistent_runs = [
+        {"scale_L": 0.25, "clone": "Clone_A", "aggregate_pct": 0.5},
+        {"scale_L": 0.25, "clone": "Clone_B", "aggregate_pct": 1.6},
+        {"scale_L": 0.25, "clone": "Clone_C", "aggregate_pct": 2.8},
+        {"scale_L": 50.0, "clone": "Clone_A", "aggregate_pct": 0.6},
+        {"scale_L": 50.0, "clone": "Clone_B", "aggregate_pct": 1.8},
+        {"scale_L": 50.0, "clone": "Clone_C", "aggregate_pct": 3.1},
+    ]
+    ev_ok = computed_evidence(
+        {
+            "target": "aggregate_pct",
+            "goal": "minimize",
+            "n": len(consistent_runs),
+            "best": 0.5,
+            "updated": 100.0,
+        },
+        stage={"key": "S5", "label": "Bioreactor", "min_L": 0.1, "max_L": 100.0},
+        state={"target": "aggregate_pct", "base_rows": consistent_runs, "pending": []},
+    )
+    assert ev_ok["stage_scope"]["best_measured"] == pytest.approx(0.5)
+    assert ev_ok["clone_scale_divergence"]["scale_pairs"][0]["top_clone_small"] == "Clone_A"
+    assert ev_ok["clone_scale_divergence"]["scale_pairs"][0]["top_clone_large"] == "Clone_A"
+    assert ev_ok["clone_scale_divergence"]["top_clone_inverted"] is False
+    assert ev_ok["can_go_without_override"] is True
+
+    # Inverted best-clone under minimize, where maximize would falsely see Clone_C staying on top.
+    inverted_runs = [
+        {"scale_L": 0.25, "clone": "Clone_A", "aggregate_pct": 0.4},
+        {"scale_L": 0.25, "clone": "Clone_B", "aggregate_pct": 1.5},
+        {"scale_L": 0.25, "clone": "Clone_C", "aggregate_pct": 2.5},
+        {"scale_L": 50.0, "clone": "Clone_A", "aggregate_pct": 1.6},
+        {"scale_L": 50.0, "clone": "Clone_B", "aggregate_pct": 0.3},
+        {"scale_L": 50.0, "clone": "Clone_C", "aggregate_pct": 3.0},
+    ]
+    cid = _cid(store)
+    analysis_inv = {
+        "target": "aggregate_pct",
+        "n": len(inverted_runs),
+        "best": 0.3,
+        "updated": 100.0,
+    }
+    store.seed(
+        pd.DataFrame(inverted_runs),
+        "aggregate_pct",
+        ["clone", "scale_L"],
+        tenant="acme",
+        campaign_id=cid,
+        analysis=analysis_inv,
+    )
+    # Persist minimize goal in campaign setup settings; analysis lacks explicit goal to verify setup loading.
+    put_setting(
+        store,
+        tenant="acme",
+        campaign_id=cid,
+        kind="setup",
+        value={"goal": "minimize"},
+        updated_by="bob@acme",
+    )
+
+    r_block = tc.put(
+        f"/api/campaigns/{cid}/gates/S5",
+        headers=_headers(),
+        json={"decision": "go", "note": "advance minimize campaign"},
+    )
+    assert r_block.status_code == 409, r_block.text
+    body = r_block.json()
+    assert body["code"] == "gate_blocked"
+    assert "top_clone_inverted" in {b["code"] for b in body["blockers"]}
+
+    ev_inv = computed_evidence(
+        analysis_inv,
+        stage={"key": "S5", "label": "Bioreactor", "min_L": 0.1, "max_L": 100.0},
+        state={"target": "aggregate_pct", "base_rows": inverted_runs, "pending": []},
+        setup={"value": {"goal": "minimize"}},
+    )
+    assert ev_inv["stage_scope"]["best_measured"] == pytest.approx(0.3)
+    assert ev_inv["clone_scale_divergence"]["scale_pairs"][0]["top_clone_small"] == "Clone_A"
+    assert ev_inv["clone_scale_divergence"]["scale_pairs"][0]["top_clone_large"] == "Clone_B"
+    assert ev_inv["clone_scale_divergence"]["top_clone_inverted"] is True
+
+
+def test_passage_drift_separates_scale_labels_no_false_positive(client_env):
+    """Cross-scale titer shifts with distinct scale_labels must not trigger passage drift."""
+    tc, store = client_env
+    cid = _cid(store)
+
+    store.save_analysis(
+        {"target": "titer", "n": 4, "best": 4.5, "updated": 100.0},
+        "runs.csv",
+        tenant="acme",
+        campaign_id=cid,
+    )
+    put_clone(
+        store, tenant="acme", campaign_id=cid, label="Clone_A", status="lead",
+        fields={}, updated_by="bob@acme",
+    )
+    # Stable within 250 mL (4.5 -> 4.4) and stable within 50 L (2.8 -> 2.75); shift is strictly cross-scale.
+    for scale_label, pdl, titer in (
+        ("250 mL", 10.0, 4.5),
+        ("250 mL", 20.0, 4.4),
+        ("50 L", 55.0, 2.8),
+        ("50 L", 65.0, 2.75),
+    ):
+        append_titer(
+            store,
+            tenant="acme",
+            campaign_id=cid,
+            label="Clone_A",
+            row={
+                "basis": "harvest_titer",
+                "value": titer,
+                "unit": "g/L",
+                "age_kind": "pdl",
+                "age_value": pdl,
+                "scale_label": scale_label,
+            },
+            actor="bob@acme",
+        )
+
+    gates = tc.get(f"/api/campaigns/{cid}/gates", headers=_headers("a-read")).json()["gates"]
+    ce = gates[0]["computed_evidence"]
+    assert ce["passage_drift"]["available"] is True
+    assert ce["passage_drift"]["flagged"] is False
+    assert ce["passage_drift"]["flagged_clones"] == []
+    assert {s["scale_label"] for s in ce["passage_drift"]["series"]} == {"250 mL", "50 L"}
+    assert "clone_passage_drift" not in {b["code"] for b in ce["blockers"]}
+
+    r_ok = tc.put(
+        f"/api/campaigns/{cid}/gates/S1",
+        headers=_headers(),
+        json={"decision": "go", "note": "stable within each scale"},
+    )
+    assert r_ok.status_code == 200
+
+    # Now record an actual >35% drop within the 50 L scale; this must trigger drift and block go.
+    append_titer(
+        store,
+        tenant="acme",
+        campaign_id=cid,
+        label="Clone_A",
+        row={
+            "basis": "harvest_titer",
+            "value": 1.8,
+            "unit": "g/L",
+            "age_kind": "pdl",
+            "age_value": 85.0,
+            "scale_label": "50 L",
+        },
+        actor="bob@acme",
+    )
+    gates_after = tc.get(f"/api/campaigns/{cid}/gates", headers=_headers("a-read")).json()["gates"]
+    ce_after = gates_after[0]["computed_evidence"]
+    assert ce_after["passage_drift"]["flagged"] is True
+    assert ce_after["passage_drift"]["flagged_clones"] == ["Clone_A"]
+    by_scale = {s["scale_label"]: s for s in ce_after["passage_drift"]["series"]}
+    assert by_scale["250 mL"]["unacceptable_drift"] is False
+    assert by_scale["50 L"]["unacceptable_drift"] is True
+
+    r_block = tc.put(
+        f"/api/campaigns/{cid}/gates/S1",
+        headers=_headers(),
+        json={"decision": "go", "note": "should block on 50 L drift"},
+    )
+    assert r_block.status_code == 409
+    assert "clone_passage_drift" in {b["code"] for b in r_block.json()["blockers"]}

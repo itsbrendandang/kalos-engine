@@ -118,7 +118,6 @@ def _forward_analysis_kwargs(
     *,
     setup: Mapping[str, Any] | None = None,
     cqa_constraints: Sequence[Mapping[str, Any]] | None = None,
-    operating_bounds: Mapping[str, Any] | None = None,
     calibration_mode: str | None = None,
 ) -> dict[str, Any]:
     """Build optional Wave-2 kwargs for `_analyze` without breaking legacy test stubs."""
@@ -129,13 +128,8 @@ def _forward_analysis_kwargs(
         else None
     )
     base_setup = setup if setup is not None else partial_setup
-    if setup is not None or operating_bounds is not None:
-        merged_setup: dict[str, Any] = dict(base_setup) if isinstance(base_setup, Mapping) else {}
-        if operating_bounds is not None:
-            merged_obs = dict(merged_setup.get("operating_bounds") or {})
-            merged_obs.update({str(k): v for k, v in operating_bounds.items()})
-            merged_setup["operating_bounds"] = merged_obs
-        out["setup"] = merged_setup
+    if setup is not None:
+        out["setup"] = dict(setup)
     if cqa_constraints is not None:
         out["cqa_constraints"] = [dict(c) for c in cqa_constraints]
     if calibration_mode is not None:
@@ -150,7 +144,6 @@ def preflight_upload(
     *, sheet: str | None = None,
     setup: Mapping[str, Any] | None = None,
     cqa_constraints: Sequence[Mapping[str, Any]] | None = None,
-    operating_bounds: Mapping[str, Any] | None = None,
     calibration_mode: str | None = None,
 ) -> ParsedUpload:
     """Parse the upload and run every refusal `_analyze` raises before its first
@@ -166,7 +159,6 @@ def preflight_upload(
             None,
             setup=setup,
             cqa_constraints=cqa_constraints,
-            operating_bounds=operating_bounds,
             calibration_mode=calibration_mode,
         )
         _analyze(parsed.df, target, anonymize=anonymize, roles=roles, profile=profile,
@@ -185,7 +177,6 @@ def compute_upload_analysis(
     analyze: Callable[..., dict] | None = None,
     setup: Mapping[str, Any] | None = None,
     cqa_constraints: Sequence[Mapping[str, Any]] | None = None,
-    operating_bounds: Mapping[str, Any] | None = None,
     calibration_mode: str | None = None,
 ) -> tuple[pd.DataFrame, dict]:
     """parse -> `_analyze` -> the response dict. Returns `(df, result)`; writes
@@ -206,7 +197,6 @@ def compute_upload_analysis(
         analyze,
         setup=setup,
         cqa_constraints=cqa_constraints,
-        operating_bounds=operating_bounds,
         calibration_mode=calibration_mode,
     ))
     try:

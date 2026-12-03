@@ -93,6 +93,8 @@ STRICT_CV_CANDIDATES_VAR = "KALOS_CV_STRICT_CANDIDATES"
 FEAS_ONEHOT_CAT_VAR = "KALOS_FEAS_ONEHOT_CAT"
 SPACE_FILLING_SMALL_N_VAR = "KALOS_SPACE_FILLING_SMALL_N"
 FRONTIER_ENGINE_VAR = "KALOS_FRONTIER_ENGINE"
+HIERARCHICAL_BATCH_GP_VAR = "KALOS_HIERARCHICAL_BATCH_GP"
+TOBIT_CENSORED_VAR = "KALOS_TOBIT_CENSORED"
 CV_WORKERS_VAR = "KALOS_CV_WORKERS"
 _STRICT_ON = ("1", "true", "yes", "on")
 _STRICT_OFF = ("0", "false", "no", "off")
@@ -124,6 +126,18 @@ def frontier_engine_setting() -> bool:
     On uses the torch-free `WarpedSparseGP` + `JointQLogNEI` / `AdaptiveTuRBO`
     frontier stack on eligible continuous single-objective analyses."""
     return env_enum(FRONTIER_ENGINE_VAR, _STRICT_ON + _STRICT_OFF, "0") in _STRICT_ON
+
+
+def hierarchical_batch_gp_setting() -> bool:
+    """`KALOS_HIERARCHICAL_BATCH_GP`: off (default) or on (`1`/`true`/`yes`/`on`).
+    On enables `HierarchicalBatchGP` probing and replacement when batch metadata exists."""
+    return env_enum(HIERARCHICAL_BATCH_GP_VAR, _STRICT_ON + _STRICT_OFF, "0") in _STRICT_ON
+
+
+def tobit_censored_setting() -> bool:
+    """`KALOS_TOBIT_CENSORED`: off (default) or on (`1`/`true`/`yes`/`on`).
+    On enables `WarpedSparseGP` Tobit likelihood modeling for left-censored rows."""
+    return env_enum(TOBIT_CENSORED_VAR, _STRICT_ON + _STRICT_OFF, "0") in _STRICT_ON
 
 
 def cv_workers_setting() -> int:
@@ -226,6 +240,8 @@ def check_env_settings() -> None:
     feas_onehot_cat_setting()
     space_filling_small_n_setting()
     frontier_engine_setting()
+    hierarchical_batch_gp_setting()
+    tobit_censored_setting()
     cv_workers_setting()
     audit_retention_days()
     llm_provider_setting()

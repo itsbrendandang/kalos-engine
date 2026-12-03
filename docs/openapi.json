@@ -449,6 +449,11 @@
       "_CmcPackageBody": {
         "additionalProperties": false,
         "properties": {
+          "calibrate_uncertainty": {
+            "default": false,
+            "title": "Calibrate Uncertainty",
+            "type": "boolean"
+          },
           "cqa_constraints": {
             "anyOf": [
               {
@@ -798,35 +803,6 @@
         "title": "_FillBody",
         "type": "object"
       },
-      "_OperatingBound": {
-        "additionalProperties": false,
-        "properties": {
-          "hi": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Hi"
-          },
-          "lo": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Lo"
-          }
-        },
-        "title": "_OperatingBound",
-        "type": "object"
-      },
       "_PatchBody": {
         "additionalProperties": false,
         "properties": {
@@ -944,6 +920,11 @@
             "default": "target",
             "title": "Basis",
             "type": "string"
+          },
+          "calibrate_uncertainty": {
+            "default": false,
+            "title": "Calibrate Uncertainty",
+            "type": "boolean"
           },
           "cqa_constraints": {
             "anyOf": [
@@ -1157,6 +1138,17 @@
             ],
             "title": "Cqa Constraints"
           },
+          "cqa_min_prob": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cqa Min Prob"
+          },
           "goal": {
             "default": "maximize",
             "enum": [
@@ -1174,6 +1166,17 @@
             "title": "Linear Constraints",
             "type": "array"
           },
+          "lod": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lod"
+          },
           "multi_objective": {
             "anyOf": [
               {
@@ -1184,56 +1187,6 @@
               }
             ],
             "title": "Multi Objective"
-          },
-          "operating_bounds": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "anyOf": [
-                    {
-                      "$ref": "#/components/schemas/_OperatingBound"
-                    },
-                    {
-                      "maxItems": 2,
-                      "minItems": 2,
-                      "prefixItems": [
-                        {
-                          "anyOf": [
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        },
-                        {
-                          "anyOf": [
-                            {
-                              "type": "number"
-                            },
-                            {
-                              "type": "null"
-                            }
-                          ]
-                        }
-                      ],
-                      "type": "array"
-                    }
-                  ]
-                },
-                "maxProperties": 64,
-                "propertyNames": {
-                  "maxLength": 256,
-                  "minLength": 1
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Operating Bounds"
           },
           "strain_column": {
             "anyOf": [

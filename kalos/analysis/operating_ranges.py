@@ -64,6 +64,12 @@ MIN_BOX_SAMPLES = 32
 PROBABILITY_MIN = 0.5
 PROBABILITY_MAX = 0.99
 METHOD = "gp_posterior_box"
+JOINT_METHOD = "product_of_independent_marginals"
+_INDEPENDENCE_CAVEAT = (
+    "Joint multi-CQA probability is computed as the product of independent marginal GP posterior "
+    "probabilities (target and each CQA surrogate fitted separately); residual correlation "
+    "between target and CQAs is not modeled."
+)
 
 
 @dataclass
@@ -117,6 +123,7 @@ class FitPlan:
     assay_noise_var: float | None = None
     nor_probability: float | None = None
     calibration_z_std: float | None = None
+    calibrate_uncertainty: bool = False
     cqa_specs: list[dict[str, Any]] = field(default_factory=list)
     scale_info: dict[str, Any] = field(default_factory=dict)
 
@@ -478,6 +485,7 @@ def build_plan(
     cqa_constraints: list[dict[str, Any]] | None = None,
     nor_probability: float | None = None,
     scale_column: str | None = None,
+    calibrate_uncertainty: bool = False,
 ) -> FitPlan:
     """Rebuild the analysis's design matrix from the campaign's rows.
 
@@ -636,6 +644,7 @@ def build_plan(
         replicate_aware=replicate_aware, assay_noise_var=assay_noise_var,
         nor_probability=nor_prob_clean,
         calibration_z_std=z_std,
+        calibrate_uncertainty=bool(calibrate_uncertainty),
         cqa_specs=cqa_specs,
         scale_info=scale_info,
     )
@@ -822,6 +831,7 @@ def _calibrated_predictive_sd(
     replicate_aware: bool,
     assay_noise_var: float | None,
     z_std: float | None,
+    calibrate_uncertainty: bool = False,
 ) -> tuple[np.ndarray, np.ndarray, str, float]:
     """Return `(obs_sd, calibrated_sd, sigma_source, calibration_factor)`."""
     if replicate_aware and assay_noise_var is not None and math.isfinite(assay_noise_var) and assay_noise_var > 0:
@@ -831,7 +841,11 @@ def _calibrated_predictive_sd(
         _, raw_obs_sd = model.posterior(pts, observation_noise=True)
         obs_sd = np.asarray(raw_obs_sd, float)
         sigma_source = "surrogate_fitted_noise"
-    cal_factor = max(1.0, float(z_std)) if (z_std is not None and math.isfinite(z_std) and z_std > 0) else 1.0
+    cal_factor = (
+        max(1.0, float(z_std))
+        if (calibrate_uncertainty and z_std is not None and math.isfinite(z_std) and z_std > 0)
+        else 1.0
+    )
     return obs_sd, obs_sd * cal_factor, sigma_source, cal_factor
 
 
@@ -949,13 +963,19 @@ def _score_cqa_models(
     feasible: np.ndarray,
     z_std: float | None,
     anchor_row_idx: int | None,
+    *,
+    calibrate_uncertainty: bool = False,
 ) -> tuple[np.ndarray, np.ndarray, list[dict[str, Any]]]:
     """Return `(cqa_joint_prob_all, cqa_all_meet_mask_samples, cqa_summaries)`."""
     n_pts = len(pts)
     joint_cqa = np.ones(n_pts, dtype=float)
     all_meet = np.ones(n_pts - 1, dtype=bool)
     summaries: list[dict[str, Any]] = []
-    cal_factor = max(1.0, float(z_std)) if (z_std is not None and math.isfinite(z_std) and z_std > 0) else 1.0
+    cal_factor = (
+        max(1.0, float(z_std))
+        if (calibrate_uncertainty and z_std is not None and math.isfinite(z_std) and z_std > 0)
+        else 1.0
+    )
     for item in cqa_models:
         cqa_model = item["model"]
         mu, _lat_sd = cqa_model.posterior(pts, observation_noise=False)
@@ -1090,9 +1110,17 @@ def _compute_by_scale(
             replicate_aware=plan.replicate_aware,
             assay_noise_var=plan.assay_noise_var,
             z_std=z_std,
+            calibrate_uncertainty=plan.calibrate_uncertainty,
         )
         prob_t = _probability(mean_s, cal_sd_s, plan.threshold, plan.direction)
-        cqa_joint_s, cqa_meet_s, _ = _score_cqa_models(cqa_models, pts, feas_s, z_std, None)
+        cqa_joint_s, cqa_meet_s, _ = _score_cqa_models(
+            cqa_models,
+            pts,
+            feas_s,
+            z_std,
+            None,
+            calibrate_uncertainty=plan.calibrate_uncertainty,
+        )
         joint_s = prob_t * cqa_joint_s
         anchor_prob_s = float(joint_s[-1])
         meets_par_s = (joint_s[:-1] >= plan.probability) & cqa_meet_s & feas_s
@@ -1303,12 +1331,18 @@ def fit_and_score(
         replicate_aware=plan.replicate_aware,
         assay_noise_var=plan.assay_noise_var,
         z_std=plan.calibration_z_std,
+        calibrate_uncertainty=plan.calibrate_uncertainty,
     )
     prob_target = _probability(mean, cal_sd, plan.threshold, plan.direction)
 
     anchor_orig_idx = int(plan.cqa_specs[0]["orig_idx"][plan.best_index]) if plan.cqa_specs else None
     cqa_joint_prob, cqa_all_meet, cqa_summaries = _score_cqa_models(
-        cqa_models, pts, feasible, plan.calibration_z_std, anchor_orig_idx
+        cqa_models,
+        pts,
+        feasible,
+        plan.calibration_z_std,
+        anchor_orig_idx,
+        calibrate_uncertainty=plan.calibrate_uncertainty,
     )
     joint_prob = prob_target * cqa_joint_prob
 
@@ -1436,10 +1470,16 @@ def fit_and_score(
             "Model-based estimate, not a measurement: the largest axis-aligned box around the "
             "best measured recipe in the campaign setup region (grown face by face, then "
             "tightened to the sampled points) in which EVERY sampled point satisfies the setup "
-            "bounds and linear constraints and has calibrated predictive probability >= "
-            f"{plan.probability} of meeting the target ({'at least' if plan.direction == 'at_least' else 'at most'} "
-            f"{plan.threshold})"
-            + (f" jointly with {len(cqa_summaries)} CQA constraint(s)" if cqa_summaries else "")
+            "bounds and linear constraints and has "
+            + ("calibrated " if (plan.calibrate_uncertainty and cal_factor > 1.0) else "")
+            + f"predictive probability >= {plan.probability} of meeting the target "
+            f"({'at least' if plan.direction == 'at_least' else 'at most'} {plan.threshold})"
+            + (
+                f" jointly with {len(cqa_summaries)} CQA constraint(s) "
+                "(assuming independent marginal posteriors)"
+                if cqa_summaries
+                else ""
+            )
             + ". Verify it experimentally before relying on it."
         ),
         "rule": {
@@ -1454,10 +1494,16 @@ def fit_and_score(
         },
         "model": {
             "kind": "gp_posterior",
-            "posterior": "calibrated_predictive (latent + assay noise)",
+            "posterior": (
+                "calibrated_predictive (latent + assay/fitted noise, z_std-scaled)"
+                if (plan.calibrate_uncertainty and cal_factor > 1.0)
+                else "predictive (latent + assay/fitted noise)"
+            ),
             "sigma_source": sigma_source,
             "noise": noise_mode,
             "assay_noise_sd": assay_noise_sd,
+            "calibration_opt_in": bool(plan.calibrate_uncertainty),
+            "calibration_applied": bool(plan.calibrate_uncertainty and cal_factor > 1.0),
             "calibration_z_std": plan.calibration_z_std,
             "calibration_scale_factor": round(float(cal_factor), 4),
             "refit_rows": int(len(y_fit)),
@@ -1466,7 +1512,10 @@ def fit_and_score(
             "note": (
                 "refit on the campaign's rows with the analysis's features and design box; "
                 "probabilities use GP predictive sd (latent + assay/fitted noise) scaled by "
-                "max(1.0, held-out calibration z_std)"
+                "max(1.0, held-out calibration z_std) via explicit opt-in"
+                if (plan.calibrate_uncertainty and cal_factor > 1.0)
+                else "refit on the campaign's rows with the analysis's features and design box; "
+                "probabilities use GP predictive sd (latent + assay/fitted noise); z_std scaling disabled"
             ),
         },
         "setup_applied": True,
@@ -1501,6 +1550,8 @@ def fit_and_score(
         "cqa_constraints": cqa_summaries,
         "joint_feasibility": {
             "n_objectives": 1 + len(cqa_summaries),
+            "joint_method": JOINT_METHOD,
+            "independence_caveat": _INDEPENDENCE_CAVEAT,
             "anchor_joint_probability": round(anchor_prob, 4),
             "fraction_meeting_par": round(fraction, 4),
             "fraction_meeting_nor": round(fraction_nor, 4),
