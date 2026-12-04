@@ -570,6 +570,38 @@ def test_minimize_goal_clone_scale_gating_and_stage_best(client_env):
     assert ev_inv["clone_scale_divergence"]["top_clone_inverted"] is True
 
 
+def test_minimize_goal_applied_by_analysis_blocks_inverted_clone_gate(client_env):
+    """A minimize campaign whose uploaded analysis applied the goal must judge the
+    best clone as the LOWEST mean. Worked example: at 0.25 L Clone_A (0.4) is best,
+    at 50 L Clone_B (0.3) is best, so go is blocked. Ranking by the highest mean
+    would see Clone_C on top at both scales and wrongly let go through."""
+    tc, store = client_env
+    cid = _cid(store)
+    put = tc.put(f"/api/campaigns/{cid}/setup", headers=_headers(), json={"goal": "minimize"})
+    assert put.status_code == 200, put.text
+    means = {
+        ("Clone_A", 0.25): 0.4, ("Clone_B", 0.25): 1.5, ("Clone_C", 0.25): 2.5,
+        ("Clone_A", 50.0): 1.6, ("Clone_B", 50.0): 0.3, ("Clone_C", 50.0): 3.0,
+    }
+    lines = ["clone,scale_L,aggregate_pct"] + [
+        f"{clone},{scale},{value + 0.03 * rep:.3f}"
+        for (clone, scale), value in means.items()
+        for rep in range(2)
+    ]
+    up = tc.post(
+        f"/api/campaigns/{cid}/upload",
+        headers=_headers(),
+        files={"file": ("clones.csv", ("\n".join(lines) + "\n").encode(), "text/csv")},
+        data={"target": "aggregate_pct"},
+    )
+    assert up.status_code == 200, up.text
+    assert up.json()["setup"]["goal"] == "minimize"
+
+    r = tc.put(f"/api/campaigns/{cid}/gates/S5", headers=_headers(), json={"decision": "go", "note": "advance"})
+    assert r.status_code == 409, r.text
+    assert "top_clone_inverted" in {b["code"] for b in r.json()["blockers"]}
+
+
 def test_passage_drift_separates_scale_labels_no_false_positive(client_env):
     """Cross-scale titer shifts with distinct scale_labels must not trigger passage drift."""
     tc, store = client_env

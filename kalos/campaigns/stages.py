@@ -956,7 +956,7 @@ def _resolve_minimize_goal(
 
     if resolve_goal is not None and analysis is not None:
         try:
-            return resolve_goal(setup_doc, dict(analysis)) == "minimize"
+            return resolve_goal(setup_doc, dict(analysis))[0] == "minimize"
         except NotComputed:
             pass
 
