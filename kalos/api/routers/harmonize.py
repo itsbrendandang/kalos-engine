@@ -21,13 +21,7 @@ from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from kalos.analysis.pipeline import compute_upload_analysis, preflight_upload
-from kalos.analysis.setup_settings import (
-    DEFAULT_SETUP,
-    SetupInvalid,
-    analysis_setup,
-    check_feasible,
-    normalize_setup,
-)
+from kalos.analysis.setup_settings import SetupInvalid
 from kalos.api.auth import WRITE, Principal, require_scope
 from kalos.api.governance import QuotaExceededError, TenantGovernance
 from kalos.api.routers.campaign_routes import (
@@ -39,7 +33,12 @@ from kalos.assist.hooks import after_write as _assist_after_write
 from kalos.campaigns.campaign import CampaignError, CampaignStore, get_campaign_store
 from kalos.campaigns.campaign_settings import SettingTooLarge, check_setting
 from kalos.campaigns.publish import publish_upload_analysis
-from kalos.campaigns.setup import load_setup, setup_commit_hook, setup_for_analysis
+from kalos.campaigns.setup import (
+    campaign_analysis_setup,
+    forwarded_setup_doc,
+    setup_commit_hook,
+    setup_for_analysis,
+)
 from kalos.ingest.packet import LoadedPacket, load_packet_bytes
 from kalos.ingest.uploads import (
     MAX_UPLOAD_BYTES,
@@ -129,7 +128,8 @@ def _prepare_forwarded_setup(
     frame: pd.DataFrame,
     replace_existing: bool,
 ) -> tuple[dict[str, Any] | None, dict[str, Any]]:
-    """Validate and build the setup document in memory without mutating `store`."""
+    """Derive the setup delta to forward (`bounds`, `cqa_constraints`, `replace`) and
+    check it merges into the current setup, without mutating `store`."""
     cqa_cols = spec.cqa_targets()
     cqa_bounds = spec.cqa_bounds()
     all_bounds = spec.bounded_features()
@@ -183,43 +183,15 @@ def _prepare_forwarded_setup(
     if not valid_bounds and not cqa_constraints:
         return None, summary
 
+    forward = {"bounds": valid_bounds, "cqa_constraints": cqa_constraints, "replace": replace_existing}
     try:
-        existing_row = load_setup(store, tenant=tenant, campaign_id=campaign_id)
-    except (CampaignError, SetupInvalid):
-        existing_row = None
-
-    if existing_row is not None and not replace_existing:
-        base_doc = dict(existing_row["value"])
-        merged_bounds = {**valid_bounds, **dict(base_doc.get("bounds") or {})}
-        base_doc["bounds"] = merged_bounds
-        if cqa_constraints:
-            existing_cqa = list(base_doc.get("cqa_constraints") or [])
-            seen_cqa = {str(c.get("column")) for c in existing_cqa if isinstance(c, dict)}
-            for entry in cqa_constraints:
-                if entry["column"] not in seen_cqa:
-                    existing_cqa.append(entry)
-                    seen_cqa.add(entry["column"])
-            base_doc["cqa_constraints"] = existing_cqa
-    else:
-        base_doc = {
-            **DEFAULT_SETUP,
-            "bounds": valid_bounds,
-        }
-        if cqa_constraints:
-            base_doc["cqa_constraints"] = cqa_constraints
-
-    try:
-        doc = normalize_setup(base_doc)
-        check_feasible(
-            {k: (v["lo"], v["hi"]) for k, v in doc["bounds"].items()},
-            doc["linear_constraints"],
-        )
+        doc = forwarded_setup_doc(store, tenant=tenant, campaign_id=campaign_id, forward=forward)
         check_setting(store, tenant=tenant, campaign_id=campaign_id, kind="setup", value=doc)
     except (SetupInvalid, SettingTooLarge) as exc:
         log.warning("could not forward harmonize operating_bounds to setup: %s", scrubbed_failure(exc))
         return None, summary
     summary["bounds"] = doc["bounds"]
-    return doc, summary
+    return forward, summary
 
 
 def anonymized_harmonize_meta(meta: dict[str, Any]) -> dict[str, Any]:
@@ -500,7 +472,7 @@ def _run_harmonized_upload_sync(
     store: CampaignStore,
     campaign_id: str,
     expected_generation: Any,
-    pending_setup_doc: dict[str, Any] | None,
+    setup_forward: dict[str, Any] | None,
     setup_summary: dict[str, Any],
     harmonize_meta: dict[str, Any],
     principal: Principal,
@@ -511,8 +483,13 @@ def _run_harmonized_upload_sync(
     from kalos.api import app as api_app
 
     setup_for_fit = (
-        analysis_setup(pending_setup_doc)
-        if pending_setup_doc is not None
+        campaign_analysis_setup(
+            store,
+            tenant=tenant,
+            campaign_id=campaign_id,
+            doc=forwarded_setup_doc(store, tenant=tenant, campaign_id=campaign_id, forward=setup_forward),
+        )
+        if setup_forward is not None
         else setup_for_analysis(store, tenant=tenant, campaign_id=campaign_id)
     )
     gov = TenantGovernance.from_env()
@@ -541,7 +518,7 @@ def _run_harmonized_upload_sync(
     # `applied` holds because the setup is written by the publish transaction itself.
     full_meta = {
         **harmonize_meta,
-        "setup_forwarded": {**setup_summary, "applied": pending_setup_doc is not None},
+        "setup_forwarded": {**setup_summary, "applied": setup_forward is not None},
     }
     if anonymize:
         full_meta = anonymized_harmonize_meta(full_meta)
@@ -550,12 +527,12 @@ def _run_harmonized_upload_sync(
     publish_kwargs: dict[str, Any] = (
         {} if expected_generation is api_app._NO_GUARD else {"expected_generation": expected_generation}
     )
-    if pending_setup_doc is not None:
+    if setup_forward is not None:
         publish_kwargs["on_commit"] = setup_commit_hook(
             store,
             tenant=tenant,
             campaign_id=campaign_id,
-            doc=pending_setup_doc,
+            forward=setup_forward,
             updated_by=principal.subject,
             auth_method=_auth_method(principal),
         )
@@ -736,7 +713,7 @@ async def harmonize_into_campaign(
         _audit(store, principal, "campaign.harmonize", 400, campaign_id, detail=f"code={err_code}")
         return response
 
-    pending_setup_doc, setup_summary = await run_in_threadpool(
+    setup_forward, setup_summary = await run_in_threadpool(
         functools.partial(
             _prepare_forwarded_setup,
             store,
@@ -775,14 +752,14 @@ async def harmonize_into_campaign(
         # analysis may say `applied`; the 202 response cannot yet.
         job_meta = {
             **harmonize_meta,
-            "setup_forwarded": {**setup_summary, "applied": pending_setup_doc is not None},
+            "setup_forwarded": {**setup_summary, "applied": setup_forward is not None},
         }
         response_meta = {
             **harmonize_meta,
             "setup_forwarded": {
                 **setup_summary,
                 "applied": False,
-                "applies_on_job_success": pending_setup_doc is not None,
+                "applies_on_job_success": setup_forward is not None,
             },
         }
         if anonymize:
@@ -805,8 +782,8 @@ async def harmonize_into_campaign(
                     harmonize_meta=job_meta,
                     setup_forward=(
                         None
-                        if pending_setup_doc is None
-                        else {"doc": pending_setup_doc, "auth_method": _auth_method(principal)}
+                        if setup_forward is None
+                        else {**setup_forward, "auth_method": _auth_method(principal)}
                     ),
                 )
             )
@@ -846,7 +823,7 @@ async def harmonize_into_campaign(
                 store=store,
                 campaign_id=campaign_id,
                 expected_generation=expected_generation,
-                pending_setup_doc=pending_setup_doc,
+                setup_forward=setup_forward,
                 setup_summary=setup_summary,
                 harmonize_meta=harmonize_meta,
                 principal=principal,

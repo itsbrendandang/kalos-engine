@@ -646,6 +646,11 @@ def test_harmonize_apply_and_campaign_setup_forwarding_audit_and_async_job(
     )
     # A queued job has not changed the setup: the worker writes it when it publishes.
     assert client.get(f"/api/campaigns/{cid_async}/setup", headers=_headers("a-admin")).json()["source"] == "default"
+    # A setup edit made while the job is queued must survive the job's setup write.
+    put_goal = client.put(
+        f"/api/campaigns/{cid_async}/setup", json={"goal": "minimize"}, headers=_headers("a-admin")
+    )
+    assert put_goal.status_code == 200, put_goal.text
 
     from kalos.jobs import queue as jobs
     from kalos.portal import job_worker
@@ -654,6 +659,7 @@ def test_harmonize_apply_and_campaign_setup_forwarding_audit_and_async_job(
     assert job_worker.run_job(store, job_id) == "succeeded"
     async_setup = client.get(f"/api/campaigns/{cid_async}/setup", headers=_headers("a-admin")).json()
     assert async_setup["setup"]["bounds"] == {temp_canon: {"lo": 34.0, "hi": 36.5}}
+    assert async_setup["setup"]["goal"] == "minimize"
     async_analysis = store.load_analysis(tenant="acme", campaign_id=cid_async)
     assert async_analysis is not None
     assert async_analysis["harmonize"]["setup_forwarded"]["applied"] is True

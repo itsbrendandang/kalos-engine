@@ -535,8 +535,9 @@ def enqueue_harmonize(
     setup_forward: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Queue one harmonized-packet analysis job (`params.mode = "harmonize"`).
-    `setup_forward` (`{"doc", "auth_method"}`) is the forwarded campaign setup: the
-    worker fits with it and writes it in its publish transaction."""
+    `setup_forward` (`{"bounds", "cqa_constraints", "replace", "auth_method"}`) is the
+    harmonize setup delta: the worker merges it into the setup stored when it runs,
+    fits with that, and merges again inside its publish transaction to write it."""
     check_roles(roles)
     params = _params_for_storage(filename, target, anonymize, roles, sheet, replace)
     params["mode"] = HARMONIZE_MODE

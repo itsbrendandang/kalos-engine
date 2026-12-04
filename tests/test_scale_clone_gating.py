@@ -654,3 +654,54 @@ def test_passage_drift_separates_scale_labels_no_false_positive(client_env):
     )
     assert r_block.status_code == 409
     assert "clone_passage_drift" in {b["code"] for b in r_block.json()["blockers"]}
+
+
+def _scoped_evidence(base_rows, titer_history):
+    analysis = {
+        "target": "titer",
+        "n": 6,
+        "best": 3.0,
+        "strain_summary": {
+            "available": True,
+            "column": "clone",
+            "levels": [{"label": "C2", "flags": ["clone_confounded_with:media"]}],
+            "refusals": [],
+        },
+    }
+    return computed_evidence(
+        analysis,
+        stage={"key": "S4", "label": "Bench bioreactor", "min_L": 0.5, "max_L": 1.0},
+        state={"target": "titer", "base_rows": base_rows, "pending": []},
+        titer_history=titer_history,
+    )
+
+
+def _drift_rows(label, scale_label):
+    return [
+        {"id": i, "label": label, "basis": "harvest_titer", "value": v, "unit": "g/L",
+         "age_kind": "pdl", "age_value": a, "scale_label": scale_label, "previous_id": None}
+        for i, (a, v) in enumerate(((10.0, 5.0), (40.0, 3.0)), start=1)
+    ]
+
+
+def test_stage_scoping_stays_campaign_wide_when_runs_have_no_volume():
+    """A windowed stage whose runs carry no volume cannot place any clone in its window, so
+    the not-separable clone and the unscaled 40% drift must still block `go`."""
+    ev = _scoped_evidence(
+        [{"clone": "C2", "titer": 3.0}, {"clone": "C1", "titer": 2.0}], _drift_rows("C2", None)
+    )
+    codes = {b["code"] for b in ev["blockers"]}
+    assert {"strain_confounded", "clone_passage_drift"} <= codes
+    assert ev["can_go_without_override"] is False
+
+
+def test_stage_scoping_exempts_only_clones_and_scales_outside_the_window():
+    in_window = [{"clone": "C1", "volume_L": 0.75, "titer": 2.0}]
+    dropped = _scoped_evidence(in_window, _drift_rows("C2", "1 L"))
+    assert not {"strain_confounded", "clone_passage_drift"} & {b["code"] for b in dropped["blockers"]}
+
+    other_scale = _scoped_evidence(in_window, _drift_rows("C1", "2000 L"))
+    assert "clone_passage_drift" not in {b["code"] for b in other_scale["blockers"]}
+
+    unscaled = _scoped_evidence(in_window, _drift_rows("C1", None))
+    assert "clone_passage_drift" in {b["code"] for b in unscaled["blockers"]}

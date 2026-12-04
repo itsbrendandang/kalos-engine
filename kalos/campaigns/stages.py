@@ -1153,10 +1153,10 @@ def _series_in_stage(
 ) -> bool:
     if stage_scope is None or stage_clones is None:
         return True
-    if series["label"] not in stage_clones or series["scale_label"] is None:
+    if series["label"] not in stage_clones:
         return False
-    vol = _extract_volume_L({"scale_label": series["scale_label"]})
-    return vol is not None and float(stage_scope["min_L"]) - 1e-12 <= vol <= float(stage_scope["max_L"]) + 1e-12
+    vol = _extract_volume_L({"scale_label": series["scale_label"]}) if series["scale_label"] else None
+    return vol is None or float(stage_scope["min_L"]) - 1e-12 <= vol <= float(stage_scope["max_L"]) + 1e-12
 
 
 def computed_evidence(
@@ -1181,11 +1181,12 @@ def computed_evidence(
         runs, target_col, stage, analysis, clone_col_hint, minimize=minimize
     )
     passage_drift = _compute_passage_drift(titer_history)
-    # A window-scoped stage is blocked only by clones it runs, and by drift series
-    # recorded at a scale inside its window; other evidence is reported, not blocking.
+    # A window-scoped stage is blocked only by clones it runs, and by drift series not
+    # recorded at a scale outside its window. When no clone can be placed in the window
+    # (no readable volumes), blocking stays campaign-wide.
     stage_clones = (
         set(stage_scope["clones"])
-        if stage_scope is not None and stage_scope.get("window_scoped")
+        if stage_scope is not None and stage_scope.get("window_scoped") and stage_scope["clones"]
         else None
     )
     for series in passage_drift["series"]:

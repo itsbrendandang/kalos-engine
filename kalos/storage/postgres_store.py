@@ -186,7 +186,8 @@ def _pg_stage_window(stage: Mapping[str, Any] | None) -> tuple[float, float] | N
 def _pg_stage_clones(
     window: tuple[float, float] | None, state: Mapping[str, Any] | None, clone_col: str | None,
 ) -> set[str] | None:
-    """Clones run inside a window-scoped stage (`None` when the stage has no window)."""
+    """Clones run inside a window-scoped stage; `None` (campaign-wide) when the stage has
+    no window or no clone could be placed in it from a run's volume."""
     if window is None:
         return None
     rows = state.get("base_rows") if isinstance(state, Mapping) else None
@@ -203,7 +204,7 @@ def _pg_stage_clones(
             if isinstance(lbl, str) and lbl.strip():
                 clones.add(lbl.strip())
                 break
-    return clones
+    return clones or None
 
 
 def _evaluate_pg_gate_blockers(
@@ -321,7 +322,9 @@ def _evaluate_pg_gate_blockers(
             continue
         if window is not None and stage_clones is not None:
             vol = _pg_extract_volume_L({"scale_label": scale_lbl}) if scale_lbl else None
-            if label not in stage_clones or vol is None or not (window[0] - 1e-12 <= vol <= window[1] + 1e-12):
+            if label not in stage_clones or (
+                vol is not None and not (window[0] - 1e-12 <= vol <= window[1] + 1e-12)
+            ):
                 continue
         ages = sorted(by_age)
         vals = [sum(by_age[a]) / len(by_age[a]) for a in ages]

@@ -135,13 +135,20 @@ def get_setting(
     _check_kind(kind)
     store._check(tenant, campaign_id)
     with store._txn(write=False) as conn:
-        if store._row(conn, tenant, campaign_id) is None:
-            raise CampaignNotFound()
-        row = conn.execute(
-            "SELECT value, updated_at, updated_by FROM campaign_settings "
-            "WHERE campaign_id = ? AND tenant = ? AND kind = ?",
-            (campaign_id, tenant, kind),
-        ).fetchone()
+        return get_setting_in_txn(store, conn, tenant=tenant, campaign_id=campaign_id, kind=kind)
+
+
+def get_setting_in_txn(
+    store: CampaignStore, conn: Any, *, tenant: str, campaign_id: str, kind: str
+) -> dict[str, Any] | None:
+    """`get_setting` inside the caller's transaction `conn`."""
+    if store._row(conn, tenant, campaign_id) is None:
+        raise CampaignNotFound()
+    row = conn.execute(
+        "SELECT value, updated_at, updated_by FROM campaign_settings "
+        "WHERE campaign_id = ? AND tenant = ? AND kind = ?",
+        (campaign_id, tenant, kind),
+    ).fetchone()
     if row is None:
         return None
     try:

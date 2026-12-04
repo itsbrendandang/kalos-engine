@@ -46,7 +46,12 @@ from kalos.campaigns.campaign import (
     CampaignNotFound,
 )
 from kalos.campaigns.publish import publish_upload_analysis
-from kalos.campaigns.setup import setup_commit_hook, with_campaign_setup
+from kalos.campaigns.setup import (
+    campaign_analysis_setup,
+    forwarded_setup_doc,
+    setup_commit_hook,
+    with_campaign_setup,
+)
 from kalos.ingest.uploads import UploadRejected
 from kalos.jobs import queue as jobs
 from kalos.storage.migrate import JOB_ID_PATTERN
@@ -205,11 +210,14 @@ def _run_upload(
     setup_forward = params.get("setup_forward")
     if isinstance(setup_forward, dict):
         from kalos.analysis.run import _analyze
-        from kalos.analysis.setup_settings import analysis_setup
 
-        fit = functools.partial(analyze or _analyze, setup=analysis_setup(setup_forward["doc"]))
+        doc = forwarded_setup_doc(store, tenant=tenant, campaign_id=campaign_id, forward=setup_forward)
+        fit = functools.partial(
+            analyze or _analyze,
+            setup=campaign_analysis_setup(store, tenant=tenant, campaign_id=campaign_id, doc=doc),
+        )
         on_commit = setup_commit_hook(
-            store, tenant=tenant, campaign_id=campaign_id, doc=setup_forward["doc"],
+            store, tenant=tenant, campaign_id=campaign_id, forward=setup_forward,
             updated_by=row.get("requested_by"), auth_method=setup_forward.get("auth_method"),
             then=on_commit,
         )
