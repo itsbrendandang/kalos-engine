@@ -188,8 +188,9 @@ status (`/api/providers`) do not probe. The check CLI always probes.
 For LM Studio or llama.cpp, start its OpenAI-compatible server, set
 `KALOS_LLM_PROVIDER=openai`, `KALOS_OPENAI_BASE_URL=http://localhost:8080/v1`
 (adjust the port), and `KALOS_OPENAI_MODEL` to the served model id. Set
-`KALOS_OPENAI_API_KEY` only if needed. This is an assistant-only path;
-normalization uses the offline mapper with `openai` selected.
+`KALOS_OPENAI_API_KEY` only if needed. The assistant and harmonize spec
+drafting use this server; header normalization uses the offline mapper with
+`openai` selected.
 
 ## The index
 

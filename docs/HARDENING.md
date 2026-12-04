@@ -86,19 +86,22 @@ Follow-up: a secrets-provider abstraction so `KALOS_*` secrets can come from a f
 | `KALOS_SPACE_FILLING_SMALL_N` | `1`/`true`/`yes`/`on` or `0`/`false`/`no`/`off` (case-insensitive). On replaces multi-start qLogNEI with deterministic Sobol+maximin DoE when the model is not yet reliable and distinct recipes < 2d. Any other value refuses to start. | off |
 | `KALOS_FRONTIER_ENGINE` | `1`/`true`/`yes`/`on` or `0`/`false`/`no`/`off` (case-insensitive). On enables the torch-free `WarpedSparseGP` + `JointQLogNEI` / `AdaptiveTuRBO` frontier stack on eligible continuous single-objective analyses. Any other value refuses to start. | off |
 | `KALOS_CV_WORKERS` | Worker count for grouped cross-validation (`1`–`8`). Out-of-range or non-integer values refuse to start. | `1` |
+| `KALOS_HIERARCHICAL_BATCH_GP` | `1`/`true`/`yes`/`on` or `0`/`false`/`no`/`off` (case-insensitive). On lets `HierarchicalBatchGP` replace the CV report and proposal surrogate when batch metadata exists; its within-batch Spearman is reported separately from the global CV Spearman. Any other value refuses to start. | off |
+| `KALOS_TOBIT_CENSORED` | `1`/`true`/`yes`/`on` or `0`/`false`/`no`/`off` (case-insensitive). On fits left-censored rows with an explicit numeric bound (or an explicit setup `lod`) through the `WarpedSparseGP` Tobit likelihood; symbolic-only `<LOD`/`BLQ` cells are excluded and reported. Any other value refuses to start. | off |
+| `KALOS_CALIBRATION_MODE` | `selection_aware` or `shift_weighted` (`shift_conformal` is an alias for `shift_weighted`, which uses `ShiftWeightedConformal`). Any other value refuses to start. | `selection_aware` |
 | `KALOS_BLOB_STORE` | Tenant-scoped blob storage backend: `local` (filesystem under `<state_dir>/blobs`), `memory`, or `s3`. | `local` |
 | `KALOS_S3_BUCKET` | Target S3 bucket name (required when `KALOS_BLOB_STORE=s3`). | unset |
 | `KALOS_S3_PREFIX` | Optional object key prefix inside `KALOS_S3_BUCKET`. | unset |
 | `KALOS_S3_REGION` | Optional AWS region name for `S3BlobStore`. | unset |
 | `KALOS_S3_ENDPOINT_URL` | Optional S3-compatible endpoint URL (e.g. MinIO/R2) for `S3BlobStore`. | unset |
 | `KALOS_TENANT_QUOTAS_JSON` | JSON object (`{"default": {...}, "tenants": {"<id>": {...}}}`) configuring per-tenant quotas (`max_campaigns`, `max_rows_per_campaign`, `max_concurrent_jobs`, `max_blob_bytes`, `allow_external_llm`). Exceeding a quota on campaign creation or upload returns HTTP 429 with structured quota details. | unset (defaults) |
-| `KALOS_LLM_PROVIDER` | `anthropic`, `ollama`, `openai` or `none` (case-insensitive). An unknown value refuses to start. `openai` enables the assistant's OpenAI-compatible server and keeps normalization offline. | `anthropic` (the normalize tier). The assistant (docs/ASSISTANT.md) treats unset as `none`, or `ollama` in desktop mode. |
+| `KALOS_LLM_PROVIDER` | `anthropic`, `ollama`, `openai` or `none` (case-insensitive). An unknown value refuses to start. `openai` enables the OpenAI-compatible server for the assistant and for harmonize spec drafting; header normalization stays offline. | `anthropic` (the normalize tier). The assistant (docs/ASSISTANT.md) treats unset as `none`, or `ollama` in desktop mode. |
 | `KALOS_OPENAI_ALLOW_REMOTE` | Non-loopback OpenAI URLs are refused unless this is `1`, `true`, `yes` or `on`. Opting in sends prompts and any bearer key to that host. Redirects are never followed. | unset (off) |
 | `KALOS_NO_PAID_CALLS` | `1`, `true`, `yes` or `on` (case-insensitive, spaces ignored) refuses Anthropic assistant calls, keeps Anthropic normalization offline, and blocks remote OpenAI chat and probes, even with credentials or remote opt-in. Other values leave calls enabled. Loopback OpenAI and all Ollama URLs are unaffected. | unset (off) |
 | `KALOS_AUDIT_RETENTION_DAYS` | Opt-in archive window. Unset keeps every audit row and archives nothing. A number of days (1 to 36500) copies older rows to `<state dir>/audit-archive/` at startup and once a day. Rows are never deleted. Anything else refuses to start. See "Audit retention" below. | unset (keep all) |
 | `KALOS_MAX_REQUEST_BYTES` | Body-size cap, in bytes, for every non-upload route (the JSON `/api/campaign/*` bodies). Upload routes (`/api/run`, `/api/scale/readout`) are capped at `KALOS_MAX_UPLOAD_MB` + 1 MiB multipart allowance instead. Must be a positive integer. | `1048576` (1 MiB) |
 | `KALOS_JOBS_ENABLED` | `0` turns the background-job queue off: `POST /api/campaigns/{id}/jobs` answers 503 and nothing runs. Job status still reads. (docs/JOBS.md) | `1` |
-| `KALOS_JOB_BACKEND` | Background job queue backend: `sqlite` (single-node default) or `postgres` (multi-worker `FOR UPDATE SKIP LOCKED` via `PostgresJobQueue`). Unknown values refuse to start. | `sqlite` |
+| `KALOS_JOB_BACKEND` | Background job queue backend: `sqlite` (single-node default) or `postgres` (`PostgresJobQueue`). `KALOS_JOB_QUEUE_BACKEND` is read when this is unset. Unknown values refuse to start. The running engine always uses the SQLite queue; see docs/MIGRATIONS.md. | `sqlite` |
 | `KALOS_JOB_WORKERS` | Analyses running at once in this engine, sync and background together. Must be >= 1. (docs/JOBS.md) | `2` |
 | `KALOS_JOB_PER_TENANT` | Analyses one tenant may run at once. With the default one tenant can never hold every slot. Must be >= 1. | `1` |
 | `KALOS_JOB_QUEUE_DEPTH` | Queued + running jobs one tenant may hold; more answers 429. Must be >= 1. | `8` |
@@ -129,7 +132,7 @@ Every refusal the engine sends has the same body: `{"error": "<what went wrong a
 | 404 | `not_found` | unknown route, or a campaign, run or job that does not exist for this tenant |
 | 405 | `method_not_allowed` | wrong method on a known route |
 | 400 | `reason_required` | a correction to a recorded campaign result without a `reason` (docs/CAMPAIGNS_API.md, "Recording results") |
-| 409 | `conflict`, `campaign_archived`, `campaign_has_runs` | state refusal |
+| 409 | `conflict`, `campaign_archived`, `campaign_has_runs`, `gate_blocked` (a `go` gate decision with critical blockers and no `override` + `override_reason`) | state refusal |
 | 413 | `payload_too_large` | body over a size cap |
 | 422 | `validation_error` (other routes), `invalid_target` / gate checks (`/api/scale/readout`) | request does not validate |
 | 429 | `rate_limited` | queue depth or rate limit |
@@ -149,7 +152,8 @@ Every mutating request writes one `audit_log` row (tenant, subject, auth method,
 - **Change rows carry the change.** A successful result submission writes a `campaign.result` row whose `detail` holds the run id, old value, new value, reason and actor (docs/CAMPAIGNS_API.md, "Recording results"). The row is written in the same transaction as the change.
 - **Nothing is deleted, with or without the setting.** The engine used to delete rows older than 365 days. It no longer does.
 - **The archive is opt-in.** `KALOS_AUDIT_RETENTION_DAYS` unset (the default) keeps every row and copies nothing. Set to N days, the portal copies rows older than N days into one append-only JSON-lines file per tenant under `<KALOS_STATE_DIR>/audit-archive/` (`t-<hex of the tenant id>.jsonl`, directory 0700, files 0600). It runs at startup and once a day, copies each row at most once, and logs the count. The copied rows stay in `portal.db`, so the archive is an export, not a space saving. A failed run is logged and does not stop the portal. An invalid value refuses to start (`python -m kalos.portal` exits 2).
-- **Limits.** The engine has no hash chain or signature on audit rows. The triggers stop UPDATE and DELETE through SQL; a person with write access to the database file can still replace it. Only the trigger-level guarantee is stated here.
+- **Hash chain.** Each new row stores a per-tenant SHA-256 `prev_hash` / `entry_hash` pair in `detail._chain`. `GET /api/audit/verify` (read scope, optional `campaign_id`) recomputes the chain for the caller's tenant and reports the first mismatch.
+- **Limits.** Audit rows carry no signature. The triggers stop UPDATE and DELETE through SQL, and the chain makes edits detectable, but a person with write access to the database file can still replace it wholesale.
 
 ### Production mode (`KALOS_ENV=production`)
 
