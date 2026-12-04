@@ -844,12 +844,15 @@ def _scope_runs_to_stage(
     n_missing = 0
     vols: set[float] = set()
     clones: set[str] = set()
+    clones_missing_volume: set[str] = set()
     targets: list[float] = []
 
     for r in runs:
         vol = _extract_volume_L(r)
         if vol is None:
             n_missing += 1
+            if (cl := _extract_clone_label(r, clone_col_hint)) is not None:
+                clones_missing_volume.add(cl)
             continue
         if lo - 1e-12 <= vol <= hi + 1e-12:
             in_window.append(r)
@@ -872,6 +875,7 @@ def _scope_runs_to_stage(
         "n_missing_volume": n_missing,
         "volumes_L": sorted(vols),
         "clones": sorted(clones),
+        "clones_missing_volume": sorted(clones_missing_volume),
         "best_measured": (min(targets) if minimize else max(targets)) if targets else None,
     }
 
@@ -1183,9 +1187,10 @@ def computed_evidence(
     passage_drift = _compute_passage_drift(titer_history)
     # A window-scoped stage is blocked only by clones it runs, and by drift series not
     # recorded at a scale outside its window. When no clone can be placed in the window
-    # (no readable volumes), blocking stays campaign-wide.
+    # (no readable volumes), blocking stays campaign-wide; clones of runs with no volume
+    # could belong to this stage, so they keep blocking.
     stage_clones = (
-        set(stage_scope["clones"])
+        set(stage_scope["clones"]) | set(stage_scope["clones_missing_volume"])
         if stage_scope is not None and stage_scope.get("window_scoped") and stage_scope["clones"]
         else None
     )

@@ -705,3 +705,11 @@ def test_stage_scoping_exempts_only_clones_and_scales_outside_the_window():
 
     unscaled = _scoped_evidence(in_window, _drift_rows("C1", None))
     assert "clone_passage_drift" in {b["code"] for b in unscaled["blockers"]}
+
+
+def test_stage_scoping_keeps_blocking_clones_whose_runs_have_no_volume():
+    """Clone C2's runs carry no volume, so they could belong to this stage: its
+    confounding and drift still block even though C1 has an in-window run."""
+    rows = [{"clone": "C1", "volume_L": 0.75, "titer": 2.0}, {"clone": "C2", "titer": 3.0}]
+    ev = _scoped_evidence(rows, _drift_rows("C2", None))
+    assert {"strain_confounded", "clone_passage_drift"} <= {b["code"] for b in ev["blockers"]}

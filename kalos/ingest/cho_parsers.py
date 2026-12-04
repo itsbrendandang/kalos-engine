@@ -336,7 +336,13 @@ def _build_dataframe_from_rows(rows: list[list[str]], *, sep: str) -> tuple[pd.D
     writer = csv.writer(buf, delimiter=sep, lineterminator="\n")
     writer.writerow(headers)
     width = len(headers)
-    for row in data_rows:
+    for i, row in enumerate(data_rows, start=1):
+        extra = [j for j, cell in enumerate(row[width:], start=width + 1) if cell.strip()]
+        if extra:
+            warnings.append(
+                f"data row {i}: {len(extra)} cell(s) beyond the {width} header columns "
+                f"(column(s) {', '.join(map(str, extra))}) were not read"
+            )
         padded = list(row[:width]) + [""] * max(0, width - len(row))
         writer.writerow(padded)
     csv_text = buf.getvalue()
@@ -419,11 +425,15 @@ def _normalize_col_set(cells: Sequence[str]) -> set[str]:
     return {" ".join(c.strip().lower().split()) for c in cells if c.strip()}
 
 
-def detect_cho_instrument(text: str, *, filename: str | None = None) -> CHOInstrumentName | None:
+def detect_cho_instrument(
+    text: str, *, filename: str | None = None, markers_only: bool = False
+) -> CHOInstrumentName | None:
     """Detect whether `text` matches a Top-3 CHO instrument export format.
 
     Returns `"ambr"`, `"dasgip_mfcs"`, `"nova_flex2"`, `"vicell_blu"`, or `None`
-    for generic CSV/TSV files so standard parsing remains unchanged.
+    for generic CSV/TSV files so standard parsing remains unchanged. With
+    `markers_only`, only explicit instrument markers count (vendor names in the
+    file head or filename, DASGIP section tags), never column shape.
     """
     lines = _nonempty_lines(text[:32768])[:45]
     if not lines:
@@ -439,6 +449,17 @@ def detect_cho_instrument(text: str, *, filename: str | None = None) -> CHOInstr
         filename and _MFCS_DASGIP_MARKER_RE.search(filename)
     ):
         return "dasgip_mfcs"
+
+    if markers_only:
+        markers: tuple[tuple[re.Pattern[str], CHOInstrumentName], ...] = (
+            (_NOVA_MARKER_RE, "nova_flex2"),
+            (_VICELL_MARKER_RE, "vicell_blu"),
+            (_AMBR_MARKER_RE, "ambr"),
+        )
+        for marker_re, kind in markers:
+            if marker_re.search(head_text) or (filename and marker_re.search(filename)):
+                return kind
+        return None
 
     sep = _sniff_text_delimiter(head_text)
     rows = _csv_parse_lines(lines, sep)
@@ -756,11 +777,12 @@ def parse_cho_export(
     raw: bytes | str,
     *,
     filename: str | None = None,
+    markers_only: bool = False,
 ) -> InstrumentParseResult | None:
     """Auto-detect a Top-3 CHO instrument export and parse it, or return `None`
-    when `raw` is a generic tabular upload."""
+    when `raw` is a generic tabular upload (see `detect_cho_instrument`)."""
     text = _decode_raw(raw, filename)
-    kind = detect_cho_instrument(text, filename=filename)
+    kind = detect_cho_instrument(text, filename=filename, markers_only=markers_only)
     if kind is None:
         return None
     if kind == "ambr":

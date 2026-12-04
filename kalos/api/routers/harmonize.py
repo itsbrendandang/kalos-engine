@@ -191,6 +191,7 @@ def _prepare_forwarded_setup(
         log.warning("could not forward harmonize operating_bounds to setup: %s", scrubbed_failure(exc))
         return None, summary
     summary["bounds"] = doc["bounds"]
+    summary["cqa_constraints"] = [dict(c) for c in doc.get("cqa_constraints") or []]
     return forward, summary
 
 
@@ -503,7 +504,6 @@ def _run_harmonized_upload_sync(
         finally:
             api_app.record_fit_duration(time.monotonic() - t0)
 
-    cqa_cons = setup_summary.get("cqa_constraints") or None
     df, result = compute_upload_analysis(
         csv_bytes,
         target,
@@ -512,7 +512,6 @@ def _run_harmonized_upload_sync(
         roles_json,
         analyze=_guarded_analyze,
         setup=setup_for_fit,
-        cqa_constraints=cqa_cons,
     )
 
     # `applied` holds because the setup is written by the publish transaction itself.

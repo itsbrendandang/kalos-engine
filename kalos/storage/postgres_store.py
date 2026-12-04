@@ -186,25 +186,27 @@ def _pg_stage_window(stage: Mapping[str, Any] | None) -> tuple[float, float] | N
 def _pg_stage_clones(
     window: tuple[float, float] | None, state: Mapping[str, Any] | None, clone_col: str | None,
 ) -> set[str] | None:
-    """Clones run inside a window-scoped stage; `None` (campaign-wide) when the stage has
-    no window or no clone could be placed in it from a run's volume."""
+    """Clones that block a window-scoped stage: those run inside it plus those of runs with
+    no readable volume. `None` (campaign-wide) when the stage has no window or no clone
+    could be placed in it from a run's volume."""
     if window is None:
         return None
     rows = state.get("base_rows") if isinstance(state, Mapping) else None
     keys = ([clone_col] if clone_col else []) + ["clone", "strain", "cell_line", "clone_label"]
     clones: set[str] = set()
+    clones_missing_volume: set[str] = set()
     for rec in rows if isinstance(rows, list) else []:
         if not isinstance(rec, Mapping):
             continue
         vol = _pg_extract_volume_L(rec)
-        if vol is None or not (window[0] - 1e-12 <= vol <= window[1] + 1e-12):
+        if vol is not None and not (window[0] - 1e-12 <= vol <= window[1] + 1e-12):
             continue
         for k in keys:
             lbl = rec.get(k)
             if isinstance(lbl, str) and lbl.strip():
-                clones.add(lbl.strip())
+                (clones if vol is not None else clones_missing_volume).add(lbl.strip())
                 break
-    return clones or None
+    return clones | clones_missing_volume if clones else None
 
 
 def _evaluate_pg_gate_blockers(

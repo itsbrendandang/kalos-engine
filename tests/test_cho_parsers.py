@@ -277,3 +277,31 @@ def test_parse_upload_wires_cho_parsers_and_carries_warnings() -> None:
     assert parsed.context()["upload_warnings"] == parsed.warnings
     assert parsed.df.attrs["kalos_upload_warnings"] == parsed.warnings
 
+
+
+def test_generic_upload_with_metabolite_columns_is_not_reshaped() -> None:
+    """A plain feed sheet that only *looks* like a Nova table (sample IDs plus glucose/lactate)
+    must parse as a generic CSV: same columns, no synthetic Run_ID/Day, no instrument."""
+    generic = (
+        b"Sample ID,Glucose,Lactate,pH,Titer\n"
+        b"BR01_D04,5.1,1.2,7.0,0.8\n"
+        b"BR02_D04,4.8,1.5,6.9,0.9\n"
+    )
+    parsed = parse_upload(generic, filename="feeds.csv")
+    assert parsed.instrument is None
+    assert list(parsed.df.columns) == ["Sample ID", "Glucose", "Lactate", "pH", "Titer"]
+    assert parsed.df["Sample ID"].tolist() == ["BR01_D04", "BR02_D04"]
+
+
+def test_cells_beyond_header_width_are_reported_with_location() -> None:
+    dasgip_upload = (
+        b"[Header]\n"
+        b"Unit;BR-09\n"
+        b"[Data]\n"
+        b"Duration;pH.PV\n"
+        b"0;7,10\n"
+        b"24;7,05;99\n"
+    )
+    parsed = parse_upload(dasgip_upload, filename="dasgip_export.csv")
+    assert parsed.instrument == "dasgip_mfcs"
+    assert any("data row 2" in w and "column(s) 3" in w for w in parsed.warnings)

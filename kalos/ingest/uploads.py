@@ -1192,7 +1192,7 @@ def _parse_text(raw: bytes, *, filename: str | None = None) -> ParsedUpload:
 
     from .cho_parsers import parse_cho_export
 
-    cho = parse_cho_export(text, filename=filename)
+    cho = parse_cho_export(text, filename=filename, markers_only=True)
     if cho is not None:
         df = _record_header(_apply_orientation_prepass(cho.df), 0, [])
         if cho.warnings:
