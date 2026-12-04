@@ -304,4 +304,25 @@ def test_cells_beyond_header_width_are_reported_with_location() -> None:
     )
     parsed = parse_upload(dasgip_upload, filename="dasgip_export.csv")
     assert parsed.instrument == "dasgip_mfcs"
-    assert any("data row 2" in w and "column(s) 3" in w for w in parsed.warnings)
+    assert any("1 data row(s)" in w and "columns 3-3" in w and "data rows 2" in w for w in parsed.warnings)
+
+
+def test_cells_beyond_header_width_give_one_bounded_warning() -> None:
+    body = "".join(f"{h};7,0;tag{h}\n" for h in range(500))
+    upload = ("[Header]\nUnit;BR-09\n[Data]\nDuration;pH.PV\n" + body).encode()
+    parsed = parse_upload(upload, filename="dasgip_export.csv")
+    extra = [w for w in parsed.warnings if "beyond the 2 header columns" in w]
+    assert len(extra) == 1
+    assert extra[0].startswith("500 data row(s)")
+    assert extra[0].endswith("data rows 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, ...")
+
+
+@pytest.mark.parametrize("header", ["Vi-CELL VCD", "BioProfile Glucose", "Culture Station", "DASGIP pH"])
+def test_generic_upload_with_vendor_named_column_is_not_reshaped(header: str) -> None:
+    """A vendor name in a column header is not an export marker: the generic sheet keeps
+    its columns and rows (no synthetic Run_ID / Sample_Day, no instrument)."""
+    upload = f"Sample ID,{header},Titer\nBR01_D04,5.1,0.8\nBR02_D04,4.9,0.7\n".encode()
+    parsed = parse_upload(upload, filename="feeds.csv")
+    assert parsed.instrument is None
+    assert list(parsed.df.columns) == ["Sample ID", header, "Titer"]
+    assert parsed.df["Sample ID"].tolist() == ["BR01_D04", "BR02_D04"]

@@ -309,6 +309,9 @@ def _normalize_eu_timestamps(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+_MAX_LISTED_ROWS = 10
+
+
 def _build_dataframe_from_rows(rows: list[list[str]], *, sep: str) -> tuple[pd.DataFrame, list[str]]:
     if not rows:
         raise UploadRejected(_ERR_EMPTY, code="empty_file")
@@ -336,15 +339,23 @@ def _build_dataframe_from_rows(rows: list[list[str]], *, sep: str) -> tuple[pd.D
     writer = csv.writer(buf, delimiter=sep, lineterminator="\n")
     writer.writerow(headers)
     width = len(headers)
+    extra_rows: list[int] = []
+    extra_cols: set[int] = set()
     for i, row in enumerate(data_rows, start=1):
         extra = [j for j, cell in enumerate(row[width:], start=width + 1) if cell.strip()]
         if extra:
-            warnings.append(
-                f"data row {i}: {len(extra)} cell(s) beyond the {width} header columns "
-                f"(column(s) {', '.join(map(str, extra))}) were not read"
-            )
+            extra_rows.append(i)
+            extra_cols.update(extra)
         padded = list(row[:width]) + [""] * max(0, width - len(row))
         writer.writerow(padded)
+    if extra_rows:
+        shown = ", ".join(map(str, extra_rows[:_MAX_LISTED_ROWS]))
+        more = ", ..." if len(extra_rows) > _MAX_LISTED_ROWS else ""
+        warnings.append(
+            f"{len(extra_rows)} data row(s) had cells beyond the {width} header columns "
+            f"(columns {min(extra_cols)}-{max(extra_cols)}) that were not read; "
+            f"data rows {shown}{more}"
+        )
     csv_text = buf.getvalue()
 
     try:
@@ -373,6 +384,25 @@ def _build_dataframe_from_rows(rows: list[list[str]], *, sep: str) -> tuple[pd.D
     return df, warnings
 
 
+def _preamble_end(parsed: list[list[str]]) -> int:
+    """Index of the first table row: metadata preamble rows have <= 2 non-empty cells
+    while the dominant (modal) table width is >= 3 columns."""
+    if not parsed:
+        return 0
+    widths = [len([c for c in r if c.strip() != ""]) for r in parsed]
+    raw_widths = [len(r) for r in parsed]
+    modal_width = max(set(raw_widths), key=lambda w: (raw_widths.count(w), w))
+    table_start = 0
+    if modal_width >= 3:
+        for idx, row in enumerate(parsed):
+            non_empty = [c for c in row if c.strip() != ""]
+            if len(non_empty) <= 2 and widths[idx] < modal_width:
+                table_start = idx + 1
+            else:
+                break
+    return table_start
+
+
 def _extract_preamble_and_table(
     lines: list[str],
     sep: str,
@@ -383,26 +413,15 @@ def _extract_preamble_and_table(
     if not parsed:
         raise UploadRejected(_ERR_EMPTY, code="empty_file")
 
-    # Find the dominant table width (from the latter half / modal width >= 3).
-    widths = [len([c for c in r if c.strip() != ""]) for r in parsed]
-    raw_widths = [len(r) for r in parsed]
-    modal_width = max(set(raw_widths), key=lambda w: (raw_widths.count(w), w))
-
-    # Metadata preamble rows have <= 2 non-empty cells while the table has >= 3 columns.
     meta: dict[str, str] = {}
-    table_start = 0
-    if modal_width >= 3:
-        for idx, row in enumerate(parsed):
-            non_empty = [c.strip() for c in row if c.strip() != ""]
-            if len(non_empty) <= 2 and widths[idx] < modal_width:
-                if len(non_empty) == 2:
-                    meta[non_empty[0].rstrip(":")] = non_empty[1]
-                elif len(non_empty) == 1 and ":" in non_empty[0]:
-                    k, _, v = non_empty[0].partition(":")
-                    meta[k.strip()] = v.strip()
-                table_start = idx + 1
-            else:
-                break
+    table_start = _preamble_end(parsed)
+    for row in parsed[:table_start]:
+        non_empty = [c.strip() for c in row if c.strip() != ""]
+        if len(non_empty) == 2:
+            meta[non_empty[0].rstrip(":")] = non_empty[1]
+        elif len(non_empty) == 1 and ":" in non_empty[0]:
+            k, _, v = non_empty[0].partition(":")
+            meta[k.strip()] = v.strip()
 
     table_rows = parsed[table_start:]
     # Skip an optional merged-group super-header row above the real header row
@@ -432,8 +451,9 @@ def detect_cho_instrument(
 
     Returns `"ambr"`, `"dasgip_mfcs"`, `"nova_flex2"`, `"vicell_blu"`, or `None`
     for generic CSV/TSV files so standard parsing remains unchanged. With
-    `markers_only`, only explicit instrument markers count (vendor names in the
-    file head or filename, DASGIP section tags), never column shape.
+    `markers_only`, only explicit instrument markers count (DASGIP section tags,
+    vendor names in the metadata preamble above the table or in the filename),
+    never column shape, table headers or cell values.
     """
     lines = _nonempty_lines(text[:32768])[:45]
     if not lines:
@@ -445,21 +465,25 @@ def detect_cho_instrument(
     has_section_data = any(_DASGIP_SECTION_DATA_RE.match(ln.strip()) for ln in lines)
     if (has_section_header and has_section_data) or has_section_data:
         return "dasgip_mfcs"
-    if _MFCS_DASGIP_MARKER_RE.search(head_text) or (
-        filename and _MFCS_DASGIP_MARKER_RE.search(filename)
-    ):
-        return "dasgip_mfcs"
 
     if markers_only:
+        parsed = _csv_parse_lines(lines, _sniff_text_delimiter(head_text))
+        preamble = "\n".join(" ".join(r) for r in parsed[: _preamble_end(parsed)])
         markers: tuple[tuple[re.Pattern[str], CHOInstrumentName], ...] = (
+            (_MFCS_DASGIP_MARKER_RE, "dasgip_mfcs"),
             (_NOVA_MARKER_RE, "nova_flex2"),
             (_VICELL_MARKER_RE, "vicell_blu"),
             (_AMBR_MARKER_RE, "ambr"),
         )
         for marker_re, kind in markers:
-            if marker_re.search(head_text) or (filename and marker_re.search(filename)):
+            if marker_re.search(preamble) or (filename and marker_re.search(filename)):
                 return kind
         return None
+
+    if _MFCS_DASGIP_MARKER_RE.search(head_text) or (
+        filename and _MFCS_DASGIP_MARKER_RE.search(filename)
+    ):
+        return "dasgip_mfcs"
 
     sep = _sniff_text_delimiter(head_text)
     rows = _csv_parse_lines(lines, sep)
