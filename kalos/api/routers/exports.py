@@ -837,20 +837,24 @@ def _parse_and_wrap_harmonize_spec(
     }
 
 
+_ANON_OMITTED: dict[str, Any] = {
+    "anonymized": True,
+    "omitted": True,
+    "reason": "raw column names are not exported for an anonymized campaign",
+}
+
+
 def _resolve_harmonize_spec(
     analysis: dict[str, Any] | None,
     override: dict[str, Any] | None,
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     """Return `(stored_engine_spec, caller_supplied_spec)` without mixing verified and unverified input."""
     stored_raw: dict[str, Any] | str | None = None
-    if isinstance(analysis, dict):
-        cand = analysis.get("harmonize_spec")
+    harmonize_block = analysis.get("harmonize") if isinstance(analysis, dict) else None
+    if isinstance(harmonize_block, dict):
+        cand = harmonize_block.get("harmonize_spec")
         if isinstance(cand, (dict, str)):
             stored_raw = cand
-        elif isinstance(analysis.get("harmonize"), dict):
-            nested = analysis["harmonize"].get("spec")
-            if isinstance(nested, (dict, str)):
-                stored_raw = nested
     stored_entry = (
         _parse_and_wrap_harmonize_spec(stored_raw, caller_supplied=False)
         if stored_raw is not None
@@ -963,6 +967,11 @@ async def export_cmc_package(
         }
 
     anonymized = bool(_anonymize_flag(analysis))
+    if anonymized:
+        # Spec and setup are keyed by raw column names, which an anonymized analysis withholds.
+        setup = _ANON_OMITTED if setup is not None else None
+        harmonize_section = _ANON_OMITTED if harmonize_section is not None else None
+        caller_harmonize_section = _ANON_OMITTED if caller_harmonize_section is not None else None
     with store._txn(write=False) as conn:
         source_hashes_section = _collect_source_hashes(conn, tenant, campaign_id, analysis, req.source_hashes)
         t_rows = track_rows(conn, tenant=tenant, campaign_id=campaign_id)

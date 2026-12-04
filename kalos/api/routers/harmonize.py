@@ -11,7 +11,6 @@ import functools
 import json
 import logging
 import math
-from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import Any, Literal
@@ -38,9 +37,9 @@ from kalos.api.routers.campaign_routes import (
 from kalos.api.routers.campaigns import _audit, _auth_method, _valid_campaign_id
 from kalos.assist.hooks import after_write as _assist_after_write
 from kalos.campaigns.campaign import CampaignError, CampaignStore, get_campaign_store
-from kalos.campaigns.campaign_settings import SettingTooLarge, put_setting
+from kalos.campaigns.campaign_settings import SettingTooLarge, check_setting
 from kalos.campaigns.publish import publish_upload_analysis
-from kalos.campaigns.setup import load_setup, setup_for_analysis
+from kalos.campaigns.setup import load_setup, setup_commit_hook, setup_for_analysis
 from kalos.ingest.packet import LoadedPacket, load_packet_bytes
 from kalos.ingest.uploads import (
     MAX_UPLOAD_BYTES,
@@ -75,9 +74,6 @@ class _InvalidSpecError(ValueError):
     """Caller-supplied `spec_json` failed parsing or `HarmonizeSpec.validate()`."""
 
 
-# Optional Wave-2 integration hook; `integrator` or tests may override or
-# provide `kalos.jobs.queue.enqueue_harmonize`.
-_enqueue_harmonize_fn: Callable[..., dict[str, Any]] | None = None
 
 
 def _is_external_llm_config(cfg: NormalizeConfig) -> bool:
@@ -218,44 +214,38 @@ def _prepare_forwarded_setup(
             {k: (v["lo"], v["hi"]) for k, v in doc["bounds"].items()},
             doc["linear_constraints"],
         )
-    except SetupInvalid as exc:
+        check_setting(store, tenant=tenant, campaign_id=campaign_id, kind="setup", value=doc)
+    except (SetupInvalid, SettingTooLarge) as exc:
         log.warning("could not forward harmonize operating_bounds to setup: %s", scrubbed_failure(exc))
         return None, summary
     summary["bounds"] = doc["bounds"]
     return doc, summary
 
 
-def _persist_forwarded_setup(
-    store: CampaignStore,
-    *,
-    tenant: str,
-    campaign_id: str,
-    doc: dict[str, Any] | None,
-    summary: dict[str, Any],
-    principal: Principal,
-) -> dict[str, Any]:
-    """Persist validated forwarded setup AFTER analysis/enqueue has succeeded."""
-    if doc is None:
-        return summary
-    cqa_cols = summary.get("cqa_columns") or []
-    try:
-        put_setting(
-            store,
-            tenant=tenant,
-            campaign_id=campaign_id,
-            kind="setup",
-            value=doc,
-            updated_by=principal.subject,
-            audit_action="campaign.setup",
-            auth_method=_auth_method(principal),
-            audit_detail=(
-                f"source=harmonize bounds={len(doc['bounds'])} cqas={len(cqa_cols)}"
-            ),
-        )
-        summary["applied"] = True
-    except (SetupInvalid, SettingTooLarge, CampaignError) as exc:
-        log.warning("could not persist harmonize setup: %s", scrubbed_failure(exc))
-    return summary
+def anonymized_harmonize_meta(meta: dict[str, Any]) -> dict[str, Any]:
+    """The harmonize block kept for an anonymized analysis: content hashes and counts
+    only. Spec, column names, bounds, censored cell locations and file names are raw
+    identifiers and are dropped; source files are keyed `file_1..n` in name order."""
+    prov = meta.get("provenance") or {}
+    hashes = {
+        f"file_{i}": str(h)
+        for i, (_name, h) in enumerate(sorted((prov.get("source_hashes") or {}).items()), start=1)
+    }
+    forwarded = meta.get("setup_forwarded") or {}
+    return {
+        "anonymized": True,
+        "provenance": {
+            "schema_version": prov.get("schema_version"),
+            "spec_sha256": prov.get("spec_sha256"),
+            "packet_sha256": prov.get("packet_sha256"),
+            "source_hashes": hashes,
+            "n_runs": prov.get("n_runs"),
+            "n_columns": prov.get("n_columns"),
+        },
+        "source_hashes": hashes,
+        "censored_total": meta.get("censored_total"),
+        "setup_forwarded": {"applied": bool(forwarded.get("applied"))},
+    }
 
 
 def enqueue_harmonize_job(
@@ -270,7 +260,7 @@ def enqueue_harmonize_job(
     requested_by: str | None,
     spec_json: str,
     harmonize_meta: dict[str, Any],
-    enqueue_fn: Callable[..., dict[str, Any]] | None = None,
+    setup_forward: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Validate queue limits + preflight and enqueue a harmonized dataset job."""
     from kalos.jobs import queue as jobs
@@ -292,25 +282,7 @@ def enqueue_harmonize_job(
         roles_json,
     )
 
-    hook = enqueue_fn or _enqueue_harmonize_fn or getattr(jobs, "enqueue_harmonize", None)
-    if hook is not None:
-        return hook(
-            store,
-            tenant=tenant,
-            campaign_id=campaign_id,
-            raw=csv_bytes,
-            filename="harmonized_packet.csv",
-            target=roles_dict["target"],
-            anonymize=anonymize,
-            roles=roles_json,
-            sheet=None,
-            requested_by=requested_by,
-            replace=replace,
-            spec_json=spec_json,
-            harmonize_meta=harmonize_meta,
-        )
-
-    return jobs.enqueue(
+    return jobs.enqueue_harmonize(
         store,
         tenant=tenant,
         campaign_id=campaign_id,
@@ -322,6 +294,9 @@ def enqueue_harmonize_job(
         sheet=None,
         requested_by=requested_by,
         replace=replace,
+        spec_json=spec_json,
+        harmonize_meta=harmonize_meta,
+        setup_forward=setup_forward,
     )
 
 
@@ -563,19 +538,28 @@ def _run_harmonized_upload_sync(
         cqa_constraints=cqa_cons,
     )
 
-    persisted_summary = dict(setup_summary)
-    if pending_setup_doc is not None:
-        persisted_summary["applied"] = True
-    full_meta = {**harmonize_meta, "setup_forwarded": persisted_summary}
-    published_result: dict[str, Any] = {
-        **result,
-        "harmonize": full_meta,
-        "harmonize_spec": harmonize_meta.get("harmonize_spec"),
+    # `applied` holds because the setup is written by the publish transaction itself.
+    full_meta = {
+        **harmonize_meta,
+        "setup_forwarded": {**setup_summary, "applied": pending_setup_doc is not None},
     }
+    if anonymize:
+        full_meta = anonymized_harmonize_meta(full_meta)
+    published_result: dict[str, Any] = {**result, "harmonize": full_meta}
 
     publish_kwargs: dict[str, Any] = (
         {} if expected_generation is api_app._NO_GUARD else {"expected_generation": expected_generation}
     )
+    if pending_setup_doc is not None:
+        publish_kwargs["on_commit"] = setup_commit_hook(
+            store,
+            tenant=tenant,
+            campaign_id=campaign_id,
+            doc=pending_setup_doc,
+            updated_by=principal.subject,
+            auth_method=_auth_method(principal),
+        )
+        publish_kwargs["fallback_unstamped"] = False
     generation = publish_upload_analysis(
         store,
         published_result,
@@ -585,17 +569,7 @@ def _run_harmonized_upload_sync(
         df=df,
         **publish_kwargs,
     )
-    # Persist setup ONLY after analysis and campaign publish have succeeded.
-    persisted_summary = _persist_forwarded_setup(
-        store,
-        tenant=tenant,
-        campaign_id=campaign_id,
-        doc=pending_setup_doc,
-        summary=persisted_summary,
-        principal=principal,
-    )
-    full_meta["setup_forwarded"] = persisted_summary
-    return {**published_result, "rows_stored": generation is not None, "harmonize": full_meta}
+    return {**published_result, "rows_stored": generation is not None}
 
 
 @router.post("/api/harmonize/draft")
@@ -797,10 +771,23 @@ async def harmonize_into_campaign(
             _audit(store, principal, "campaign.harmonize.submit", response.status_code, campaign_id)
             return response
 
-        expected_summary = dict(setup_summary)
-        if pending_setup_doc is not None:
-            expected_summary["applied"] = True
-        harmonize_meta["setup_forwarded"] = expected_summary
+        # The worker writes the setup in its publish transaction, so the published
+        # analysis may say `applied`; the 202 response cannot yet.
+        job_meta = {
+            **harmonize_meta,
+            "setup_forwarded": {**setup_summary, "applied": pending_setup_doc is not None},
+        }
+        response_meta = {
+            **harmonize_meta,
+            "setup_forwarded": {
+                **setup_summary,
+                "applied": False,
+                "applies_on_job_success": pending_setup_doc is not None,
+            },
+        }
+        if anonymize:
+            job_meta = anonymized_harmonize_meta(job_meta)
+            response_meta = anonymized_harmonize_meta(response_meta)
 
         try:
             job = await run_in_threadpool(
@@ -815,7 +802,12 @@ async def harmonize_into_campaign(
                     replace=replace,
                     requested_by=principal.subject,
                     spec_json=spec_json,
-                    harmonize_meta=harmonize_meta,
+                    harmonize_meta=job_meta,
+                    setup_forward=(
+                        None
+                        if pending_setup_doc is None
+                        else {"doc": pending_setup_doc, "auth_method": _auth_method(principal)}
+                    ),
                 )
             )
         except CampaignError as exc:
@@ -827,21 +819,8 @@ async def harmonize_into_campaign(
             _audit(store, principal, "campaign.harmonize.submit", response.status_code, campaign_id)
             return response
 
-        if pending_setup_doc is not None:
-            harmonize_meta["setup_forwarded"] = await run_in_threadpool(
-                functools.partial(
-                    _persist_forwarded_setup,
-                    store,
-                    tenant=principal.tenant,
-                    campaign_id=campaign_id,
-                    doc=pending_setup_doc,
-                    summary=dict(setup_summary),
-                    principal=principal,
-                )
-            )
-
         response = JSONResponse(
-            {"job": job, "harmonize": harmonize_meta},
+            {"job": job, "harmonize": response_meta},
             status_code=202,
             headers={"Location": f"/api/jobs/{job['id']}"},
         )

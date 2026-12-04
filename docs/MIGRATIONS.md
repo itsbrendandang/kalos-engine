@@ -490,7 +490,9 @@ v1 code serves them as before.
 
 ## PostgreSQL schema parity and migration alignment
 
-SQLite remains the default storage backend (`KALOS_DB_BACKEND=sqlite`, `KALOS_JOB_BACKEND=sqlite`). When PostgreSQL is enabled (`KALOS_DB_BACKEND=postgres` with `KALOS_PG_DSN` or `DATABASE_URL`, and optionally `KALOS_JOB_BACKEND=postgres`), schema v8 parity is provided by [`kalos/storage/postgres_store.py`](../kalos/storage/postgres_store.py) (`PG_SCHEMA_STATEMENTS` / `PostgresCampaignStore.ensure_schema()`) and [`kalos/jobs/pg_queue.py`](../kalos/jobs/pg_queue.py) (`PostgresJobQueue.ensure_schema()`).
+SQLite is the only storage backend the engine uses. `get_campaign_store` always returns the SQLite `CampaignStore`, and the job runner always uses the SQLite queue; setting `KALOS_DB_BACKEND` or `KALOS_JOB_BACKEND` has no effect on a running engine. Schema v8 parity for PostgreSQL is provided by [`kalos/storage/postgres_store.py`](../kalos/storage/postgres_store.py) (`PG_SCHEMA_STATEMENTS` / `PostgresCampaignStore.ensure_schema()`) and [`kalos/jobs/pg_queue.py`](../kalos/jobs/pg_queue.py) (`PostgresJobQueue.ensure_schema()`), which are constructed only by `create_campaign_store_from_env` / `create_job_queue` (`KALOS_DB_BACKEND=postgres` / `KALOS_JOB_BACKEND=postgres` with `KALOS_PG_DSN` or `DATABASE_URL`). Nothing in the app calls those factories yet; only the tests do.
+
+Testing: the store and queue tests run in CI against an in-memory stand-in (`_InMemoryPGDB`) that matches the module's own SQL, so they do not prove the SQL is valid PostgreSQL. The one real-instance test, `tests/test_audit_verify_and_pg.py::test_postgres_real_instance_append_only_triggers_and_chain` (append-only triggers reject UPDATE/DELETE, hash-chain verification), runs only when `KALOS_TEST_PG_DSN` points at a disposable PostgreSQL database and is skipped otherwise. CI does not provision PostgreSQL or set `KALOS_TEST_PG_DSN`, so that test is skipped in CI.
 
 ### SQLite v8 -> PostgreSQL DDL mapping
 

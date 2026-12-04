@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import functools
 import logging
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from kalos.analysis.setup_settings import SetupInvalid, analysis_setup, normalize_setup
 from kalos.campaigns.campaign import CampaignNotFound
-from kalos.campaigns.campaign_settings import get_setting
+from kalos.campaigns.campaign_settings import get_setting, put_setting_in_txn
 from kalos.campaigns.clone_registry import lead_clone_label
 
 log = logging.getLogger("kalos.portal")
@@ -68,4 +68,37 @@ def with_campaign_setup(
     return functools.partial(analyze, setup=setup)
 
 
-__all__ = ["load_setup", "setup_for_analysis", "with_campaign_setup"]
+def setup_commit_hook(
+    store: Any,
+    *,
+    tenant: str,
+    campaign_id: str,
+    doc: dict[str, Any],
+    updated_by: str | None,
+    auth_method: str | None,
+    then: Callable[[Any, str], None] | None = None,
+) -> Callable[[Any, str], None]:
+    """A publish `on_commit` hook that writes the forwarded setup inside the publish
+    transaction, so the setup changes only if the analysis is published."""
+    n_cqas = len(doc.get("cqa_constraints") or [])
+
+    def _hook(conn: Any, generation: str) -> None:
+        put_setting_in_txn(
+            store,
+            conn,
+            tenant=tenant,
+            campaign_id=campaign_id,
+            kind="setup",
+            value=doc,
+            updated_by=updated_by,
+            audit_action="campaign.setup",
+            auth_method=auth_method,
+            audit_detail=f"source=harmonize bounds={len(doc['bounds'])} cqas={n_cqas}",
+        )
+        if then is not None:
+            then(conn, generation)
+
+    return _hook
+
+
+__all__ = ["load_setup", "setup_commit_hook", "setup_for_analysis", "with_campaign_setup"]

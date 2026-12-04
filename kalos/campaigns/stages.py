@@ -1146,6 +1146,19 @@ def _compute_passage_drift(
     }
 
 
+def _series_in_stage(
+    series: Mapping[str, Any],
+    stage_scope: Mapping[str, Any] | None,
+    stage_clones: set[str] | None,
+) -> bool:
+    if stage_scope is None or stage_clones is None:
+        return True
+    if series["label"] not in stage_clones or series["scale_label"] is None:
+        return False
+    vol = _extract_volume_L({"scale_label": series["scale_label"]})
+    return vol is not None and float(stage_scope["min_L"]) - 1e-12 <= vol <= float(stage_scope["max_L"]) + 1e-12
+
+
 def computed_evidence(
     analysis: dict[str, Any] | None,
     *,
@@ -1168,11 +1181,23 @@ def computed_evidence(
         runs, target_col, stage, analysis, clone_col_hint, minimize=minimize
     )
     passage_drift = _compute_passage_drift(titer_history)
+    # A window-scoped stage is blocked only by clones it runs, and by drift series
+    # recorded at a scale inside its window; other evidence is reported, not blocking.
+    stage_clones = (
+        set(stage_scope["clones"])
+        if stage_scope is not None and stage_scope.get("window_scoped")
+        else None
+    )
+    for series in passage_drift["series"]:
+        series["in_stage_scope"] = _series_in_stage(series, stage_scope, stage_clones)
+    strain_clones = [
+        c for c in strain_flags["not_separable_clones"] if stage_clones is None or c in stage_clones
+    ]
 
     divergence_flags: list[dict[str, Any]] = list(clone_scale.get("flags") or [])
     blockers: list[dict[str, Any]] = []
 
-    if strain_flags["confounded_with"] or strain_flags["not_separable_clones"]:
+    if strain_clones or (strain_flags["confounded_with"] and not strain_flags["not_separable_clones"]):
         blockers.append(
             {
                 "code": "strain_confounded",
@@ -1184,7 +1209,7 @@ def computed_evidence(
                 ),
                 "detail": {
                     "confounded_with": strain_flags["confounded_with"],
-                    "clones": strain_flags["not_separable_clones"],
+                    "clones": strain_clones,
                 },
             }
         )
@@ -1221,8 +1246,8 @@ def computed_evidence(
                 },
             }
         )
-    if passage_drift.get("flagged"):
-        bad_series = [s for s in passage_drift["series"] if s["unacceptable_drift"]]
+    bad_series = [s for s in passage_drift["series"] if s["unacceptable_drift"] and s["in_stage_scope"]]
+    if bad_series:
         blockers.append(
             {
                 "code": "clone_passage_drift",
@@ -1230,7 +1255,7 @@ def computed_evidence(
                 "source": "clone_titer_history",
                 "message": (
                     "Unacceptable passage/PDL productivity drift detected for clone(s): "
-                    + ", ".join(passage_drift["flagged_clones"])
+                    + ", ".join(sorted({s["label"] for s in bad_series}))
                 ),
                 "detail": {"series": bad_series},
             }

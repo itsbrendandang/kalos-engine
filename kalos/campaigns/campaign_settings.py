@@ -162,8 +162,18 @@ def put_setting(
     `audit_action` is given (or `record_delta=True`), an append-only audit row
     carrying the old/new diff metadata is written in the SAME transaction, so an
     unauditable change is not made."""
-    from kalos.campaigns.campaign import CampaignArchived
+    with store._txn(write=True) as conn:
+        return put_setting_in_txn(
+            store, conn, tenant=tenant, campaign_id=campaign_id, kind=kind, value=value,
+            updated_by=updated_by, audit_action=audit_action, auth_method=auth_method,
+            audit_detail=audit_detail, record_delta=record_delta,
+        )
 
+
+def check_setting(
+    store: CampaignStore, *, tenant: str, campaign_id: str, kind: str, value: dict[str, Any],
+) -> str:
+    """Validate a settings document without writing it; returns its stored blob."""
     _check_kind(kind)
     store._check(tenant, campaign_id)
     if not isinstance(value, dict):
@@ -171,69 +181,82 @@ def put_setting(
     blob = json.dumps(value, sort_keys=True, allow_nan=False)
     if len(blob) > MAX_SETTING_JSON_CHARS:
         raise SettingTooLarge(f"settings document exceeds {MAX_SETTING_JSON_CHARS} characters")
+    return blob
+
+
+def put_setting_in_txn(
+    store: CampaignStore, conn: Any, *, tenant: str, campaign_id: str, kind: str,
+    value: dict[str, Any], updated_by: str | None, audit_action: str | None = None,
+    auth_method: str | None = None, audit_detail: str | None = None,
+    record_delta: bool | None = None,
+) -> dict[str, Any]:
+    """`put_setting` inside the caller's write transaction `conn`, so the document
+    lands together with the caller's other writes or not at all."""
+    from kalos.campaigns.campaign import CampaignArchived
+
+    blob = check_setting(store, tenant=tenant, campaign_id=campaign_id, kind=kind, value=value)
     now = time.time()
     who = updated_by[:256] if isinstance(updated_by, str) else None
     emit_delta = bool(audit_action is not None) if record_delta is None else bool(record_delta)
-    with store._txn(write=True) as conn:
-        row = store._row(conn, tenant, campaign_id)
-        if row is None:
-            raise CampaignNotFound()
-        if row.archived_at is not None:
-            raise CampaignArchived()
-        prev_row = conn.execute(
-            "SELECT value, updated_at, updated_by FROM campaign_settings "
-            "WHERE campaign_id = ? AND tenant = ? AND kind = ?",
-            (campaign_id, tenant, kind),
-        ).fetchone()
-        prev_value: dict[str, Any] | None = None
-        prev_updated_at: float | None = None
-        prev_updated_by: str | None = None
-        if prev_row is not None:
-            prev_updated_at = prev_row[1]
-            prev_updated_by = prev_row[2]
-            try:
-                parsed = json.loads(prev_row[0])
-                if isinstance(parsed, dict):
-                    prev_value = parsed
-            except ValueError:
-                prev_value = None
-        delta = compute_setting_delta(
-            kind,
-            prev_value,
-            value,
-            old_updated_at=prev_updated_at,
-            old_updated_by=prev_updated_by,
-        )
-        delta_json = json.dumps(delta, sort_keys=True, ensure_ascii=False, allow_nan=False)
-        conn.execute(
-            "INSERT INTO campaign_settings (campaign_id, tenant, kind, value, updated_at, updated_by) "
-            "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(campaign_id, tenant, kind) DO UPDATE SET "
-            "value = excluded.value, updated_at = excluded.updated_at, "
-            "updated_by = excluded.updated_by WHERE campaign_settings.tenant = excluded.tenant",
-            (campaign_id, tenant, kind, blob, now, who),
-        )
-        if audit_action is not None:
-            if audit_detail is None and emit_delta:
-                store._insert_audit(
-                    conn, tenant=tenant, action=audit_action, outcome="ok", subject=updated_by,
-                    auth_method=auth_method, campaign_id=campaign_id, detail=delta_json, now=now,
-                    structured_detail=True,
-                )
-            else:
-                store._insert_audit(
-                    conn, tenant=tenant, action=audit_action, outcome="ok", subject=updated_by,
-                    auth_method=auth_method, campaign_id=campaign_id, detail=audit_detail, now=now,
-                )
-                if emit_delta:
-                    store._insert_audit(
-                        conn, tenant=tenant, action=f"campaign.{kind}.delta", outcome="ok",
-                        subject=updated_by, auth_method=auth_method, campaign_id=campaign_id,
-                        detail=delta_json, now=now, structured_detail=True,
-                    )
-        elif emit_delta:
+    row = store._row(conn, tenant, campaign_id)
+    if row is None:
+        raise CampaignNotFound()
+    if row.archived_at is not None:
+        raise CampaignArchived()
+    prev_row = conn.execute(
+        "SELECT value, updated_at, updated_by FROM campaign_settings "
+        "WHERE campaign_id = ? AND tenant = ? AND kind = ?",
+        (campaign_id, tenant, kind),
+    ).fetchone()
+    prev_value: dict[str, Any] | None = None
+    prev_updated_at: float | None = None
+    prev_updated_by: str | None = None
+    if prev_row is not None:
+        prev_updated_at = prev_row[1]
+        prev_updated_by = prev_row[2]
+        try:
+            parsed = json.loads(prev_row[0])
+            if isinstance(parsed, dict):
+                prev_value = parsed
+        except ValueError:
+            prev_value = None
+    delta = compute_setting_delta(
+        kind,
+        prev_value,
+        value,
+        old_updated_at=prev_updated_at,
+        old_updated_by=prev_updated_by,
+    )
+    delta_json = json.dumps(delta, sort_keys=True, ensure_ascii=False, allow_nan=False)
+    conn.execute(
+        "INSERT INTO campaign_settings (campaign_id, tenant, kind, value, updated_at, updated_by) "
+        "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(campaign_id, tenant, kind) DO UPDATE SET "
+        "value = excluded.value, updated_at = excluded.updated_at, "
+        "updated_by = excluded.updated_by WHERE campaign_settings.tenant = excluded.tenant",
+        (campaign_id, tenant, kind, blob, now, who),
+    )
+    if audit_action is not None:
+        if audit_detail is None and emit_delta:
             store._insert_audit(
-                conn, tenant=tenant, action=f"campaign.{kind}.delta", outcome="ok",
-                subject=updated_by, auth_method=auth_method, campaign_id=campaign_id,
-                detail=delta_json, now=now, structured_detail=True,
+                conn, tenant=tenant, action=audit_action, outcome="ok", subject=updated_by,
+                auth_method=auth_method, campaign_id=campaign_id, detail=delta_json, now=now,
+                structured_detail=True,
             )
+        else:
+            store._insert_audit(
+                conn, tenant=tenant, action=audit_action, outcome="ok", subject=updated_by,
+                auth_method=auth_method, campaign_id=campaign_id, detail=audit_detail, now=now,
+            )
+            if emit_delta:
+                store._insert_audit(
+                    conn, tenant=tenant, action=f"campaign.{kind}.delta", outcome="ok",
+                    subject=updated_by, auth_method=auth_method, campaign_id=campaign_id,
+                    detail=delta_json, now=now, structured_detail=True,
+                )
+    elif emit_delta:
+        store._insert_audit(
+            conn, tenant=tenant, action=f"campaign.{kind}.delta", outcome="ok",
+            subject=updated_by, auth_method=auth_method, campaign_id=campaign_id,
+            detail=delta_json, now=now, structured_detail=True,
+        )
     return {"value": value, "updated_at": now, "updated_by": who}

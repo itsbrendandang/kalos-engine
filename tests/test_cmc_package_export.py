@@ -316,7 +316,7 @@ def test_cmc_package_export_immutable_blob_and_integrity(env) -> None:
                 "engine_assays.xlsx": "bb" * 32,
             }
         },
-        "spec": harmonize_spec_payload,
+        "harmonize_spec": harmonize_spec_payload,
     }
     store.save_analysis(
         synced_analysis,

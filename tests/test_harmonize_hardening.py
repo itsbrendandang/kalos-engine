@@ -289,7 +289,14 @@ def test_wide_to_long_timepoint_unpivoting_offline_and_direct() -> None:
     assert spec.tables[0].unpivot_timepoints is True
     assert spec.primary_target == "harvest_titer_g_l"
 
-    rebuilt = HarmonizeSpec.from_json(spec.to_json())
+    # FeedA [0, 5, 5] reads as escalating bolus (10) or totalizer (5): refused until set explicitly.
+    with pytest.raises(ValueError, match="ambiguous feed trajectory"):
+        execute_harmonize_spec({"wide_runs": wide_df}, HarmonizeSpec.from_json(spec.to_json()))
+    spec_obj = json.loads(spec.to_json())
+    for col in spec_obj["tables"][0]["columns"]:
+        if col["raw_name"].startswith("Feed"):
+            col["feed_mode"] = "bolus"
+    rebuilt = HarmonizeSpec.from_json(json.dumps(spec_obj))
     res = execute_harmonize_spec({"wide_runs": wide_df}, rebuilt)
     assert len(res.frame) == 2
     r1 = res.frame.loc[res.frame["run_id"] == "R1"].iloc[0]
@@ -554,7 +561,31 @@ def test_harmonize_apply_and_campaign_setup_forwarding_audit_and_async_job(
     stored_analysis = store.load_analysis(tenant="acme", campaign_id=cid_sync)
     assert stored_analysis is not None
     assert stored_analysis["harmonize"]["provenance"]["source_hashes"] == draft["source_hashes"]
-    assert stored_analysis["harmonize_spec"]["primary_target"] == spec_obj["primary_target"]
+    assert stored_analysis["harmonize"]["harmonize_spec"]["primary_target"] == spec_obj["primary_target"]
+
+    # Anonymized harmonize keeps content hashes only: no spec, raw names, bounds or file names.
+    cid_anon = client.post("/api/campaigns", json={"name": "Anon"}, headers=_headers("a-admin")).json()["id"]
+    anon_resp = client.post(
+        f"/api/campaigns/{cid_anon}/harmonize",
+        files=files,
+        data={"spec_json": spec_json, "anonymize": "true"},
+        headers=_headers("a-admin"),
+    )
+    assert anon_resp.status_code == 200, anon_resp.text
+    anon_block = store.load_analysis(tenant="acme", campaign_id=cid_anon)["harmonize"]
+    anon_text = json.dumps(anon_block)
+    for raw_name in (temp_canon, "hmw_pct", "Vessel_ID", "run_metadata.csv", "analytical_cqas.csv"):
+        assert raw_name not in anon_text
+    assert anon_block["anonymized"] is True
+    assert sorted(anon_block["provenance"]["source_hashes"].values()) == sorted(draft["source_hashes"].values())
+    anon_cmc = client.post(
+        f"/api/campaigns/{cid_anon}/export/cmc-package", json={"format": "json"}, headers=_headers("a-admin")
+    )
+    assert anon_cmc.status_code == 200, anon_cmc.text
+    anon_dossier = client.get(anon_cmc.json()["download_path"], headers=_headers("a-admin")).json()
+    assert anon_dossier["setup"]["omitted"] is True
+    assert anon_dossier["harmonize_spec"] is None
+    assert temp_canon not in json.dumps(anon_dossier["setup"])
 
     # Ambiguous feed trajectory in /apply surfaces cleanly as 400 ambiguous_feed_mode
     ts_ambig_files = [
@@ -606,12 +637,36 @@ def test_harmonize_apply_and_campaign_setup_forwarding_audit_and_async_job(
     job_id = async_body["job"]["id"]
     assert async_resp.headers["location"] == f"/api/jobs/{job_id}"
     assert async_body["job"]["state"] == "queued"
-    assert async_body["harmonize"]["setup_forwarded"]["applied"] is True
+    assert async_body["harmonize"]["setup_forwarded"]["applied"] is False
+    assert async_body["harmonize"]["setup_forwarded"]["applies_on_job_success"] is True
     assert async_body["harmonize"]["provenance"]["source_hashes"] == draft["source_hashes"]
     assert any(
         e["action"] == "campaign.harmonize.submit" and e["campaign_id"] == cid_async and e["outcome"] == "ok"
         for e in store.audit_entries(tenant="acme")
     )
+    # A queued job has not changed the setup: the worker writes it when it publishes.
+    assert client.get(f"/api/campaigns/{cid_async}/setup", headers=_headers("a-admin")).json()["source"] == "default"
+
+    from kalos.jobs import queue as jobs
+    from kalos.portal import job_worker
+
+    assert jobs.claim(store, tenant="acme", runner_id="test")["id"] == job_id
+    assert job_worker.run_job(store, job_id) == "succeeded"
+    async_setup = client.get(f"/api/campaigns/{cid_async}/setup", headers=_headers("a-admin")).json()
+    assert async_setup["setup"]["bounds"] == {temp_canon: {"lo": 34.0, "hi": 36.5}}
+    async_analysis = store.load_analysis(tenant="acme", campaign_id=cid_async)
+    assert async_analysis is not None
+    assert async_analysis["harmonize"]["setup_forwarded"]["applied"] is True
+    assert async_analysis["harmonize"]["provenance"]["source_hashes"] == draft["source_hashes"]
+    cmc = client.post(
+        f"/api/campaigns/{cid_async}/export/cmc-package", json={"format": "json"}, headers=_headers("a-admin")
+    )
+    assert cmc.status_code == 200, cmc.text
+    cmc_dossier = client.get(cmc.json()["download_path"], headers=_headers("a-admin")).json()
+    assert cmc_dossier["harmonize_spec"]["caller_supplied"] is False
+    assert cmc_dossier["harmonize_spec"]["spec"]["primary_target"] == spec_obj["primary_target"]
+    assert cmc_dossier["source_hashes"]["packet_source_hashes"] == draft["source_hashes"]
+
 
     # Disabled background jobs -> 503 service_unavailable AND must NOT mutate setup
     monkeypatch.setenv("KALOS_JOBS_ENABLED", "0")

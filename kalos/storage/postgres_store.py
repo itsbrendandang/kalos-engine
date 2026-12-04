@@ -176,6 +176,36 @@ def _pg_extract_volume_L(rec: Mapping[str, Any]) -> float | None:
     return None
 
 
+def _pg_stage_window(stage: Mapping[str, Any] | None) -> tuple[float, float] | None:
+    if not isinstance(stage, Mapping):
+        return None
+    lo, hi = _pg_num(stage.get("min_L")), _pg_num(stage.get("max_L"))
+    return None if lo is None or hi is None else (lo, hi)
+
+
+def _pg_stage_clones(
+    window: tuple[float, float] | None, state: Mapping[str, Any] | None, clone_col: str | None,
+) -> set[str] | None:
+    """Clones run inside a window-scoped stage (`None` when the stage has no window)."""
+    if window is None:
+        return None
+    rows = state.get("base_rows") if isinstance(state, Mapping) else None
+    keys = ([clone_col] if clone_col else []) + ["clone", "strain", "cell_line", "clone_label"]
+    clones: set[str] = set()
+    for rec in rows if isinstance(rows, list) else []:
+        if not isinstance(rec, Mapping):
+            continue
+        vol = _pg_extract_volume_L(rec)
+        if vol is None or not (window[0] - 1e-12 <= vol <= window[1] + 1e-12):
+            continue
+        for k in keys:
+            lbl = rec.get(k)
+            if isinstance(lbl, str) and lbl.strip():
+                clones.add(lbl.strip())
+                break
+    return clones
+
+
 def _evaluate_pg_gate_blockers(
     analysis: Mapping[str, Any] | None,
     *,
@@ -186,9 +216,13 @@ def _evaluate_pg_gate_blockers(
     """Compute critical/warning gate blockers for `record_gate_decision` without upward imports."""
     blockers: list[dict[str, Any]] = []
     divergence_flags: list[dict[str, Any]] = []
+    window = _pg_stage_window(stage)
+    strain_raw = analysis.get("strain_block") if isinstance(analysis, Mapping) else None
+    strain_col = strain_raw.get("column") if isinstance(strain_raw, Mapping) else None
+    stage_clones = _pg_stage_clones(window, state, strain_col if isinstance(strain_col, str) else None)
 
     if isinstance(analysis, Mapping):
-        strain = analysis.get("strain_block")
+        strain = strain_raw
         if isinstance(strain, Mapping) and strain.get("available"):
             not_sep: set[str] = set()
             confounded: list[str] = []
@@ -212,13 +246,14 @@ def _evaluate_pg_gate_blockers(
                             confounded.append(col_name)
                     elif flag == "clone_effect_methods_disagree" and lbl:
                         disagreed.add(lbl)
-            if confounded or not_sep:
+            scoped_not_sep = not_sep if stage_clones is None else not_sep & stage_clones
+            if scoped_not_sep or (confounded and not not_sep):
                 blockers.append({
                     "code": "strain_confounded",
                     "severity": "critical",
                     "source": "strain_block",
                     "message": "Clone effect is confounded / not separable across design blocks",
-                    "detail": {"confounded_with": confounded, "clones": sorted(not_sep)},
+                    "detail": {"confounded_with": confounded, "clones": sorted(scoped_not_sep)},
                 })
             if disagreed:
                 blockers.append({
@@ -279,11 +314,15 @@ def _evaluate_pg_gate_blockers(
         ).append(v_norm)
 
     flagged_clones: set[str] = set()
-    for (label, _basis, age_kind, _scale_lbl), by_age in sorted(
+    for (label, _basis, age_kind, scale_lbl), by_age in sorted(
         grouped.items(), key=lambda it: (it[0][0], it[0][1], it[0][2], it[0][3] or "")
     ):
         if len(by_age) < 2:
             continue
+        if window is not None and stage_clones is not None:
+            vol = _pg_extract_volume_L({"scale_label": scale_lbl}) if scale_lbl else None
+            if label not in stage_clones or vol is None or not (window[0] - 1e-12 <= vol <= window[1] + 1e-12):
+                continue
         ages = sorted(by_age)
         vals = [sum(by_age[a]) / len(by_age[a]) for a in ages]
         mean_a = sum(ages) / len(ages)
@@ -307,8 +346,6 @@ def _evaluate_pg_gate_blockers(
             "detail": {"clones": sorted(flagged_clones)},
         })
 
-    # Also check stage max_L scoped runs in state for simple clone-scale top inversion if needed
-    _ = (stage, state)
     return blockers, divergence_flags
 
 

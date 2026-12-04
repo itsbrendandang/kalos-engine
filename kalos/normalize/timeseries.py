@@ -354,9 +354,10 @@ def channel_slug(raw_name: str, *, explicit_name: str | None = None, used: set[s
 def _resolve_feed_mode(vv: np.ndarray, requested: FeedMode, raw_name: str) -> Literal["cumulative", "bolus"]:
     if requested in ("cumulative", "bolus"):
         return requested
-    # Explicit header hints win; require unambiguous hint whenever trajectory is
-    # monotonically increasing (e.g. [10, 20, 30] could be escalating bolus OR
-    # cumulative totalizer) or strictly decreasing (bottle weight vs tapering bolus).
+    # Explicit header hints win; require an unambiguous hint whenever the trajectory
+    # reads as a totalizer (non-decreasing runs, possibly reset to ~0, e.g. [5, 10] or
+    # [0, 50, 100, 0, 40]) and the two readings disagree, or is strictly decreasing
+    # (bottle weight vs tapering bolus).
     has_cum_hint = bool(_FEED_CUMULATIVE_HEADER_RE.search(raw_name))
     has_bolus_hint = bool(_FEED_BOLUS_HEADER_RE.search(raw_name))
     if has_cum_hint and not has_bolus_hint:
@@ -367,8 +368,12 @@ def _resolve_feed_mode(vv: np.ndarray, requested: FeedMode, raw_name: str) -> Li
         return "bolus"
     diffs = np.diff(vv)
     is_monotone_decreasing = bool(np.all(diffs <= 1e-9)) and float(vv[0]) > float(vv[-1])
-    is_escalating_monotone = bool(np.all(diffs >= -1e-9)) and int(np.sum(diffs > 1e-9)) >= 2
-    if is_monotone_decreasing or is_escalating_monotone:
+    reset_floor = 1e-9 + 0.05 * float(np.max(np.abs(vv)))
+    totalizer_shaped = bool(np.all((diffs >= -1e-9) | (vv[1:] <= reset_floor))) and bool(np.any(diffs > 1e-9))
+    readings_differ = not math.isclose(
+        float(np.sum(np.maximum(vv, 0.0))), float(np.sum(np.maximum(diffs, 0.0))), rel_tol=1e-9, abs_tol=1e-9
+    )
+    if is_monotone_decreasing or (totalizer_shaped and readings_differ):
         raise ValueError(
             f"ambiguous feed trajectory in column {raw_name!r} without an unambiguous "
             "cumulative or bolus header hint; specify explicit feed_mode='cumulative' or 'bolus'"

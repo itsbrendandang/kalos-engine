@@ -73,7 +73,7 @@ def test_lactate_shift_temp_shift_and_do_excursion() -> None:
             SignalMapping("Lac", "lactate"),
             SignalMapping("Temp_F", "temperature", unit_token="F", to_base=True),
             SignalMapping("DO", "do"),
-            SignalMapping("Feed", "feed"),
+            SignalMapping("Feed", "feed", feed_mode="bolus"),
         ],
     )
     a = res.frame.loc[res.frame["run_id"] == "A"].iloc[0]
@@ -189,3 +189,26 @@ def test_unrecognized_units_dates_nat_and_cell_unit_override() -> None:
     )
     assert res.frame.iloc[0]["harvest_titer_g_l"] == pytest.approx(0.5)
     assert res.frame.iloc[0]["max_titer_g_l"] == pytest.approx(1.0)
+
+
+def _feed_total(values: list[float], feed_mode: str = "auto") -> float:
+    df = pd.DataFrame({"run": ["A"] * len(values), "day": list(range(len(values))), "Feed_mL": values})
+    res = extract_timeseries_features(
+        df, run_id_column="run", time_column="day", time_unit="d",
+        signals=[SignalMapping("Feed_mL", "feed", feed_mode=feed_mode)],  # type: ignore[arg-type]
+    )
+    return float(res.frame.iloc[0]["cumulative_feed"])
+
+
+@pytest.mark.parametrize("values", [[5.0, 10.0], [0.0, 50.0, 100.0, 0.0, 40.0]])
+def test_unhinted_totalizer_shaped_feed_is_refused_in_auto_mode(values: list[float]) -> None:
+    # [5, 10] is 15 as boluses or 5 as a totalizer; [0, 50, 100, 0, 40] is 190 or 140 (reset).
+    with pytest.raises(ValueError, match="ambiguous feed trajectory"):
+        _feed_total(values)
+    assert _feed_total([0.0, 50.0, 100.0, 0.0, 40.0], "cumulative") == pytest.approx(140.0)
+    assert _feed_total([0.0, 50.0, 100.0, 0.0, 40.0], "bolus") == pytest.approx(190.0)
+
+
+def test_auto_feed_mode_keeps_series_whose_readings_agree() -> None:
+    # Alternating bolus days total 20 under both readings, so nothing is ambiguous.
+    assert _feed_total([0.0, 10.0, 0.0, 10.0]) == pytest.approx(20.0)

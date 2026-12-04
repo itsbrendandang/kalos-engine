@@ -532,13 +532,18 @@ def enqueue_harmonize(
     replace: bool = False,
     spec_json: str = "",
     harmonize_meta: dict[str, Any] | None = None,
+    setup_forward: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Queue one harmonized-packet analysis job (`params.mode = "harmonize"`)."""
+    """Queue one harmonized-packet analysis job (`params.mode = "harmonize"`).
+    `setup_forward` (`{"doc", "auth_method"}`) is the forwarded campaign setup: the
+    worker fits with it and writes it in its publish transaction."""
     check_roles(roles)
     params = _params_for_storage(filename, target, anonymize, roles, sheet, replace)
     params["mode"] = HARMONIZE_MODE
     if harmonize_meta is not None:
         params["harmonize_meta"] = harmonize_meta
+    if setup_forward is not None:
+        params["setup_forward"] = setup_forward
     if spec_json:
         params["spec_sha256"] = hashlib.sha256(spec_json.encode("utf-8")).hexdigest()
     return _enqueue_upload_job(

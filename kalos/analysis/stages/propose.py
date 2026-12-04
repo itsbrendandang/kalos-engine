@@ -5,7 +5,6 @@ Torch-free at import time: `Surrogate` and `propose_batch` are imported inside
 """
 from __future__ import annotations
 
-import os
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -38,7 +37,7 @@ from kalos.core.replicates import (
     noise_report,
 )
 from kalos.ingest.cells import to_numbers
-from kalos.ingest.uploads import MIN_FIT_ROWS
+from kalos.ingest.uploads import MIN_FIT_ROWS, UploadRejected
 
 DEFAULT_CQA_MIN_PROB = 0.50
 
@@ -46,15 +45,7 @@ DEFAULT_CQA_MIN_PROB = 0.50
 def _resolve_cqa_min_prob(setup: Mapping[str, Any] | None) -> float:
     """Resolve configurable hard-CQA feasibility probability threshold (default 0.50)."""
     raw: Any = setup.get("cqa_min_prob") if isinstance(setup, Mapping) else None
-    if raw is None:
-        env_raw = os.environ.get("KALOS_CQA_MIN_PROB", "").strip()
-        if not env_raw:
-            return DEFAULT_CQA_MIN_PROB
-        raw = float(env_raw)
-    val = float(raw)
-    if not (0.0 < val <= 1.0):
-        raise ValueError(f"cqa_min_prob must be in (0, 1]; got {val!r}")
-    return val
+    return DEFAULT_CQA_MIN_PROB if raw is None else float(raw)
 
 
 @dataclass
@@ -461,11 +452,7 @@ def run_proposals(
             )
             X_fit, y_fit = prep.X_with_censored, prep.y_with_censored
             censored_modeled = int(prep.n_censored_left)
-        except (ValueError, RuntimeError, np.linalg.LinAlgError) as exc:
-            if len(y) < MIN_FIT_ROWS:
-                from kalos.core.surrogate import FitError
-
-                raise FitError("Tobit model could not be fit with fewer than MIN_FIT_ROWS uncensored rows") from exc
+        except (ValueError, RuntimeError, np.linalg.LinAlgError):
             s = None
             censored_modeled = 0
             use_frontier = (
@@ -475,6 +462,15 @@ def run_proposals(
                 and not trust.constraint_applied
                 and not active_cqas
             )
+
+    if censored_modeled == 0 and len(y) < MIN_FIT_ROWS:
+        raise UploadRejected(
+            f"Only {len(y)} run{'s have' if len(y) != 1 else ' has'} complete data for the model and "
+            "its censored values could not be modelled. At least "
+            f"{MIN_FIT_ROWS} complete runs are needed to fit a model.",
+            code="too_few_complete_rows",
+            context={"min_rows": MIN_FIT_ROWS, "n_rows": len(y)},
+        )
 
     if s is None and nr["n_replicated"] >= 1:
         Xf, yf, _yvar_g, n_reps_g = aggregate_replicates(X, y, groups=trust.recipe_key)

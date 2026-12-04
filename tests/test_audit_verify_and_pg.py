@@ -837,7 +837,7 @@ def test_postgres_campaign_store_crud_cas_audit_and_triggers(monkeypatch) -> Non
         campaign_id=cid,
         target="titer",
         features=["glucose"],
-        base_rows=[{"glucose": 5.0, "titer": 2.5}],
+        base_rows=[{"glucose": 5.0, "titer": 2.5, "volume_L": 0.002, "clone": "C1"}],
         analysis={
             "target": "titer",
             "proposals": [],

@@ -833,7 +833,10 @@ def _calibrated_predictive_sd(
     z_std: float | None,
     calibrate_uncertainty: bool = False,
 ) -> tuple[np.ndarray, np.ndarray, str, float]:
-    """Return `(obs_sd, calibrated_sd, sigma_source, calibration_factor)`."""
+    """Return `(obs_sd, calibrated_sd, sigma_source, calibration_factor)`. Without the
+    `calibrate_uncertainty` opt-in this is the latent posterior sd, unchanged."""
+    if not calibrate_uncertainty:
+        return lat_sd, lat_sd, "latent_posterior", 1.0
     if replicate_aware and assay_noise_var is not None and math.isfinite(assay_noise_var) and assay_noise_var > 0:
         obs_sd = np.sqrt(np.asarray(lat_sd, float) ** 2 + float(assay_noise_var))
         sigma_source = "latent_plus_assay_noise_floor"
@@ -843,7 +846,7 @@ def _calibrated_predictive_sd(
         sigma_source = "surrogate_fitted_noise"
     cal_factor = (
         max(1.0, float(z_std))
-        if (calibrate_uncertainty and z_std is not None and math.isfinite(z_std) and z_std > 0)
+        if (z_std is not None and math.isfinite(z_std) and z_std > 0)
         else 1.0
     )
     return obs_sd, obs_sd * cal_factor, sigma_source, cal_factor
@@ -978,9 +981,12 @@ def _score_cqa_models(
     )
     for item in cqa_models:
         cqa_model = item["model"]
-        mu, _lat_sd = cqa_model.posterior(pts, observation_noise=False)
-        _, obs_sd = cqa_model.posterior(pts, observation_noise=True)
-        cal_sd = np.asarray(obs_sd, float) * cal_factor
+        mu, lat_sd = cqa_model.posterior(pts, observation_noise=False)
+        if calibrate_uncertainty:
+            _, obs_sd = cqa_model.posterior(pts, observation_noise=True)
+            cal_sd = np.asarray(obs_sd, float) * cal_factor
+        else:
+            cal_sd = np.asarray(lat_sd, float)
         probs = _cqa_probability(
             mu,
             cal_sd,
@@ -1471,8 +1477,12 @@ def fit_and_score(
             "best measured recipe in the campaign setup region (grown face by face, then "
             "tightened to the sampled points) in which EVERY sampled point satisfies the setup "
             "bounds and linear constraints and has "
-            + ("calibrated " if (plan.calibrate_uncertainty and cal_factor > 1.0) else "")
-            + f"predictive probability >= {plan.probability} of meeting the target "
+            + (
+                ("calibrated " if cal_factor > 1.0 else "") + "predictive probability"
+                if plan.calibrate_uncertainty
+                else "GP posterior probability"
+            )
+            + f" >= {plan.probability} of meeting the target "
             f"({'at least' if plan.direction == 'at_least' else 'at most'} {plan.threshold})"
             + (
                 f" jointly with {len(cqa_summaries)} CQA constraint(s) "
@@ -1495,8 +1505,10 @@ def fit_and_score(
         "model": {
             "kind": "gp_posterior",
             "posterior": (
-                "calibrated_predictive (latent + assay/fitted noise, z_std-scaled)"
-                if (plan.calibrate_uncertainty and cal_factor > 1.0)
+                "latent (excludes assay noise)"
+                if not plan.calibrate_uncertainty
+                else "calibrated_predictive (latent + assay/fitted noise, z_std-scaled)"
+                if cal_factor > 1.0
                 else "predictive (latent + assay/fitted noise)"
             ),
             "sigma_source": sigma_source,
@@ -1516,6 +1528,9 @@ def fit_and_score(
                 if (plan.calibrate_uncertainty and cal_factor > 1.0)
                 else "refit on the campaign's rows with the analysis's features and design box; "
                 "probabilities use GP predictive sd (latent + assay/fitted noise); z_std scaling disabled"
+                if plan.calibrate_uncertainty
+                else "refit on the campaign's rows with the analysis's features and design box; "
+                "probabilities come from the GP's Gaussian posterior (not conformal / not held-out calibrated)"
             ),
         },
         "setup_applied": True,
