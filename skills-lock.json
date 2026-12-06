@@ -2,12 +2,44 @@
   "version": 2,
   "skills": {
     "kalos-assist-review": {
-      "source": "itsbrendandang/kalos-engine",
-      "sourceType": "github",
+      "source": "kalos-engine",
+      "sourceType": "local",
       "skillPath": ".agents/skills/kalos-assist-review/SKILL.md",
-      "computedHash": "950b09c8b9c4474bbc610573c4f173aaa2c085f0b02cac714e4b10b15b74c392",
+      "computedHash": "8bdaf9c7fe489dbb5bc5b32fd813c80487443938898b7ac2a1a16a8bc5588933",
       "installMode": "copy",
-      "attribution": "Original Kalos contributors; Apache-2.0. Layout inspired by itsbrendandang/agent-test; no third-party skill text copied."
+      "attribution": "Kalos contributors; Apache-2.0."
+    },
+    "kalos-bioprocess-benchmarks": {
+      "source": "kalos-engine",
+      "sourceType": "local",
+      "skillPath": ".agents/skills/kalos-bioprocess-benchmarks/SKILL.md",
+      "computedHash": "14956405a5e076996f63355a1d67c541922e3a5b5493e2f24a34d532f1abcb78",
+      "installMode": "copy",
+      "attribution": "Kalos contributors; Apache-2.0."
+    },
+    "kalos-cmc-audit-export": {
+      "source": "kalos-engine",
+      "sourceType": "local",
+      "skillPath": ".agents/skills/kalos-cmc-audit-export/SKILL.md",
+      "computedHash": "2484face7182abba1cb6ed484a3b186cec87ed4f5816e747118e15ffaf94b53f",
+      "installMode": "copy",
+      "attribution": "Kalos contributors; Apache-2.0."
+    },
+    "kalos-harmonize-ingest": {
+      "source": "kalos-engine",
+      "sourceType": "local",
+      "skillPath": ".agents/skills/kalos-harmonize-ingest/SKILL.md",
+      "computedHash": "b412454aec0b6ecd216a335a062316782919a5ec9e66cd18a2dc12dee97e07c3",
+      "installMode": "copy",
+      "attribution": "Kalos contributors; Apache-2.0."
+    },
+    "kalos-scale-clone-gating": {
+      "source": "kalos-engine",
+      "sourceType": "local",
+      "skillPath": ".agents/skills/kalos-scale-clone-gating/SKILL.md",
+      "computedHash": "78a7e06084d01fe9b0e76099ccc1ed66b87b0eee0b99c0d8306e2c9cfbe21349",
+      "installMode": "copy",
+      "attribution": "Kalos contributors; Apache-2.0."
     }
   }
 }

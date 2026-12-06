@@ -1,33 +1,27 @@
-# Agent skills
+# Kalos Agent Skills
 
-Canonical skills live in `.agents/skills/<name>/SKILL.md`.
-Byte-identical copies live in `.claude/skills/<name>/SKILL.md`.
-Edit the canonical file, update its mirror, and refresh `skills-lock.json`.
-The lock uses agent-test's version 2 fields. Each computedHash is the SHA-256
-of the canonical SKILL.md bytes, including its final newline.
-For skills authored here, source points to this repo rather than an external
-skill package. Attribution and licensing are recorded per entry.
+Canonical project skills live in `.agents/skills/<name>/SKILL.md`.
+Byte-identical copies live in `.claude/skills/<name>/SKILL.md`, tracked by
+SHA-256 checksums in `skills-lock.json`.
 
-Layout reference: https://github.com/itsbrendandang/agent-test
-(paths `.agents/skills/`, `.claude/skills/` and `skills-lock.json`).
-The review skill is original Kalos documentation, licensed under the root LICENSE.
-No upstream skill text was copied.
+## Authoring workflow
 
-## Biomni license check
+1. Create or update `.agents/skills/<name>/SKILL.md` with YAML frontmatter:
+   - `name`: must match the `<name>` directory slug.
+   - `description`: concise trigger summary stating scope and exclusions.
+2. Reference only verified repository paths and commands.
+3. Keep all skill text 100% original Kalos documentation under the repository's
+   `Apache-2.0` license. Never copy third-party skill packages or unverified
+   external text into these directories.
+4. Sync the `.claude/skills/` mirrors and regenerate `skills-lock.json`:
 
-The agent-test biomni-lab folder contains copied Biomni Hub overviews but has
-no LICENSE file. Its root MIT license excludes copied third-party files.
-Its skills-lock.json has no biomni-lab entry.
-That does not establish redistribution rights for the overviews.
+```sh
+.venv/bin/python scripts/sync_skills.py
+```
 
-The Hub at https://biomni.phylo.bio/skills did not state a redistribution license
-in the fetched page. Its /terms URL returned 404.
-The operator's terms at https://phylo.bio/terms grant access for personal or
-internal business use, not a clear grant to republish the skill text.
-The skill guide at https://docs.biomni.phylo.bio/features/skills-and-capabilities
-describes copying inside Biomni and sharing skills you own.
-It does not establish a license to publish these copied overviews in this repo.
+5. Verify synchronization, frontmatter, hashes, and cited paths:
 
-Biomni content is not installed. Do not add it without a clear license or
-permission covering public redistribution. The open-source Biomni project's
-license is not evidence that these hosted skill overviews have the same terms.
+```sh
+.venv/bin/python scripts/sync_skills.py --check
+.venv/bin/pytest -q tests/test_agent_skills.py
+```

@@ -84,6 +84,4 @@ Add change notes under `changes/`, following `changes/README.md`.
 
 ## Attribution
 
-Original guidance by the Kalos contributors, under the repo's Apache-2.0 license.
-The folder and frontmatter layout follows itsbrendandang/agent-test.
-No Biomni instructions or third-party skill content are included.
+Original Kalos guidance under the repository's Apache-2.0 LICENSE.
