@@ -46,7 +46,12 @@ from kalos.campaigns.campaign import (
     CampaignNotFound,
 )
 from kalos.campaigns.publish import publish_upload_analysis
-from kalos.campaigns.setup import with_campaign_setup
+from kalos.campaigns.setup import (
+    campaign_analysis_setup,
+    forwarded_setup_doc,
+    setup_commit_hook,
+    with_campaign_setup,
+)
 from kalos.ingest.uploads import UploadRejected
 from kalos.jobs import queue as jobs
 from kalos.storage.migrate import JOB_ID_PATTERN
@@ -201,12 +206,30 @@ def _run_upload(
             raise jobs.CampaignHasRuns(awaiting, measured)
     raw = jobs.read_input(store, row)
     filename = jobs.job_filename(params)
+    harmonize_meta = params.get("harmonize_meta")
+    setup_forward = params.get("setup_forward")
+    if isinstance(setup_forward, dict):
+        from kalos.analysis.run import _analyze
+
+        doc = forwarded_setup_doc(store, tenant=tenant, campaign_id=campaign_id, forward=setup_forward)
+        fit = functools.partial(
+            analyze or _analyze,
+            setup=campaign_analysis_setup(store, tenant=tenant, campaign_id=campaign_id, doc=doc),
+        )
+        on_commit = setup_commit_hook(
+            store, tenant=tenant, campaign_id=campaign_id, forward=setup_forward,
+            updated_by=row.get("requested_by"), auth_method=setup_forward.get("auth_method"),
+            then=on_commit,
+        )
+    else:
+        fit = with_campaign_setup(analyze, store, tenant=tenant, campaign_id=campaign_id)
     df, result = compute_upload_analysis(
         raw, params.get("target") or None, bool(params.get("anonymize")),
         filename, str(params.get("roles") or ""),
-        sheet=params.get("sheet"), progress=progress,
-        analyze=with_campaign_setup(analyze, store, tenant=tenant, campaign_id=campaign_id),
+        sheet=params.get("sheet"), progress=progress, analyze=fit,
     )
+    if isinstance(harmonize_meta, dict):
+        result = {**result, "harmonize": harmonize_meta}
     progress("publishing", 0.95)
     publish_upload_analysis(
         store, result, filename,

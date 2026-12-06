@@ -93,6 +93,8 @@ STRICT_CV_CANDIDATES_VAR = "KALOS_CV_STRICT_CANDIDATES"
 FEAS_ONEHOT_CAT_VAR = "KALOS_FEAS_ONEHOT_CAT"
 SPACE_FILLING_SMALL_N_VAR = "KALOS_SPACE_FILLING_SMALL_N"
 FRONTIER_ENGINE_VAR = "KALOS_FRONTIER_ENGINE"
+HIERARCHICAL_BATCH_GP_VAR = "KALOS_HIERARCHICAL_BATCH_GP"
+TOBIT_CENSORED_VAR = "KALOS_TOBIT_CENSORED"
 CV_WORKERS_VAR = "KALOS_CV_WORKERS"
 _STRICT_ON = ("1", "true", "yes", "on")
 _STRICT_OFF = ("0", "false", "no", "off")
@@ -126,6 +128,18 @@ def frontier_engine_setting() -> bool:
     return env_enum(FRONTIER_ENGINE_VAR, _STRICT_ON + _STRICT_OFF, "0") in _STRICT_ON
 
 
+def hierarchical_batch_gp_setting() -> bool:
+    """`KALOS_HIERARCHICAL_BATCH_GP`: off (default) or on (`1`/`true`/`yes`/`on`).
+    On enables `HierarchicalBatchGP` probing and replacement when batch metadata exists."""
+    return env_enum(HIERARCHICAL_BATCH_GP_VAR, _STRICT_ON + _STRICT_OFF, "0") in _STRICT_ON
+
+
+def tobit_censored_setting() -> bool:
+    """`KALOS_TOBIT_CENSORED`: off (default) or on (`1`/`true`/`yes`/`on`).
+    On enables `WarpedSparseGP` Tobit likelihood modeling for left-censored rows."""
+    return env_enum(TOBIT_CENSORED_VAR, _STRICT_ON + _STRICT_OFF, "0") in _STRICT_ON
+
+
 def cv_workers_setting() -> int:
     """`KALOS_CV_WORKERS`: worker count for grouped CV (1..8, default 1)."""
     return env_int(CV_WORKERS_VAR, 1, minimum=1, maximum=8)
@@ -147,8 +161,19 @@ def audit_retention_days() -> int | None:
 
 def llm_provider_setting() -> str:
     """`KALOS_LLM_PROVIDER` for `kalos.normalize`; unknown values raise `ConfigError`."""
-    value = env_enum("KALOS_LLM_PROVIDER", ("anthropic", "ollama", "none", "openai"), "anthropic")
-    return "none" if value == "openai" else value
+    return env_enum("KALOS_LLM_PROVIDER", ("anthropic", "ollama", "openai", "none"), "anthropic")
+
+
+CALIBRATION_MODE_VAR = "KALOS_CALIBRATION_MODE"
+CALIBRATION_MODES = ("selection_aware", "shift_weighted", "shift_conformal")
+
+
+def calibration_mode_setting() -> str:
+    """`KALOS_CALIBRATION_MODE`: `selection_aware` (default) or `shift_weighted`
+    (`shift_conformal` is accepted as an alias for `shift_weighted`).
+    Unknown values raise `ConfigError`."""
+    value = env_enum(CALIBRATION_MODE_VAR, CALIBRATION_MODES, "selection_aware")
+    return "shift_weighted" if value == "shift_conformal" else value
 
 
 BLOB_STORE_VAR = "KALOS_BLOB_STORE"
@@ -158,13 +183,18 @@ S3_REGION_VAR = "KALOS_S3_REGION"
 S3_ENDPOINT_URL_VAR = "KALOS_S3_ENDPOINT_URL"
 TENANT_QUOTAS_JSON_VAR = "KALOS_TENANT_QUOTAS_JSON"
 JOB_BACKEND_VAR = "KALOS_JOB_BACKEND"
+JOB_QUEUE_BACKEND_VAR = "KALOS_JOB_QUEUE_BACKEND"
 JOB_BACKENDS = ("sqlite", "postgres")
 
 
 def job_backend_setting() -> str:
-    """`KALOS_JOB_BACKEND`: background job queue backend (`sqlite` default, or `postgres`).
-    Unknown values raise `ConfigError`."""
-    return env_enum(JOB_BACKEND_VAR, JOB_BACKENDS, "sqlite")
+    """`KALOS_JOB_BACKEND` (or `KALOS_JOB_QUEUE_BACKEND` fallback): background job
+    queue backend (`sqlite` default, or `postgres`). Unknown values raise `ConfigError`."""
+    if os.environ.get(JOB_BACKEND_VAR, "").strip():
+        return env_enum(JOB_BACKEND_VAR, JOB_BACKENDS, "sqlite")
+    if os.environ.get(JOB_QUEUE_BACKEND_VAR, "").strip():
+        return env_enum(JOB_QUEUE_BACKEND_VAR, JOB_BACKENDS, "sqlite")
+    return "sqlite"
 
 
 def blob_store_setting() -> str:
@@ -210,9 +240,12 @@ def check_env_settings() -> None:
     feas_onehot_cat_setting()
     space_filling_small_n_setting()
     frontier_engine_setting()
+    hierarchical_batch_gp_setting()
+    tobit_censored_setting()
     cv_workers_setting()
     audit_retention_days()
     llm_provider_setting()
+    calibration_mode_setting()
     job_backend_setting()
 
 

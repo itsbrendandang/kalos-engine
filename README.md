@@ -138,10 +138,13 @@ test keeps it equal to the code). `{id}` is a campaign id.
 | --- | --- | --- | --- |
 | Campaigns | `GET /api/campaigns` (`?summary=true` adds card fields), `POST /api/campaigns`, `GET`/`PATCH /api/campaigns/{id}` | read / write; archiving needs admin | [`docs/CAMPAIGNS_API.md`](docs/CAMPAIGNS_API.md) |
 | Campaign loop | `POST .../{id}/upload`, `GET .../{id}/analysis`, `POST .../{id}/runs`, `POST .../{id}/runs/{run_id}/result`, `POST .../{id}/reanalyze` | read / write | [`docs/CAMPAIGNS_API.md`](docs/CAMPAIGNS_API.md) |
-| Setup | `GET`/`PUT .../{id}/setup` (goal, bounds, linear constraints, unit, clone and covariate roles) | read / write | [`docs/CAMPAIGNS_API.md`](docs/CAMPAIGNS_API.md) |
+| Setup | `GET`/`PUT .../{id}/setup` (goal, bounds, linear constraints, unit, clone and covariate roles, CQA constraints, `lod`, `cqa_min_prob`, `multi_objective`) | read / write | [`docs/CAMPAIGNS_API.md`](docs/CAMPAIGNS_API.md) |
 | Jobs | `POST .../{id}/jobs` (upload), `POST .../{id}/reanalyze/jobs`, `GET .../{id}/jobs`, `GET /api/jobs/{job_id}`, `POST /api/jobs/{job_id}/cancel` | read / write | [`docs/JOBS.md`](docs/JOBS.md) |
 | Stages and gates | `GET`/`PUT .../{id}/stages`, `GET .../{id}/gates`, `PUT .../{id}/gates/{gate}`, `GET .../{id}/gates/{gate}/history` | read / write | [`docs/CAMPAIGNS_API.md`](docs/CAMPAIGNS_API.md) |
 | Exports | `GET .../{id}/export/rows`, `GET .../{id}/results/history` | read | [`docs/CAMPAIGNS_API.md`](docs/CAMPAIGNS_API.md) |
+| CMC package | `POST .../{id}/export/cmc-package`, `GET .../{id}/export/cmc-package/{bundle_id}` | write / read | `kalos/api/routers/exports.py` |
+| Harmonize | `POST /api/harmonize/draft`, `POST /api/harmonize/apply`, `POST .../{id}/harmonize` | write | `kalos/api/routers/harmonize.py` |
+| Audit | `GET /api/audit/verify` (hash-chain check) | read | [`docs/HARDENING.md`](docs/HARDENING.md) |
 | Operating ranges | `GET`/`POST .../{id}/operating-ranges` (both refit the model) | write | `kalos/analysis/operating_ranges.py` |
 | Clones | `GET .../{id}/clones`, `GET .../{id}/clones/summary`, `PUT .../{id}/clones/{label}`, `GET`/`POST .../{id}/clones/{label}/titer-history` | read / write | [`docs/CLONES.md`](docs/CLONES.md) |
 | Scale-up | `POST /api/scale/readout` (HTML), `POST /api/scale/readout.json` | write | [`docs/SCALE_READOUT.md`](docs/SCALE_READOUT.md) |

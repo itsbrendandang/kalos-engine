@@ -649,6 +649,10 @@ def propose_plan(
     try:
         if config.provider == "ollama":
             return _live_plan_ollama(df, config, payload, dropped_identity)
+        if config.provider == "openai":
+            plan = offline_plan(df, anonymizer=anonymizer, max_sample=config.max_sample)
+            plan.provider_path = "offline"
+            return plan
         return _live_plan_anthropic(df, config, payload, dropped_identity, anonymizer)
     except Exception as err:  # noqa: BLE001 - must never hard-fail the caller
         from kalos.providers.cascade import ValidationFailed

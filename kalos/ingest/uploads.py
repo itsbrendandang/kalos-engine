@@ -856,12 +856,21 @@ class ParsedUpload:
     # run record can say which sheet it read without carrying the name.
     sheet_index: int | None = None
     sheet_hash: str | None = None
+    warnings: list[str] = field(default_factory=list)
+    instrument: str | None = None
+    instrument_metadata: dict[str, str] = field(default_factory=dict)
 
     def context(self) -> dict:
-        """The keys the API response carries (Excel uploads only)."""
-        if self.kind != "excel":
-            return {}
-        return {"sheets": list(self.sheets), "sheet_used": self.sheet_used}
+        """The keys the API response carries (Excel sheet metadata + optional upload warnings)."""
+        out: dict[str, Any] = {}
+        if self.kind == "excel":
+            out["sheets"] = list(self.sheets)
+            out["sheet_used"] = self.sheet_used
+        if self.warnings:
+            out["upload_warnings"] = list(self.warnings)
+        if self.instrument is not None:
+            out["instrument"] = self.instrument
+        return out
 
     def annotate(self, rej: UploadRejected) -> UploadRejected:
         """Return `rej` with this workbook's sheet context, and, for a
@@ -1085,12 +1094,121 @@ def _scan_text_table(text: str, sep: str, *, stop_after: int) -> _TextScan:
     return _TextScan(n, header, second)
 
 
-def _parse_text(raw: bytes) -> ParsedUpload:
+_EU_DECIMAL_RE = re.compile(r"^[+-]?[0-9]+,[0-9]+(?:[eE][+-]?[0-9]+)?$")
+_CANDIDATE_SEPS = (",", "\t", ";")
+
+
+def _sniff_text_delimiter(text: str) -> str:
+    """Choose `,`, `\\t`, or `;` by checking quote-aware column consistency across
+    the first non-empty lines (supports European `;`-delimited CSVs even when
+    cell values use decimal commas)."""
+    sample_lines: list[str] = []
+    for line in _iter_lines(text[:16384]):
+        if line.strip():
+            sample_lines.append(line)
+            if len(sample_lines) >= 20:
+                break
+    if not sample_lines:
+        return ","
+
+    best_sep: str | None = None
+    best_score: tuple[float, int, int] | None = None
+    # Tie-breaker preference: `,` > `\t` > `;` (matches legacy behavior when tied).
+    order_rank = {",": 2, "\t": 1, ";": 0}
+    for sep in _CANDIDATE_SEPS:
+        widths: list[int] = []
+        for row in csv.reader(sample_lines, delimiter=sep):
+            if row:
+                widths.append(len(row))
+        if not widths or max(widths) < 2:
+            continue
+        counts: dict[int, int] = {}
+        for w in widths:
+            if w >= 2:
+                counts[w] = counts.get(w, 0) + 1
+        _mode_w, mode_cnt = max(counts.items(), key=lambda kv: (kv[1], kv[0]))
+        consistency = mode_cnt / len(widths)
+        total_seps = sum(max(w - 1, 0) for w in widths)
+        score = (round(consistency, 6), total_seps, order_rank[sep])
+        if best_score is None or score > best_score:
+            best_score = score
+            best_sep = sep
+    return best_sep if best_sep is not None else ","
+
+
+def _normalize_eu_decimal_commas(df: pd.DataFrame) -> pd.DataFrame:
+    """For `;`-delimited European CSVs, convert `12,34`-formatted cells into
+    dot-decimal strings so `_typed_cells` parses them cleanly without touching
+    plain text or mixed-dot columns."""
+    out = df
+    for i in range(df.shape[1]):
+        series = df.iloc[:, i]
+        if pd.api.types.is_numeric_dtype(series.dtype) or pd.api.types.is_bool_dtype(series.dtype):
+            continue
+        vals = series.tolist()
+        non_empty = [
+            str(v).strip()
+            for v in vals
+            if v is not None and v is not pd.NA and not (isinstance(v, float) and np.isnan(v)) and str(v).strip() != ""
+        ]
+        if not non_empty:
+            continue
+        has_eu_comma = any(_EU_DECIMAL_RE.fullmatch(s) for s in non_empty)
+        if not has_eu_comma:
+            continue
+        # Only convert if every non-empty, non-censored, non-null cell is either a
+        # standard number or a European decimal comma (no arbitrary text/US thousands).
+        from kalos.ingest.cells import classify_value
+
+        converted: list[Any] = []
+        safe = True
+        for v in vals:
+            if isinstance(v, str):
+                s = v.strip()
+                if _EU_DECIMAL_RE.fullmatch(s):
+                    converted.append(s.replace(",", ".", 1))
+                elif "." in s and parse_number(s) is not None:
+                    # Mixed dot and comma decimals in the same column: do not guess.
+                    safe = False
+                    break
+                elif classify_value(s) == NON_NUMERIC:
+                    safe = False
+                    break
+                else:
+                    converted.append(v)
+            else:
+                converted.append(v)
+        if safe:
+            if out is df:
+                out = df.copy()
+            out.isetitem(i, np.array(converted, dtype=object))
+    return out
+
+
+def _parse_text(raw: bytes, *, filename: str | None = None) -> ParsedUpload:
     text = _decode_text(raw)
     if text == "" or text.isspace():  # no copy, unlike text.strip()
         raise UploadRejected(_ERR_EMPTY, code="empty_file")
-    head = text[:4000]
-    sep = "\t" if head.count("\t") > head.count(",") else ","
+
+    from .cho_parsers import parse_cho_export
+
+    cho = parse_cho_export(text, filename=filename, markers_only=True)
+    if cho is not None:
+        df = _record_header(_apply_orientation_prepass(cho.df), 0, [])
+        if cho.warnings:
+            df.attrs["kalos_upload_warnings"] = list(cho.warnings)
+        df.attrs["kalos_instrument"] = cho.instrument
+        if cho.metadata:
+            df.attrs["kalos_instrument_metadata"] = dict(cho.metadata)
+        return ParsedUpload(
+            df,
+            "text",
+            warnings=list(cho.warnings),
+            instrument=cho.instrument,
+            instrument_metadata=dict(cho.metadata),
+        )
+
+    sep = _sniff_text_delimiter(text)
     # Refuse an over-cap file BEFORE pandas parses it (review M2). The count
     # stops one record past the cap, so the streaming pass is bounded too. A
     # header on row 1 leaves one record fewer for data, so the count is an upper
@@ -1127,6 +1245,8 @@ def _parse_text(raw: bytes) -> ParsedUpload:
     except csv.Error as exc:
         log.warning("rejected an unparseable text upload: %s", type(exc).__name__)
         raise UploadRejected(_ERR_NOT_A_TABLE, code="not_a_table") from exc
+    if sep == ";":
+        df = _normalize_eu_decimal_commas(df)
     df, named = _name_unlabeled(_typed_cells(df))
     return ParsedUpload(_record_header(_apply_orientation_prepass(df), header_row, named), "text")
 
@@ -1161,7 +1281,7 @@ def parse_upload(
         parsed = _parse_excel(raw, sheet)
     else:
         _reject_non_tabular(raw, filename)
-        parsed = _parse_text(raw)
+        parsed = _parse_text(raw, filename=filename)
     # Column names are always strings: an xlsx header cell holding the number 1
     # arrives from pandas as the int 1, which would never equal a requested
     # `target="1"` and would mix types in every name list downstream.

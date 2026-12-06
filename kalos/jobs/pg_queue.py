@@ -7,6 +7,7 @@ factory (e.g., `psycopg.connect` or a connection pool's checkout callable).
 from __future__ import annotations
 
 import json
+import os
 import time
 import uuid
 from collections.abc import Callable, Iterator
@@ -457,6 +458,195 @@ class PostgresJobQueue:
             row = cur.fetchone()
             return int(row[0]) if row is not None else 0
 
+    def count_active_by_campaign(self, *, tenant: str, campaign_id: str) -> int:
+        validate_tenant_id(tenant)
+        _validate_non_empty("campaign_id", campaign_id)
+        with self._transaction() as cur:
+            cur.execute(
+                "SELECT COUNT(*) FROM kalos_jobs "
+                "WHERE tenant = %s AND campaign_id = %s AND status IN ('queued', 'running')",
+                (tenant, campaign_id),
+            )
+            row = cur.fetchone()
+            return int(row[0]) if row is not None else 0
+
+    def has_active_campaign_job(self, *, tenant: str, campaign_id: str) -> bool:
+        return self.count_active_by_campaign(tenant=tenant, campaign_id=campaign_id) > 0
+
+    def list_jobs(
+        self,
+        *,
+        tenant: str,
+        campaign_id: str | None = None,
+        limit: int = 50,
+    ) -> list[JobRecord]:
+        validate_tenant_id(tenant)
+        capped = max(1, min(int(limit), 200))
+        with self._transaction() as cur:
+            if campaign_id is not None:
+                _validate_non_empty("campaign_id", campaign_id)
+                cur.execute(
+                    f"SELECT {_JOB_COLUMNS} FROM kalos_jobs "  # noqa: S608
+                    "WHERE tenant = %s AND campaign_id = %s "
+                    "ORDER BY created_at DESC, id DESC LIMIT %s",
+                    (tenant, campaign_id, capped),
+                )
+            else:
+                cur.execute(
+                    f"SELECT {_JOB_COLUMNS} FROM kalos_jobs "  # noqa: S608
+                    "WHERE tenant = %s ORDER BY created_at DESC, id DESC LIMIT %s",
+                    (tenant, capped),
+                )
+            rows = cur.fetchall()
+            return [_row_to_record(r) for r in rows]
+
+    def queued_tenants(self) -> list[str]:
+        with self._transaction() as cur:
+            cur.execute(
+                "SELECT tenant FROM kalos_jobs "
+                "WHERE status = 'queued' GROUP BY tenant ORDER BY MIN(created_at) ASC"
+            )
+            return [str(r[0]) for r in cur.fetchall()]
+
+    def cancel(
+        self,
+        *,
+        tenant: str,
+        job_id: str,
+        force: bool = False,
+    ) -> JobRecord | None:
+        """Cancel a queued job immediately, or mark/force-cancel a running job."""
+        validate_tenant_id(tenant)
+        if not isinstance(job_id, str) or not job_id:
+            return None
+        now = float(self._clock())
+        cancel_marker = json.dumps(
+            {"code": "cancel_requested", "message": "job cancellation requested"},
+            sort_keys=True,
+        )
+        with self._transaction() as cur:
+            cur.execute(
+                f"SELECT {_JOB_COLUMNS} FROM kalos_jobs WHERE id = %s AND tenant = %s",  # noqa: S608
+                (job_id, tenant),
+            )
+            existing = cur.fetchone()
+            if existing is None:
+                return None
+            rec = _row_to_record(existing)
+            if rec.status == "queued":
+                cur.execute(
+                    "UPDATE kalos_jobs "  # noqa: S608
+                    "SET status = 'cancelled', lease_until = NULL, updated_at = %s "
+                    "WHERE id = %s AND tenant = %s AND status = 'queued' "
+                    f"RETURNING {_JOB_COLUMNS}",
+                    (now, job_id, tenant),
+                )
+                updated = cur.fetchone()
+                return _row_to_record(updated) if updated is not None else rec
+            if rec.status == "running":
+                if force:
+                    cur.execute(
+                        "UPDATE kalos_jobs "  # noqa: S608
+                        "SET status = 'cancelled', lease_until = NULL, error_json = %s, updated_at = %s "
+                        "WHERE id = %s AND tenant = %s AND status = 'running' "
+                        f"RETURNING {_JOB_COLUMNS}",
+                        (cancel_marker, now, job_id, tenant),
+                    )
+                else:
+                    cur.execute(
+                        "UPDATE kalos_jobs "  # noqa: S608
+                        "SET error_json = %s, updated_at = %s "
+                        "WHERE id = %s AND tenant = %s AND status = 'running' "
+                        f"RETURNING {_JOB_COLUMNS}",
+                        (cancel_marker, now, job_id, tenant),
+                    )
+                updated = cur.fetchone()
+                return _row_to_record(updated) if updated is not None else rec
+            return rec
+
+    def is_cancel_requested(self, *, tenant: str, job_id: str) -> bool:
+        rec = self.get_job(tenant=tenant, job_id=job_id)
+        if rec is None:
+            return False
+        if rec.status == "cancelled":
+            return True
+        return bool(rec.error and rec.error.get("code") == "cancel_requested")
+
+    def timeout_job(
+        self,
+        *,
+        job_id: str,
+        worker_id: str | None = None,
+        reason: str = "job exceeded execution timeout",
+    ) -> bool:
+        _validate_non_empty("job_id", job_id)
+        now = float(self._clock())
+        err_json = json.dumps({"code": "timeout", "message": reason}, sort_keys=True)
+        with self._transaction() as cur:
+            if worker_id is not None:
+                _validate_non_empty("worker_id", worker_id)
+                cur.execute(
+                    "UPDATE kalos_jobs "
+                    "SET status = 'timed_out', error_json = %s, lease_until = NULL, updated_at = %s "
+                    "WHERE id = %s AND worker_id = %s AND status = 'running'",
+                    (err_json, now, job_id, worker_id),
+                )
+            else:
+                cur.execute(
+                    "UPDATE kalos_jobs "
+                    "SET status = 'timed_out', error_json = %s, lease_until = NULL, updated_at = %s "
+                    "WHERE id = %s AND status IN ('queued', 'running')",
+                    (err_json, now, job_id),
+                )
+            return int(cur.rowcount) == 1
+
+
+def _default_pg_connect_fn(dsn: str) -> Callable[[], Any]:
+    """Create a lazy DBAPI-2 connection factory using psycopg / psycopg2."""
+    def _connect() -> Any:
+        try:
+            import psycopg  # type: ignore[import-not-found]
+
+            return psycopg.connect(dsn)
+        except ImportError:
+            try:
+                import psycopg2  # type: ignore[import-not-found]
+
+                return psycopg2.connect(dsn)
+            except ImportError as exc:
+                raise ImportError(
+                    "psycopg (or psycopg2) is required when using PostgreSQL without a custom conn_factory"
+                ) from exc
+
+    return _connect
+
+
+def create_job_queue(
+    conn_factory: Callable[[], Any] | None = None,
+    *,
+    backend: str | None = None,
+    dsn: str | None = None,
+    clock: Callable[[], float] = time.time,
+) -> PostgresJobQueue | None:
+    """Factory helper for `jobs/queue.py` wiring: returns `PostgresJobQueue` when
+    configured for Postgres, or `None` when using the default SQLite backend."""
+    selected = backend if backend is not None else job_backend_setting()
+    if selected == "sqlite":
+        return None
+    if selected != "postgres":
+        raise ValueError(
+            f"unsupported KALOS_JOB_BACKEND={selected!r}; expected 'sqlite' or 'postgres'"
+        )
+    factory = conn_factory
+    if factory is None:
+        pg_dsn = (dsn or os.environ.get("KALOS_PG_DSN", "") or os.environ.get("DATABASE_URL", "")).strip()
+        if not pg_dsn:
+            raise ValueError(
+                "conn_factory or KALOS_PG_DSN/DATABASE_URL must be provided when KALOS_JOB_BACKEND=postgres"
+            )
+        factory = _default_pg_connect_fn(pg_dsn)
+    return PostgresJobQueue(factory, clock=clock)
+
 
 def job_queue_from_env(
     conn_factory: Callable[[], Any] | None = None,
@@ -486,5 +676,6 @@ __all__ = [
     "JobRecord",
     "PostgresJobQueue",
     "ReclaimResult",
+    "create_job_queue",
     "job_queue_from_env",
 ]

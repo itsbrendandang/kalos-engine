@@ -97,6 +97,14 @@
   },
   {
     "method": "GET",
+    "path": "/api/audit/verify",
+    "scopes": [
+      "read"
+    ],
+    "auth": "required"
+  },
+  {
+    "method": "GET",
     "path": "/api/campaign",
     "scopes": [
       "read"
@@ -230,6 +238,22 @@
     "auth": "required"
   },
   {
+    "method": "POST",
+    "path": "/api/campaigns/{campaign_id}/export/cmc-package",
+    "scopes": [
+      "write"
+    ],
+    "auth": "required"
+  },
+  {
+    "method": "GET",
+    "path": "/api/campaigns/{campaign_id}/export/cmc-package/{bundle_id}",
+    "scopes": [
+      "read"
+    ],
+    "auth": "required"
+  },
+  {
     "method": "GET",
     "path": "/api/campaigns/{campaign_id}/export/rows",
     "scopes": [
@@ -258,6 +282,14 @@
     "path": "/api/campaigns/{campaign_id}/gates/{gate}/history",
     "scopes": [
       "read"
+    ],
+    "auth": "required"
+  },
+  {
+    "method": "POST",
+    "path": "/api/campaigns/{campaign_id}/harmonize",
+    "scopes": [
+      "write"
     ],
     "auth": "required"
   },
@@ -408,6 +440,22 @@
   {
     "method": "POST",
     "path": "/api/campaigns/{campaign_id}/upload",
+    "scopes": [
+      "write"
+    ],
+    "auth": "required"
+  },
+  {
+    "method": "POST",
+    "path": "/api/harmonize/apply",
+    "scopes": [
+      "write"
+    ],
+    "auth": "required"
+  },
+  {
+    "method": "POST",
+    "path": "/api/harmonize/draft",
     "scopes": [
       "write"
     ],

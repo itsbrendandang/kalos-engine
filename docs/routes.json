@@ -157,6 +157,19 @@
   },
   {
     "method": "GET",
+    "path": "/api/audit/verify",
+    "module": "kalos.api.routers.exports",
+    "endpoint": "verify_audit_chain_route",
+    "scopes": [
+      "read"
+    ],
+    "auth": "required",
+    "in_schema": true,
+    "status_code": null,
+    "response_model": null
+  },
+  {
+    "method": "GET",
     "path": "/api/campaign",
     "module": "kalos.api.routers.campaign_routes",
     "endpoint": "get_campaign",
@@ -370,6 +383,32 @@
     "response_model": null
   },
   {
+    "method": "POST",
+    "path": "/api/campaigns/{campaign_id}/export/cmc-package",
+    "module": "kalos.api.routers.exports",
+    "endpoint": "export_cmc_package",
+    "scopes": [
+      "write"
+    ],
+    "auth": "required",
+    "in_schema": true,
+    "status_code": null,
+    "response_model": null
+  },
+  {
+    "method": "GET",
+    "path": "/api/campaigns/{campaign_id}/export/cmc-package/{bundle_id}",
+    "module": "kalos.api.routers.exports",
+    "endpoint": "download_cmc_package",
+    "scopes": [
+      "read"
+    ],
+    "auth": "required",
+    "in_schema": true,
+    "status_code": null,
+    "response_model": null
+  },
+  {
     "method": "GET",
     "path": "/api/campaigns/{campaign_id}/export/rows",
     "module": "kalos.api.routers.exports",
@@ -415,6 +454,19 @@
     "endpoint": "get_gate_history",
     "scopes": [
       "read"
+    ],
+    "auth": "required",
+    "in_schema": true,
+    "status_code": null,
+    "response_model": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/campaigns/{campaign_id}/harmonize",
+    "module": "kalos.api.routers.harmonize",
+    "endpoint": "harmonize_into_campaign",
+    "scopes": [
+      "write"
     ],
     "auth": "required",
     "in_schema": true,
@@ -660,6 +712,32 @@
     "path": "/api/campaigns/{campaign_id}/upload",
     "module": "kalos.api.routers.campaigns",
     "endpoint": "upload_to_campaign",
+    "scopes": [
+      "write"
+    ],
+    "auth": "required",
+    "in_schema": true,
+    "status_code": null,
+    "response_model": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/harmonize/apply",
+    "module": "kalos.api.routers.harmonize",
+    "endpoint": "apply_packet_harmonize",
+    "scopes": [
+      "write"
+    ],
+    "auth": "required",
+    "in_schema": true,
+    "status_code": null,
+    "response_model": null
+  },
+  {
+    "method": "POST",
+    "path": "/api/harmonize/draft",
+    "module": "kalos.api.routers.harmonize",
+    "endpoint": "draft_packet_harmonize",
     "scopes": [
       "write"
     ],

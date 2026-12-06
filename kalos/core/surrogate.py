@@ -15,10 +15,15 @@ from __future__ import annotations
 import copy
 import logging
 import re
+import threading
 import time
 import warnings
+from typing import Any
 
+import botorch.settings as _botorch_settings
+import gpytorch.settings as _gpytorch_settings
 import linear_operator
+import linear_operator.settings as _linop_settings
 import numpy as np
 import torch
 from botorch.exceptions import ModelFittingError
@@ -29,6 +34,136 @@ from botorch.models.transforms.outcome import Standardize
 from gpytorch.mlls import ExactMarginalLogLikelihood
 from gpytorch.utils.errors import NotPSDError
 from linear_operator.utils.warnings import NumericalWarning
+
+_GP_SETTINGS_TLS = threading.local()
+
+
+def _tls_settings_bucket(name: str) -> dict[Any, Any]:
+    bucket = _GP_SETTINGS_TLS.__dict__.get(name)
+    if bucket is None:
+        bucket = {}
+        _GP_SETTINGS_TLS.__dict__[name] = bucket
+    return bucket
+
+
+def _install_thread_local_gp_settings() -> None:
+    """Scope GPyTorch/linear_operator/BoTorch settings context managers per thread.
+
+    Upstream `_feature_flag`, `_value_context`, and `_dtype_value_context` store
+    active state on class attributes (`_state`, `_global_value`), so concurrent CV
+    or request threads entering e.g. `lazily_evaluate_kernels(False)` or
+    `cholesky_jitter(...)` overwrite each other's restore stack and leak mutated
+    process-global settings after threads exit. Storing per-thread overrides in
+    `threading.local()` with class-attribute fallback keeps worker threads lock-free
+    and deterministic.
+    """
+    for base in (_gpytorch_settings._feature_flag, _linop_settings._feature_flag):
+        if getattr(base, "_kalos_thread_local", False):
+            continue
+
+        def _flag_get(cls: type[Any]) -> Any:
+            return _tls_settings_bucket("flag").get(cls, cls._state)
+
+        @classmethod  # type: ignore[misc]
+        def _is_default(cls: type[Any]) -> bool:
+            return _flag_get(cls) is None
+
+        @classmethod  # type: ignore[misc]
+        def _on(cls: type[Any]) -> bool:
+            state = _flag_get(cls)
+            return bool(cls._default if state is None else state)
+
+        @classmethod  # type: ignore[misc]
+        def _off(cls: type[Any]) -> bool:
+            return not cls.on()
+
+        @classmethod  # type: ignore[misc]
+        def _set_state(cls: type[Any], state: Any) -> None:
+            _tls_settings_bucket("flag")[cls] = state
+
+        def _flag_init(self: Any, state: Any = True) -> None:
+            self.prev = _flag_get(self.__class__)
+            self.state = state
+
+        base.is_default = _is_default  # type: ignore[method-assign]
+        base.on = _on  # type: ignore[method-assign]
+        base.off = _off  # type: ignore[method-assign]
+        base._set_state = _set_state  # type: ignore[method-assign]
+        base.__init__ = _flag_init  # type: ignore[method-assign]
+        base._kalos_thread_local = True  # type: ignore[attr-defined]
+
+    botorch_flag = _botorch_settings._Flag
+    if not getattr(botorch_flag, "_kalos_thread_local", False):
+
+        @classmethod  # type: ignore[misc]
+        def _b_on(cls: type[Any]) -> bool:
+            return bool(_tls_settings_bucket("bflag").get(cls, cls._state))
+
+        @classmethod  # type: ignore[misc]
+        def _b_off(cls: type[Any]) -> bool:
+            return not cls.on()
+
+        @classmethod  # type: ignore[misc]
+        def _b_set_state(cls: type[Any], state: bool) -> None:
+            _tls_settings_bucket("bflag")[cls] = state
+
+        botorch_flag.on = _b_on  # type: ignore[method-assign]
+        botorch_flag.off = _b_off  # type: ignore[method-assign]
+        botorch_flag._set_state = _b_set_state  # type: ignore[method-assign]
+        botorch_flag._kalos_thread_local = True  # type: ignore[attr-defined]
+
+    for vbase in (_gpytorch_settings._value_context, _linop_settings._value_context):
+        if getattr(vbase, "_kalos_thread_local", False):
+            continue
+
+        @classmethod  # type: ignore[misc]
+        def _val(cls: type[Any]) -> Any:
+            return _tls_settings_bucket("val").get(cls, cls._global_value)
+
+        @classmethod  # type: ignore[misc]
+        def _set_val(cls: type[Any], value: Any) -> None:
+            _tls_settings_bucket("val")[cls] = value
+
+        vbase.value = _val  # type: ignore[method-assign]
+        vbase._set_value = _set_val  # type: ignore[method-assign]
+        vbase._kalos_thread_local = True  # type: ignore[attr-defined]
+
+    dtype_attrs = {
+        torch.float: "_global_float_value",
+        torch.double: "_global_double_value",
+        torch.half: "_global_half_value",
+    }
+    for dvbase in (_gpytorch_settings._dtype_value_context, _linop_settings._dtype_value_context):
+        if getattr(dvbase, "_kalos_thread_local", False):
+            continue
+
+        @classmethod  # type: ignore[misc]
+        def _dval(cls: type[Any], dtype: Any) -> Any:
+            if torch.is_tensor(dtype):
+                dtype = dtype.dtype
+            attr = dtype_attrs.get(dtype)
+            if attr is None:
+                raise RuntimeError(f"Unsupported dtype for {cls.__name__}.")
+            bucket = _tls_settings_bucket("dval")
+            key = (cls, dtype)
+            return bucket[key] if key in bucket else getattr(cls, attr)
+
+        @classmethod  # type: ignore[misc]
+        def _set_dval(cls: type[Any], float_value: Any, double_value: Any, half_value: Any) -> None:
+            bucket = _tls_settings_bucket("dval")
+            if float_value is not None:
+                bucket[(cls, torch.float)] = float_value
+            if double_value is not None:
+                bucket[(cls, torch.double)] = double_value
+            if half_value is not None:
+                bucket[(cls, torch.half)] = half_value
+
+        dvbase.value = _dval  # type: ignore[method-assign]
+        dvbase._set_value = _set_dval  # type: ignore[method-assign]
+        dvbase._kalos_thread_local = True  # type: ignore[attr-defined]
+
+
+_install_thread_local_gp_settings()
 
 log = logging.getLogger("kalos.core.surrogate")
 

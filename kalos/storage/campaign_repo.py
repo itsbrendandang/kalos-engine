@@ -498,17 +498,37 @@ def insert_audit_row(
     )
 
 
+def _is_sqlite_conn(conn: Any) -> bool:
+    return isinstance(conn, sqlite3.Connection)
+
+
+def _query_fetchall(conn: Any, sqlite_sql: str, params: tuple[Any, ...] = ()) -> list[tuple[Any, ...]]:
+    """Execute `sqlite_sql` on either sqlite3 or a %s-paramstyle DBAPI-2 connection."""
+    if _is_sqlite_conn(conn):
+        return list(conn.execute(sqlite_sql, params).fetchall())
+    pg_sql = sqlite_sql.replace("?", "%s")
+    cur = conn.cursor()
+    try:
+        cur.execute(pg_sql, params)
+        return list(cur.fetchall())
+    finally:
+        close_cur = getattr(cur, "close", None)
+        if callable(close_cur):
+            close_cur()
+
+
 def verify_tenant_audit_chain(
-    conn: sqlite3.Connection,
+    conn: Any,
     tenant: str,
     *,
     genesis_hash: str = GENESIS_HASH,
 ) -> AuditVerificationResult:
     """Verify the live SHA-256 hash chain over all `audit_log` rows for `tenant`."""
-    rows = conn.execute(
+    rows = _query_fetchall(
+        conn,
         f"SELECT {_AUDIT_COLUMNS} FROM audit_log WHERE tenant = ? ORDER BY id ASC",  # noqa: S608
         (tenant,),
-    ).fetchall()
+    )
     expected_prev = genesis_hash
     for i, row in enumerate(rows):
         (
@@ -569,6 +589,49 @@ def verify_tenant_audit_chain(
             )
         expected_prev = entry_hash
     return AuditVerificationResult(valid=True, checked=len(rows))
+
+
+def verify_tenant_audit_chain_details(
+    conn: Any,
+    tenant: str,
+    *,
+    campaign_id: str | None = None,
+    genesis_hash: str = GENESIS_HASH,
+) -> dict[str, Any]:
+    """Verify `tenant`'s `audit_log` hash chain and return full verification metadata."""
+    result = verify_tenant_audit_chain(conn, tenant, genesis_hash=genesis_hash)
+    rows = _query_fetchall(
+        conn,
+        "SELECT id, campaign_id, detail FROM audit_log WHERE tenant = ? ORDER BY id ASC",
+        (tenant,),
+    )
+    head_hash = genesis_hash
+    last_valid_count = result.checked if result.valid else (result.failed_index or 0)
+    if last_valid_count > 0 and last_valid_count <= len(rows):
+        head_hash = _extract_chain_hash(rows[last_valid_count - 1][2])
+    broken_sequence_id: int | None = None
+    broken_campaign_id: str | None = None
+    if not result.valid and result.failed_index is not None and 0 <= result.failed_index < len(rows):
+        broken_sequence_id = int(rows[result.failed_index][0])
+        raw_cid = rows[result.failed_index][1]
+        broken_campaign_id = str(raw_cid) if raw_cid is not None else None
+    out: dict[str, Any] = {
+        "tenant": tenant,
+        "valid": result.valid,
+        "checked": result.checked,
+        "total_rows": len(rows),
+        "head_hash": head_hash,
+        "genesis_hash": genesis_hash,
+        "failed_index": result.failed_index,
+        "broken_sequence_id": broken_sequence_id,
+        "broken_campaign_id": broken_campaign_id,
+        "reason": result.reason,
+    }
+    if campaign_id is not None:
+        out["campaign_id"] = campaign_id
+        out["campaign_audit_count"] = sum(1 for r in rows if r[1] == campaign_id)
+        out["campaign_broken"] = bool(not result.valid and broken_campaign_id == campaign_id)
+    return out
 
 
 def fetch_distinct_audit_tenants(conn: sqlite3.Connection) -> list[str]:

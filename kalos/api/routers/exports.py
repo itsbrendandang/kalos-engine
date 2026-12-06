@@ -58,9 +58,13 @@ import csv
 import hashlib
 import io
 import itertools
+import json
 import logging
 import math
+import re
 import time
+import uuid
+import zipfile
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, Query
@@ -504,40 +508,62 @@ _Probability = Annotated[float, _Strict(), Field(ge=0.5, le=0.99)]
 _Threshold = Annotated[float, _Strict()]
 
 
+class _CQAConstraintIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    column: Annotated[str, _Strict(), Field(min_length=1, max_length=256)]
+    op: Literal[">=", "<=", "at_least", "at_most", "between"] = "at_least"
+    threshold: _Threshold | None = None
+    low: _Threshold | None = None
+    high: _Threshold | None = None
+    probability: _Probability | None = None
+
+
 class _RangesBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     threshold: _Threshold | None = None
     probability: _Probability = 0.9
+    nor_probability: _Probability | None = None
     basis: Literal["target"] = "target"
+    cqa_constraints: list[_CQAConstraintIn] | None = Field(default=None, max_length=16)
+    scale_column: Annotated[str, _Strict(), Field(min_length=1, max_length=256)] | None = None
+    calibrate_uncertainty: Annotated[bool, _Strict()] = False
 
 
-async def _operating_ranges(
-    campaign_id: str, body: _RangesBody, principal: Principal, store: CampaignStore,
-) -> JSONResponse:
+async def _compute_operating_ranges_payload(
+    campaign_id: str,
+    body: _RangesBody,
+    principal: Principal,
+    store: CampaignStore,
+    state: dict | None,
+    analysis: dict | None,
+    setup: dict | None,
+) -> tuple[dict[str, Any], int]:
+    """Compute operating-ranges payload dict + HTTP status code (200 or 503)."""
     from kalos.analysis import operating_ranges as orng
-    from kalos.campaigns.campaign_settings import get_setting
 
-    if not _valid_campaign_id(campaign_id):
-        return campaign_not_found_response()
     tenant = principal.tenant
-    try:
-        state, analysis = _load(store, tenant, campaign_id)
-        setup = get_setting(store, tenant=tenant, campaign_id=campaign_id, kind="setup")
-    except CampaignNotFound:
-        return campaign_not_found_response()
     threshold = body.threshold
     if threshold is not None and not math.isfinite(threshold):
-        return _error(400, "invalid_body", "invalid request body: threshold must be a finite number")
+        return {"error": "invalid request body: threshold must be a finite number", "code": "invalid_body"}, 400
     try:
         rel = orng.check_preconditions(state, analysis, threshold)
-        if state is None or analysis is None or threshold is None:  # narrowed by the check above
+        if state is None or analysis is None or threshold is None:
             raise orng.NotComputed("no_data", "the campaign has no data yet", "upload a run sheet")
         goal, goal_source = orng.resolve_goal(setup, analysis)
         column_for, display_level = _ranges_mapping(state, analysis)
+        cqa_list = (
+            [c.model_dump() for c in body.cqa_constraints]
+            if body.cqa_constraints is not None
+            else None
+        )
         plan = orng.build_plan(
             state, analysis, threshold=threshold, probability=body.probability,
             goal=goal, goal_source=goal_source, column_for=column_for, display_level=display_level,
+            cqa_constraints=cqa_list, nor_probability=body.nor_probability,
+            scale_column=body.scale_column,
+            calibrate_uncertainty=body.calibrate_uncertainty,
         )
         from kalos.config.settings import blob_store_setting
         from kalos.storage.blob_store import blob_store_from_env
@@ -557,10 +583,9 @@ async def _operating_ranges(
                 tenant=tenant,
             )
         except AnalysisBusy as busy:
-            return JSONResponse({"error": str(busy), "code": "engine_busy"}, status_code=503,
-                                headers={"Retry-After": str(RETRY_AFTER_SECONDS)})
+            return {"error": str(busy), "code": "engine_busy"}, 503
     except orng.NotComputed as nc:
-        return JSONResponse({"campaign_id": campaign_id, **nc.body()})
+        return {"campaign_id": campaign_id, **nc.body()}, 200
     calibration = rel.get("calibration") if isinstance(rel.get("calibration"), dict) else None
     promotion_block = analysis.get("promotion")
     promotion: dict[str, Any] = promotion_block if isinstance(promotion_block, dict) else {}
@@ -570,10 +595,21 @@ async def _operating_ranges(
     ] if plan.cat_names else ["model-based: verify the range experimentally before relying on it"]
     z_std = (calibration or {}).get("z_std")
     if isinstance(z_std, (int, float)) and z_std > 1.0:
-        caveats.append(
-            f"held-out calibration z_std={z_std} > 1: the GP's bands were too narrow on held-out runs, "
-            "so these probabilities may be overstated")
-    return JSONResponse({
+        if body.calibrate_uncertainty:
+            caveats.append(
+                f"held-out calibration z_std={z_std} > 1: the GP's bands were too narrow on held-out runs, "
+                "so probabilities are scaled by calibration z_std (calibrate_uncertainty=true)"
+            )
+        else:
+            caveats.append(
+                f"held-out calibration z_std={z_std} > 1 indicates narrow GP bands; "
+                "uncalibrated predictive sd was used (calibrate_uncertainty=false)"
+            )
+    if result.get("cqa_constraints") and isinstance(result.get("joint_feasibility"), dict):
+        ind_caveat = result["joint_feasibility"].get("independence_caveat")
+        if isinstance(ind_caveat, str) and ind_caveat:
+            caveats.append(ind_caveat)
+    return {
         "campaign_id": campaign_id,
         **result,
         "reliability": {
@@ -590,7 +626,28 @@ async def _operating_ranges(
             if isinstance(analysis.get("proposal_provenance"), dict) else None,
         },
         "caveats": caveats,
-    })
+    }, 200
+
+
+async def _operating_ranges(
+    campaign_id: str, body: _RangesBody, principal: Principal, store: CampaignStore,
+) -> JSONResponse:
+    from kalos.campaigns.campaign_settings import get_setting
+
+    if not _valid_campaign_id(campaign_id):
+        return campaign_not_found_response()
+    tenant = principal.tenant
+    try:
+        state, analysis = _load(store, tenant, campaign_id)
+        setup = get_setting(store, tenant=tenant, campaign_id=campaign_id, kind="setup")
+    except CampaignNotFound:
+        return campaign_not_found_response()
+    payload, status = await _compute_operating_ranges_payload(
+        campaign_id, body, principal, store, state, analysis, setup
+    )
+    if status == 503:
+        return JSONResponse(payload, status_code=503, headers={"Retry-After": str(RETRY_AFTER_SECONDS)})
+    return JSONResponse(payload, status_code=status)
 
 
 def _ranges_mapping(state: dict[str, Any], analysis: dict[str, Any]) -> tuple[dict[str, str], Any]:
@@ -650,6 +707,528 @@ async def operating_ranges_get(
     read-only token must not be able to spend engine CPU through it."""
     body = _RangesBody(threshold=threshold, probability=probability, basis=basis)
     return await _operating_ranges(campaign_id, body, principal, store)
+
+
+# --- (d) Stage-6 ICH Q8/Q9/Q11 CMC package export ------------------------------- #
+
+CMC_DOSSIER_SCHEMA = "kalos-ich-q8-q9-q11-cmc/1"
+_CMC_BUNDLE_ID_PATTERN = re.compile(r"cmc_[0-9a-f]{32}")
+_CMC_INTENDED_USE = (
+    "Development decision support only (ICH Q8/Q9/Q11 Stage-6 process transfer dossier). "
+    "Not a GMP or regulatory submission record without QA review."
+)
+_MEMORY_STORES: dict[int, Any] = {}
+
+
+def _cmc_blob_store(store: CampaignStore) -> Any:
+    """Resolve `BlobStore` for CMC bundles (caching `MemoryBlobStore` per store)."""
+    from kalos.config.settings import blob_store_setting
+    from kalos.storage.blob_store import MemoryBlobStore, blob_store_from_env
+
+    if blob_store_setting() == "memory":
+        key = id(store)
+        bs = _MEMORY_STORES.get(key)
+        if bs is None:
+            bs = MemoryBlobStore()
+            _MEMORY_STORES[key] = bs
+        return bs
+    return blob_store_from_env(store.state_dir)
+
+
+class _CmcPackageBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    threshold: _Threshold | None = None
+    probability: _Probability = 0.9
+    nor_probability: _Probability | None = None
+    cqa_constraints: list[_CQAConstraintIn] | None = Field(default=None, max_length=16)
+    scale_column: Annotated[str, _Strict(), Field(min_length=1, max_length=256)] | None = None
+    calibrate_uncertainty: Annotated[bool, _Strict()] = False
+    format: Literal["zip", "json"] = "zip"
+    harmonize_spec: dict[str, Any] | None = None
+    source_hashes: dict[str, Annotated[str, _Strict(), Field(min_length=64, max_length=64)]] | None = None
+
+
+def _canonical_json_bytes(obj: Any) -> bytes:
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+
+
+def _build_cmc_zip(sections: dict[str, Any], manifest: dict[str, Any]) -> bytes:
+    buf = io.BytesIO()
+    fixed_dt = (2026, 1, 1, 0, 0, 0)
+    with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
+        for arcname, payload in sorted(sections.items()):
+            info = zipfile.ZipInfo(filename=arcname, date_time=fixed_dt)
+            zf.writestr(info, json.dumps(payload, indent=2, sort_keys=True, ensure_ascii=False).encode("utf-8"))
+        m_info = zipfile.ZipInfo(filename="manifest.json", date_time=fixed_dt)
+        zf.writestr(m_info, json.dumps(manifest, indent=2, sort_keys=True, ensure_ascii=False).encode("utf-8"))
+    return buf.getvalue()
+
+
+def _collect_source_hashes(
+    conn: Any,
+    tenant: str,
+    campaign_id: str,
+    analysis: dict[str, Any] | None,
+    extra_hashes: dict[str, str] | None,
+) -> dict[str, Any]:
+    from kalos.campaigns.prediction_history import snapshot_page
+
+    snap_res = snapshot_page(conn, tenant=tenant, campaign_id=campaign_id, before_id=None, limit=50)
+    snapshots = snap_res.get("items") or []
+    run_raw = analysis.get("run") if isinstance(analysis, dict) else None
+    run: dict[str, Any] = run_raw if isinstance(run_raw, dict) else {}
+    prov_raw = analysis.get("proposal_provenance") if isinstance(analysis, dict) else None
+    prov: dict[str, Any] = prov_raw if isinstance(prov_raw, dict) else {}
+    harmonize_raw = analysis.get("harmonize") if isinstance(analysis, dict) else None
+    harmonize_block: dict[str, Any] = harmonize_raw if isinstance(harmonize_raw, dict) else {}
+    harmonize_prov_raw = harmonize_block.get("provenance")
+    harmonize_prov: dict[str, Any] = harmonize_prov_raw if isinstance(harmonize_prov_raw, dict) else {}
+    eng_hashes_raw = harmonize_prov.get("source_hashes")
+    packet_hashes: dict[str, str] = (
+        {str(k): str(v) for k, v in eng_hashes_raw.items()}
+        if isinstance(eng_hashes_raw, dict)
+        else {}
+    )
+    caller_hashes_section: dict[str, Any] | None = None
+    if extra_hashes:
+        caller_hashes_section = {
+            "caller_supplied": True,
+            "unverified": True,
+            "hashes": dict(sorted((str(k), str(v)) for k, v in extra_hashes.items())),
+        }
+    return {
+        "analysis_input_sha256": run.get("input_sha256"),
+        "sheet_hash": run.get("sheet_hash"),
+        "proposal_provenance_sha256": prov.get("provenance_sha256"),
+        "packet_source_hashes": dict(sorted(packet_hashes.items())),
+        "packet_source_hashes_verified": bool(packet_hashes),
+        "packet_provenance_source": "analysis.harmonize.provenance.source_hashes" if packet_hashes else None,
+        "caller_supplied_source_hashes": caller_hashes_section,
+        "snapshots": [
+            {
+                "id": s.get("id"),
+                "round": s.get("round"),
+                "kind": s.get("kind"),
+                "analysis_sha256": s.get("analysis_sha256"),
+                "input_sha256": s.get("input_sha256"),
+                "provenance_sha256": s.get("provenance_sha256"),
+            }
+            for s in snapshots
+        ],
+    }
+
+
+def _parse_and_wrap_harmonize_spec(
+    raw: dict[str, Any] | str,
+    *,
+    caller_supplied: bool,
+) -> dict[str, Any]:
+    from kalos.normalize.harmonize_spec import HarmonizeSpec
+
+    raw_json = raw if isinstance(raw, str) else json.dumps(raw)
+    spec = HarmonizeSpec.from_json(raw_json)
+    spec.validate()
+    return {
+        "spec_sha256": spec.spec_sha256(),
+        "spec": json.loads(spec.to_json()),
+        "caller_supplied": caller_supplied,
+        "unverified": caller_supplied,
+    }
+
+
+_ANON_OMITTED: dict[str, Any] = {
+    "anonymized": True,
+    "omitted": True,
+    "reason": "raw column names are not exported for an anonymized campaign",
+}
+
+
+def _resolve_harmonize_spec(
+    analysis: dict[str, Any] | None,
+    override: dict[str, Any] | None,
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """Return `(stored_engine_spec, caller_supplied_spec)` without mixing verified and unverified input."""
+    stored_raw: dict[str, Any] | str | None = None
+    harmonize_block = analysis.get("harmonize") if isinstance(analysis, dict) else None
+    if isinstance(harmonize_block, dict):
+        cand = harmonize_block.get("harmonize_spec")
+        if isinstance(cand, (dict, str)):
+            stored_raw = cand
+    stored_entry = (
+        _parse_and_wrap_harmonize_spec(stored_raw, caller_supplied=False)
+        if stored_raw is not None
+        else None
+    )
+    caller_entry = (
+        _parse_and_wrap_harmonize_spec(override, caller_supplied=True)
+        if override is not None
+        else None
+    )
+    return stored_entry, caller_entry
+
+
+def _collect_clones_and_history(
+    store: CampaignStore, tenant: str, campaign_id: str,
+) -> dict[str, Any]:
+    from kalos.campaigns.clone_registry import (
+        HISTORY_MAX_LIMIT,
+        list_clones,
+        list_titer_history,
+    )
+
+    clones = list_clones(store, tenant=tenant, campaign_id=campaign_id)
+    histories: dict[str, Any] = {}
+    for c in clones:
+        lbl = str(c["label"])
+        histories[lbl] = list_titer_history(
+            store, tenant=tenant, campaign_id=campaign_id, label=lbl, limit=HISTORY_MAX_LIMIT
+        )
+    return {
+        "n_clones": len(clones),
+        "clones": clones,
+        "titer_history": histories,
+    }
+
+
+def _collect_stages_and_gates(
+    store: CampaignStore, tenant: str, campaign_id: str, analysis: dict[str, Any] | None,
+) -> dict[str, Any]:
+    from kalos.campaigns.stages import computed_evidence, gate_summaries, load_stages
+
+    doc = load_stages(store, tenant=tenant, campaign_id=campaign_id)
+    keys = [s["key"] for s in doc["stages"]]
+    summaries, n_orphans = gate_summaries(store, tenant=tenant, campaign_id=campaign_id, stage_keys=keys)
+    return {
+        "stages_source": doc["source"],
+        "current_stage": doc["current_stage"],
+        "stages": doc["stages"],
+        "gate_decisions": summaries,
+        "orphaned_gates_total": n_orphans,
+        "computed_evidence": computed_evidence(analysis),
+    }
+
+
+@router.post("/api/campaigns/{campaign_id}/export/cmc-package")
+async def export_cmc_package(
+    campaign_id: str,
+    body: _CmcPackageBody | None = None,
+    principal: Principal = Depends(require_scope(WRITE)),
+    store: CampaignStore = Depends(get_campaign_store),
+) -> JSONResponse:
+    """Assemble and immutably persist a Stage-6 ICH Q8/Q9/Q11 CMC transfer dossier."""
+    from kalos import __version__ as engine_version
+    from kalos.campaigns.campaign_settings import get_setting
+    from kalos.campaigns.prediction_history import track_rows
+    from kalos.campaigns.track_record import build_track_record
+    from kalos.storage.blob_store import BlobIntegrityError
+    from kalos.storage.campaign_repo import verify_tenant_audit_chain_details
+
+    if not _valid_campaign_id(campaign_id):
+        return campaign_not_found_response()
+
+    req = body or _CmcPackageBody()
+    tenant = principal.tenant
+    try:
+        info = store.campaign_info(tenant=tenant, campaign_id=campaign_id)
+        state, analysis = _load(store, tenant, campaign_id)
+        setup = get_setting(store, tenant=tenant, campaign_id=campaign_id, kind="setup")
+    except CampaignNotFound:
+        return campaign_not_found_response()
+
+    try:
+        harmonize_section, caller_harmonize_section = _resolve_harmonize_spec(analysis, req.harmonize_spec)
+    except (json.JSONDecodeError, KeyError, TypeError, ValueError):
+        _audit(store, principal, "campaign.export_cmc_package", 400, campaign_id, detail="code=invalid_harmonize_spec")
+        return _error(400, "invalid_harmonize_spec", "harmonize_spec is not a valid HarmonizeSpec")
+
+    if req.threshold is not None:
+        rng_body = _RangesBody(
+            threshold=req.threshold,
+            probability=req.probability,
+            nor_probability=req.nor_probability,
+            cqa_constraints=req.cqa_constraints,
+            scale_column=req.scale_column,
+            calibrate_uncertainty=req.calibrate_uncertainty,
+        )
+        operating_ranges_section, or_status = await _compute_operating_ranges_payload(
+            campaign_id, rng_body, principal, store, state, analysis, setup
+        )
+        if or_status == 503:
+            _audit(store, principal, "campaign.export_cmc_package", 503, campaign_id)
+            return JSONResponse(
+                operating_ranges_section, status_code=503, headers={"Retry-After": str(RETRY_AFTER_SECONDS)}
+            )
+    else:
+        operating_ranges_section = {
+            "status": "not_computed",
+            "reason_code": "threshold_missing",
+            "reason": "no threshold was provided for operating range computation",
+        }
+
+    anonymized = bool(_anonymize_flag(analysis))
+    if anonymized:
+        # Spec and setup are keyed by raw column names, which an anonymized analysis withholds.
+        setup = _ANON_OMITTED if setup is not None else None
+        harmonize_section = _ANON_OMITTED if harmonize_section is not None else None
+        caller_harmonize_section = _ANON_OMITTED if caller_harmonize_section is not None else None
+    with store._txn(write=False) as conn:
+        source_hashes_section = _collect_source_hashes(conn, tenant, campaign_id, analysis, req.source_hashes)
+        t_rows = track_rows(conn, tenant=tenant, campaign_id=campaign_id)
+        audit_verification = verify_tenant_audit_chain_details(conn, tenant, campaign_id=campaign_id)
+
+    track_record_section = build_track_record(t_rows, coverage=0.9, band="proposal", state=state)
+    clones_section = _collect_clones_and_history(store, tenant, campaign_id)
+    stages_section = _collect_stages_and_gates(store, tenant, campaign_id, analysis)
+
+    bundle_id = "cmc_" + uuid.uuid4().hex
+    created_at = time.time()
+    analysis_summary = None
+    if analysis is not None:
+        analysis_summary = {
+            "target": analysis.get("target"),
+            "features": analysis.get("features"),
+            "categorical_features": analysis.get("categorical_features"),
+            "n": analysis.get("n"),
+            "best": analysis.get("best"),
+            "goal": analysis.get("goal"),
+            "campaign_generation": analysis.get("campaign_generation"),
+            "engine_version": analysis.get("engine_version"),
+            "reliability": analysis.get("reliability"),
+            "promotion": analysis.get("promotion"),
+            "verdict": analysis.get("verdict"),
+            "noise": analysis.get("noise"),
+            "anonymized": anonymized,
+        }
+
+    dossier: dict[str, Any] = {
+        "schema_version": CMC_DOSSIER_SCHEMA,
+        "intended_use": _CMC_INTENDED_USE,
+        "bundle_id": bundle_id,
+        "created_at": created_at,
+        "created_by": principal.subject,
+        "export_engine_version": engine_version,
+        "campaign": {
+            "campaign_id": campaign_id,
+            "name": None if anonymized else info.get("name"),
+            "archived": info.get("archived"),
+            "generation": state.get("generation") if state else None,
+            "round": state.get("round") if state else None,
+        },
+        "setup": setup,
+        "source_hashes": source_hashes_section,
+        "harmonize_spec": harmonize_section,
+        "caller_supplied_harmonize_spec": caller_harmonize_section,
+        "analysis_summary": analysis_summary,
+        "operating_ranges": operating_ranges_section,
+        "clones_and_history": clones_section,
+        "stages_and_gates": stages_section,
+        "track_record": track_record_section,
+        "audit_verification": audit_verification,
+    }
+
+    dossier_bytes = _canonical_json_bytes(dossier)
+    dossier_sha256 = hashlib.sha256(dossier_bytes).hexdigest()
+
+    sections: dict[str, Any] = {
+        "dossier.json": dossier,
+        "sections/source_hashes.json": source_hashes_section,
+        "sections/operating_ranges.json": operating_ranges_section,
+        "sections/clones.json": clones_section,
+        "sections/stages_gates.json": stages_section,
+        "sections/track_record.json": track_record_section,
+        "sections/audit_verification.json": audit_verification,
+    }
+    if harmonize_section is not None:
+        sections["sections/harmonize_spec.json"] = harmonize_section
+    if caller_harmonize_section is not None:
+        sections["sections/caller_supplied_harmonize_spec.json"] = caller_harmonize_section
+
+    file_digests = {
+        name: hashlib.sha256(_canonical_json_bytes(payload)).hexdigest()
+        for name, payload in sorted(sections.items())
+    }
+    manifest: dict[str, Any] = {
+        "schema_version": CMC_DOSSIER_SCHEMA,
+        "bundle_id": bundle_id,
+        "campaign_id": campaign_id,
+        "created_at": created_at,
+        "format": req.format,
+        "dossier_sha256": dossier_sha256,
+        "audit_chain_valid": audit_verification["valid"],
+        "audit_head_hash": audit_verification["head_hash"],
+        "file_digests": file_digests,
+    }
+
+    if req.format == "zip":
+        bundle_bytes = _build_cmc_zip(sections, manifest)
+        content_type = "application/zip"
+        blob_key = f"cmc-packages/{campaign_id}/{bundle_id}.zip"
+    else:
+        bundle_bytes = dossier_bytes
+        content_type = "application/json"
+        blob_key = f"cmc-packages/{campaign_id}/{bundle_id}.json"
+
+    manifest_key = f"cmc-packages/{campaign_id}/{bundle_id}.manifest.json"
+    blob_store = _cmc_blob_store(store)
+    if blob_store.exists(tenant, blob_key) or blob_store.exists(tenant, manifest_key):
+        return _error(409, "bundle_already_exists", "immutable CMC package key already exists")
+
+    try:
+        meta = blob_store.put(tenant, blob_key, bundle_bytes, content_type=content_type)
+        blob_store.put(tenant, manifest_key, _canonical_json_bytes(manifest), content_type="application/json")
+    except BlobIntegrityError:
+        return _error(500, "blob_integrity_error", "CMC bundle failed integrity verification")
+
+    audit_detail = json.dumps(
+        {
+            "bundle_id": bundle_id,
+            "format": req.format,
+            "sha256": meta.sha256,
+            "dossier_sha256": dossier_sha256,
+            "size_bytes": meta.size_bytes,
+            "audit_chain_valid": audit_verification["valid"],
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    _audit(store, principal, "campaign.export_cmc_package", 200, campaign_id, detail=audit_detail)
+
+    return JSONResponse({
+        "campaign_id": campaign_id,
+        "bundle_id": bundle_id,
+        "blob_key": blob_key,
+        "format": req.format,
+        "sha256": meta.sha256,
+        "dossier_sha256": dossier_sha256,
+        "size_bytes": meta.size_bytes,
+        "immutable": True,
+        "manifest": manifest,
+        "audit_verification": audit_verification,
+        "download_path": f"/api/campaigns/{campaign_id}/export/cmc-package/{bundle_id}?format={req.format}",
+    })
+
+
+@router.get("/api/campaigns/{campaign_id}/export/cmc-package/{bundle_id}")
+def download_cmc_package(
+    campaign_id: str,
+    bundle_id: str,
+    format: Literal["zip", "json"] | None = Query(default=None),  # noqa: A002
+    principal: Principal = Depends(require_scope(READ)),
+    store: CampaignStore = Depends(get_campaign_store),
+) -> Response:
+    """Fetch an immutable Stage-6 CMC package bundle or its JSON manifest."""
+    from kalos.storage.blob_store import BlobIntegrityError, BlobNotFoundError
+
+    if not _valid_campaign_id(campaign_id):
+        return campaign_not_found_response()
+    tenant = principal.tenant
+    try:
+        store._check(tenant, campaign_id)
+        with store._txn(write=False) as conn:
+            if store._row(conn, tenant, campaign_id) is None:
+                raise CampaignNotFound()
+    except CampaignNotFound:
+        return campaign_not_found_response()
+
+    if _CMC_BUNDLE_ID_PATTERN.fullmatch(bundle_id) is None:
+        return _error(404, "bundle_not_found", "CMC package bundle not found")
+
+    blob_store = _cmc_blob_store(store)
+    manifest_key = f"cmc-packages/{campaign_id}/{bundle_id}.manifest.json"
+    try:
+        manifest_raw = blob_store.get(tenant, manifest_key)
+        manifest = json.loads(manifest_raw.decode("utf-8"))
+    except BlobNotFoundError:
+        return _error(404, "bundle_not_found", "CMC package bundle not found")
+    except (BlobIntegrityError, ValueError):
+        return _error(409, "bundle_integrity_failed", "CMC package failed SHA-256 integrity verification")
+
+    stored_fmt = manifest.get("format", "zip")
+    fmt = format if format is not None else stored_fmt
+    if fmt == "zip":
+        zip_key = f"cmc-packages/{campaign_id}/{bundle_id}.zip"
+        try:
+            data = blob_store.get(tenant, zip_key)
+        except BlobNotFoundError:
+            return _error(404, "bundle_not_found", "CMC ZIP archive not found for this bundle")
+        except BlobIntegrityError:
+            return _error(409, "bundle_integrity_failed", "CMC ZIP archive failed SHA-256 integrity verification")
+        digest = hashlib.sha256(data).hexdigest()
+        return Response(
+            data,
+            media_type="application/zip",
+            headers={
+                "Content-Disposition": f'attachment; filename="{campaign_id}-{bundle_id}.zip"',
+                "X-Kalos-Content-Sha256": digest,
+                "X-Kalos-Bundle-Id": bundle_id,
+                "Cache-Control": "no-store",
+            },
+        )
+
+    json_key = f"cmc-packages/{campaign_id}/{bundle_id}.json"
+    if blob_store.exists(tenant, json_key):
+        try:
+            raw_json = blob_store.get(tenant, json_key)
+            return Response(
+                raw_json,
+                media_type="application/json",
+                headers={
+                    "X-Kalos-Content-Sha256": hashlib.sha256(raw_json).hexdigest(),
+                    "X-Kalos-Bundle-Id": bundle_id,
+                    "Cache-Control": "no-store",
+                },
+            )
+        except BlobIntegrityError:
+            return _error(409, "bundle_integrity_failed", "CMC JSON bundle failed SHA-256 integrity verification")
+
+    zip_key = f"cmc-packages/{campaign_id}/{bundle_id}.zip"
+    try:
+        zip_bytes = blob_store.get(tenant, zip_key)
+        with zipfile.ZipFile(io.BytesIO(zip_bytes), "r") as zf:
+            dossier_raw = zf.read("dossier.json")
+    except (BlobNotFoundError, BlobIntegrityError, zipfile.BadZipFile, KeyError):
+        return _error(409, "bundle_integrity_failed", "CMC bundle failed integrity verification")
+    return Response(
+        dossier_raw,
+        media_type="application/json",
+        headers={
+            "X-Kalos-Content-Sha256": hashlib.sha256(dossier_raw).hexdigest(),
+            "X-Kalos-Bundle-Id": bundle_id,
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+# --- (e) Audit hash-chain verification -------------------------------------------- #
+
+
+@router.get("/api/audit/verify")
+def verify_audit_chain_route(
+    campaign_id: str | None = Query(default=None),
+    principal: Principal = Depends(require_scope(READ)),
+    store: CampaignStore = Depends(get_campaign_store),
+) -> JSONResponse:
+    """Verify the tamper-evident SHA-256 hash chain over `audit_log` for `principal.tenant`."""
+    from kalos.storage.campaign_repo import verify_tenant_audit_chain_details
+
+    tenant = principal.tenant
+    if campaign_id is not None:
+        if not _valid_campaign_id(campaign_id):
+            return campaign_not_found_response()
+        try:
+            store._check(tenant, campaign_id)
+            with store._txn(write=False) as conn:
+                if store._row(conn, tenant, campaign_id) is None:
+                    raise CampaignNotFound()
+                report = verify_tenant_audit_chain_details(conn, tenant, campaign_id=campaign_id)
+        except CampaignNotFound:
+            return campaign_not_found_response()
+        return JSONResponse(report)
+
+    with store._txn(write=False) as conn:
+        report = verify_tenant_audit_chain_details(conn, tenant)
+    return JSONResponse(report)
 
 
 __all__ = ["router"]

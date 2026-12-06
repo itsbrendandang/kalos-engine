@@ -1,6 +1,123 @@
 {
   "components": {
     "schemas": {
+      "Body_apply_packet_harmonize_api_harmonize_apply_post": {
+        "properties": {
+          "campaign_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campaign Id"
+          },
+          "files": {
+            "items": {
+              "contentMediaType": "application/octet-stream",
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "include_csv": {
+            "default": false,
+            "title": "Include Csv",
+            "type": "boolean"
+          },
+          "spec_json": {
+            "title": "Spec Json",
+            "type": "string"
+          }
+        },
+        "required": [
+          "files",
+          "spec_json"
+        ],
+        "title": "Body_apply_packet_harmonize_api_harmonize_apply_post",
+        "type": "object"
+      },
+      "Body_draft_packet_harmonize_api_harmonize_draft_post": {
+        "properties": {
+          "campaign_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Campaign Id"
+          },
+          "files": {
+            "items": {
+              "contentMediaType": "application/octet-stream",
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "mode": {
+            "default": "auto",
+            "enum": [
+              "auto",
+              "offline"
+            ],
+            "title": "Mode",
+            "type": "string"
+          }
+        },
+        "required": [
+          "files"
+        ],
+        "title": "Body_draft_packet_harmonize_api_harmonize_draft_post",
+        "type": "object"
+      },
+      "Body_harmonize_into_campaign_api_campaigns__campaign_id__harmonize_post": {
+        "properties": {
+          "anonymize": {
+            "default": false,
+            "title": "Anonymize",
+            "type": "boolean"
+          },
+          "async_job": {
+            "default": false,
+            "title": "Async Job",
+            "type": "boolean"
+          },
+          "files": {
+            "items": {
+              "contentMediaType": "application/octet-stream",
+              "type": "string"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "replace": {
+            "default": false,
+            "title": "Replace",
+            "type": "boolean"
+          },
+          "spec_json": {
+            "title": "Spec Json",
+            "type": "string"
+          },
+          "target": {
+            "default": "",
+            "title": "Target",
+            "type": "string"
+          }
+        },
+        "required": [
+          "files",
+          "spec_json"
+        ],
+        "title": "Body_harmonize_into_campaign_api_campaigns__campaign_id__harmonize_post",
+        "type": "object"
+      },
       "Body_run_uploaded_api_run_post": {
         "properties": {
           "anonymize": {
@@ -255,6 +372,188 @@
         "title": "_Bound",
         "type": "object"
       },
+      "_CQAConstraintIn": {
+        "additionalProperties": false,
+        "properties": {
+          "column": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Column",
+            "type": "string"
+          },
+          "high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "High"
+          },
+          "low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Low"
+          },
+          "op": {
+            "default": "at_least",
+            "enum": [
+              ">=",
+              "<=",
+              "at_least",
+              "at_most",
+              "between"
+            ],
+            "title": "Op",
+            "type": "string"
+          },
+          "probability": {
+            "anyOf": [
+              {
+                "maximum": 0.99,
+                "minimum": 0.5,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Probability"
+          },
+          "threshold": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Threshold"
+          }
+        },
+        "required": [
+          "column"
+        ],
+        "title": "_CQAConstraintIn",
+        "type": "object"
+      },
+      "_CmcPackageBody": {
+        "additionalProperties": false,
+        "properties": {
+          "calibrate_uncertainty": {
+            "default": false,
+            "title": "Calibrate Uncertainty",
+            "type": "boolean"
+          },
+          "cqa_constraints": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/_CQAConstraintIn"
+                },
+                "maxItems": 16,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cqa Constraints"
+          },
+          "format": {
+            "default": "zip",
+            "enum": [
+              "zip",
+              "json"
+            ],
+            "title": "Format",
+            "type": "string"
+          },
+          "harmonize_spec": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Harmonize Spec"
+          },
+          "nor_probability": {
+            "anyOf": [
+              {
+                "maximum": 0.99,
+                "minimum": 0.5,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nor Probability"
+          },
+          "probability": {
+            "default": 0.9,
+            "maximum": 0.99,
+            "minimum": 0.5,
+            "title": "Probability",
+            "type": "number"
+          },
+          "scale_column": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scale Column"
+          },
+          "source_hashes": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "maxLength": 64,
+                  "minLength": 64,
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Hashes"
+          },
+          "threshold": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Threshold"
+          }
+        },
+        "title": "_CmcPackageBody",
+        "type": "object"
+      },
       "_Constraint": {
         "additionalProperties": false,
         "properties": {
@@ -290,6 +589,49 @@
           "rhs"
         ],
         "title": "_Constraint",
+        "type": "object"
+      },
+      "_CqaConstraint": {
+        "additionalProperties": false,
+        "properties": {
+          "column": {
+            "maxLength": 256,
+            "minLength": 1,
+            "title": "Column",
+            "type": "string"
+          },
+          "hard": {
+            "default": true,
+            "title": "Hard",
+            "type": "boolean"
+          },
+          "lower": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lower"
+          },
+          "upper": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upper"
+          }
+        },
+        "required": [
+          "column"
+        ],
+        "title": "_CqaConstraint",
         "type": "object"
       },
       "_CreateBody": {
@@ -332,6 +674,23 @@
             "maxLength": 2000,
             "title": "Note",
             "type": "string"
+          },
+          "override": {
+            "default": false,
+            "title": "Override",
+            "type": "boolean"
+          },
+          "override_reason": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Override Reason"
           }
         },
         "required": [
@@ -562,12 +921,58 @@
             "title": "Basis",
             "type": "string"
           },
+          "calibrate_uncertainty": {
+            "default": false,
+            "title": "Calibrate Uncertainty",
+            "type": "boolean"
+          },
+          "cqa_constraints": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/_CQAConstraintIn"
+                },
+                "maxItems": 16,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cqa Constraints"
+          },
+          "nor_probability": {
+            "anyOf": [
+              {
+                "maximum": 0.99,
+                "minimum": 0.5,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Nor Probability"
+          },
           "probability": {
             "default": 0.9,
             "maximum": 0.99,
             "minimum": 0.5,
             "title": "Probability",
             "type": "number"
+          },
+          "scale_column": {
+            "anyOf": [
+              {
+                "maxLength": 256,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scale Column"
           },
           "threshold": {
             "anyOf": [
@@ -718,6 +1123,32 @@
             ],
             "title": "Covariates"
           },
+          "cqa_constraints": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/_CqaConstraint"
+                },
+                "maxItems": 16,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cqa Constraints"
+          },
+          "cqa_min_prob": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cqa Min Prob"
+          },
           "goal": {
             "default": "maximize",
             "enum": [
@@ -734,6 +1165,28 @@
             "maxItems": 16,
             "title": "Linear Constraints",
             "type": "array"
+          },
+          "lod": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Lod"
+          },
+          "multi_objective": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Multi Objective"
           },
           "strain_column": {
             "anyOf": [
@@ -1686,6 +2139,67 @@
           }
         },
         "summary": "Revise Sop"
+      }
+    },
+    "/api/audit/verify": {
+      "get": {
+        "description": "Verify the tamper-evident SHA-256 hash chain over `audit_log` for `principal.tenant`.",
+        "operationId": "verify_audit_chain_route_api_audit_verify_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "campaign_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Campaign Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Verify Audit Chain Route"
       }
     },
     "/api/campaign": {
@@ -2708,6 +3222,160 @@
         "summary": "Post Titer History"
       }
     },
+    "/api/campaigns/{campaign_id}/export/cmc-package": {
+      "post": {
+        "description": "Assemble and immutably persist a Stage-6 ICH Q8/Q9/Q11 CMC transfer dossier.",
+        "operationId": "export_cmc_package_api_campaigns__campaign_id__export_cmc_package_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "campaign_id",
+            "required": true,
+            "schema": {
+              "title": "Campaign Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/_CmcPackageBody"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Export Cmc Package"
+      }
+    },
+    "/api/campaigns/{campaign_id}/export/cmc-package/{bundle_id}": {
+      "get": {
+        "description": "Fetch an immutable Stage-6 CMC package bundle or its JSON manifest.",
+        "operationId": "download_cmc_package_api_campaigns__campaign_id__export_cmc_package__bundle_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "campaign_id",
+            "required": true,
+            "schema": {
+              "title": "Campaign Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "bundle_id",
+            "required": true,
+            "schema": {
+              "title": "Bundle Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "format",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "zip",
+                    "json"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Format"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Download Cmc Package"
+      }
+    },
     "/api/campaigns/{campaign_id}/export/rows": {
       "get": {
         "description": "The campaign's uploaded rows and, separately labelled, the rows folded in\nfrom measured runs. See the module docstring for the split, anonymize and\nCSV rules. Each export (success or refusal) writes an audit row.",
@@ -2993,6 +3661,80 @@
           }
         },
         "summary": "Get Gate History"
+      }
+    },
+    "/api/campaigns/{campaign_id}/harmonize": {
+      "post": {
+        "description": "Harmonize a multi-file packet with an approved spec and analyze/seed the campaign.",
+        "operationId": "harmonize_into_campaign_api_campaigns__campaign_id__harmonize_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "campaign_id",
+            "required": true,
+            "schema": {
+              "title": "Campaign Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "async_job",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Async Job",
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_harmonize_into_campaign_api_campaigns__campaign_id__harmonize_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Harmonize Into Campaign"
       }
     },
     "/api/campaigns/{campaign_id}/jobs": {
@@ -4405,6 +5147,116 @@
         "summary": "Upload To Campaign"
       }
     },
+    "/api/harmonize/apply": {
+      "post": {
+        "description": "Execute a `HarmonizeSpec` on an uploaded packet and preview the unified dataset.",
+        "operationId": "apply_packet_harmonize_api_harmonize_apply_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_apply_packet_harmonize_api_harmonize_apply_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Apply Packet Harmonize"
+      }
+    },
+    "/api/harmonize/draft": {
+      "post": {
+        "description": "Inspect a multi-file CSV/Excel packet and draft a replayable `HarmonizeSpec`.",
+        "operationId": "draft_packet_harmonize_api_harmonize_draft_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_draft_packet_harmonize_api_harmonize_draft_post"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Draft Packet Harmonize"
+      }
+    },
     "/api/jobs/{job_id}": {
       "get": {
         "description": "One job's status (see the module docstring for the shape).",
@@ -4772,6 +5624,22 @@
             }
           },
           {
+            "in": "query",
+            "name": "candidate",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Candidate"
+            }
+          },
+          {
             "in": "header",
             "name": "authorization",
             "required": false,
@@ -4826,6 +5694,22 @@
         "description": "The JSON readout at its own path (same inputs, scope, caps, slot, and\nrefusals as `POST /api/scale/readout`). Stateless (D6).",
         "operationId": "scale_readout_json_api_scale_readout_json_post",
         "parameters": [
+          {
+            "in": "query",
+            "name": "candidate",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Candidate"
+            }
+          },
           {
             "in": "header",
             "name": "authorization",
