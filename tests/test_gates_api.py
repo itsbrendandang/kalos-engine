@@ -447,12 +447,12 @@ def test_decisions_are_tenant_scoped_in_sql(env):
     tc, store = env
     cid = _cid(store)
     seen: list[str] = []
-    store._conn.set_trace_callback(seen.append)
+    store._set_trace_callback(seen.append)
     try:
         tc.get(f"/api/campaigns/{cid}/gates", headers=H("a-read"))
         _decide(tc, cid)
     finally:
-        store._conn.set_trace_callback(None)
+        store._set_trace_callback(None)
     stmts = [s for s in seen if "gate_decisions" in s or "campaign_settings" in s]
     assert stmts
     for s in stmts:
@@ -588,12 +588,12 @@ def test_stage_counts_use_group_by_not_row_loads(env):
     cid = _cid(store)
     _decide_many(tc, cid, "S1", 3)
     seen: list[str] = []
-    store._conn.set_trace_callback(seen.append)
+    store._set_trace_callback(seen.append)
     try:
         assert tc.get(f"/api/campaigns/{cid}/stages", headers=H("a-read")).status_code == 200
         assert tc.get(f"/api/campaigns/{cid}/gates", headers=H("a-read")).status_code == 200
     finally:
-        store._conn.set_trace_callback(None)
+        store._set_trace_callback(None)
     stmts = [s for s in seen if "gate_decisions" in s]
     assert any("GROUP BY gate" in s for s in stmts)
     row_loads = [s for s in stmts if "note" in s]

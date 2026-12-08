@@ -198,6 +198,7 @@ class CampaignStore:
         self._read_local = threading.local()
         self._read_conns: list[sqlite3.Connection] = []
         self._read_conns_lock = threading.Lock()
+        self._trace_callback: Callable[[str], None] | None = None
 
     @property
     def state_dir(self) -> Path:
@@ -209,10 +210,19 @@ class CampaignStore:
             return conn
         conn = connect(self._path, check_same_thread=False)
         conn.execute("PRAGMA query_only = ON")
+        if self._trace_callback is not None:
+            conn.set_trace_callback(self._trace_callback)
         with self._read_conns_lock:
             self._read_conns.append(conn)
         self._read_local.conn = conn
         return conn
+
+    def _set_trace_callback(self, callback: Callable[[str], None] | None) -> None:
+        self._trace_callback = callback
+        self._conn.set_trace_callback(callback)
+        with self._read_conns_lock:
+            for conn in self._read_conns:
+                conn.set_trace_callback(callback)
 
     def close(self) -> None:
         with self._lock:

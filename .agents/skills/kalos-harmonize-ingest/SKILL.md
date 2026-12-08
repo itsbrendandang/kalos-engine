@@ -25,7 +25,7 @@ Read `AGENTS.md` and `docs/MIGRATIONS.md` before changing schema or ingest contr
 - **Layer boundaries:** `kalos/normalize` is in `libs` (cannot import `ingest`, `storage`, `analysis`, `campaigns`, `jobs`, `api`, or top-level `torch`/`pydantic`). Check with `scripts/import_layers.py` and `tests/test_core_torch_contract.py`.
 - **Feed mode:** Under `feed_mode="auto"`, only auto-classify when the column header carries an unambiguous cumulative or bolus hint. Refuse ambiguous monotonic or reset-like series with a clear error naming the column and requiring explicit `feed_mode` (`"cumulative"` or `"bolus"`), mapped to HTTP `400` in `kalos/api/routers/harmonize.py`.
 - **LLM governance:** Enforce `TenantGovernance.check_external_llm_allowed` before drafting specs with external providers (`kalos/api/routers/harmonize.py`).
-- **Setup forwarding and provenance:** Never mutate stored campaign setup before sync analysis or async job enqueue succeeds (`kalos/jobs/queue.py`, `kalos/portal/job_worker.py`). Persist engine-computed `provenance.source_hashes` and `harmonize_spec` on both sync and async paths, and redact/alias raw identifiers whenever `anonymize=true`.
+- **Setup forwarding and provenance:** Never mutate stored campaign setup before sync analysis or async job enqueue succeeds (`kalos/jobs/queue.py`, `kalos/jobs/worker.py`). Persist engine-computed `provenance.source_hashes` and `harmonize_spec` on both sync and async paths, and redact/alias raw identifiers whenever `anonymize=true`.
 
 ## Verification
 

@@ -196,11 +196,11 @@ def test_foreign_and_missing_ids_run_the_same_sql(env):
 
     def trace(cid: str, method: str, path: str, **kw) -> list[str]:
         seen: list[str] = []
-        store._conn.set_trace_callback(seen.append)
+        store._set_trace_callback(seen.append)
         try:
             tc.request(method, path.format(cid=cid), headers=H("a-admin"), **kw)
         finally:
-            store._conn.set_trace_callback(None)
+            store._set_trace_callback(None)
         def _norm(s: str) -> str:
             s = s.replace(cid, "<cid>")
             s = re.sub(r"[0-9]+\.[0-9]+", "<num>", s)

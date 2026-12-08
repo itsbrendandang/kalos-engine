@@ -6,14 +6,14 @@ description: Work on Kalos assistant round reviews, role isolation, grounding ch
 # Kalos assistant review
 
 Read `AGENTS.md` and `docs/ASSISTANT.md` first.
-The implementation is in `kalos/assist/swarm.py`.
-The routes are in `kalos/assist/routes.py`.
+The implementation is in `packages/kalos-assist/kalos_assist/swarm.py`.
+The routes are in `packages/kalos-assist/kalos_assist/routers/assist.py`.
 
 ## Roles and verdicts
 
 - Scout uses the local AssistIndex. It does not call a model.
 - Planner sees the guide step and labelled sources. It proposes up to five claims.
-- Code checks each claim with check_answer in `kalos/assist/chat.py`.
+- Code checks each claim with check_answer in `packages/kalos-assist/kalos_assist/chat.py`.
   Check citations, numbers and forbidden claims. Failed claims are rejected.
   Never show rejected claim text.
 - Critic sees only surviving claims and their cited sources.
@@ -31,7 +31,7 @@ The routes are in `kalos/assist/routes.py`.
 
 Set `KALOS_NO_PAID_CALLS=1` for agent work.
 Never turn it off outside a network-free fake test.
-Use the shared refuse_paid helper in `kalos/paid.py`.
+Use the shared refuse_paid helper in `kalos/config/paid.py`.
 It blocks Anthropic and remote OpenAI-compatible calls.
 Loopback Ollama and OpenAI-compatible servers remain allowed.
 Do not contact a real model for tests.
@@ -44,7 +44,7 @@ Each model role can override its model name with
 
 Replies live under the configured state directory:
 `assist/<tenant key>/swarm/`. This is a runtime path, not a repo folder.
-Use tenant_dir in `kalos/assist/paths.py` to resolve it.
+Use tenant_dir in `packages/kalos-assist/kalos_assist/paths.py` to resolve it.
 The tenant comes from the authenticated principal.
 
 A SHA-256 key includes the role, provider, model, instructions and prompt.
@@ -59,7 +59,7 @@ Clearing or eviction loses replay protection and can cause new paid calls.
 
 ## Rate limits
 
-`kalos/assist/ratelimit.py` holds the shared Ask quota.
+`packages/kalos-assist/kalos_assist/ratelimit.py` holds the shared Ask quota.
 A review reserves three units, even on replay or with no model calls.
 With `KALOS_ASSIST_ASK_PER_MINUTE=1` or `2`, charge that limit instead.
 One review can then run per minute. A value of `0` disables the limit.
@@ -76,7 +76,7 @@ Run from the repo root with its Python environment active:
 ```sh
 export KALOS_NO_PAID_CALLS=1
 scripts/check.sh
-python -m pytest -q tests/test_assist_*.py tests/test_web_contract.py tests/test_agents_md.py tests/test_agent_skills.py
+python -m pytest -q packages/kalos-assist/tests/test_assist_*.py tests/test_web_contract.py tests/test_agents_md.py tests/test_agent_skills.py
 ```
 
 Use fake models. Tests must not spend or write to a running engine.

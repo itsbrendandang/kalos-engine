@@ -479,9 +479,10 @@ def test_cross_tenant_campaign_id_is_indistinguishable_from_a_missing_one(tmp_pa
 def test_malformed_campaign_id_never_reaches_sql(tmp_path):
     store = CampaignStore(tmp_path)
     seen: list[str] = []
-    store._conn.set_trace_callback(seen.append)
+    store._set_trace_callback(seen.append)
     with pytest.raises(CampaignNotFound):
         store.get(tenant="acme", campaign_id="cmp_x' OR 1=1 --")
+    store._set_trace_callback(None)
     assert seen == []
 
 
@@ -557,7 +558,7 @@ def _strip_literals(sql: str) -> str:
 def test_every_traced_statement_on_a_tenant_table_mentions_tenant(tmp_path):
     store = CampaignStore(tmp_path)
     seen: list[str] = []
-    store._conn.set_trace_callback(seen.append)
+    store._set_trace_callback(seen.append)
 
     gen = _seeded(store, analysis={"target": "lipase_titer"}, dataset="a.csv")
     store.summary(tenant="acme", analysis_generation=gen)
@@ -594,7 +595,7 @@ def test_every_traced_statement_on_a_tenant_table_mentions_tenant(tmp_path):
     store.record_audit(tenant="acme", action="a", outcome="ok")
     store.audit_entries(tenant="acme")
     store.ping()
-    store._conn.set_trace_callback(None)
+    store._set_trace_callback(None)
 
     touching = [s for s in seen if _TENANT_TABLE_RE.search(_strip_literals(s))]
     assert len(touching) > 20  # the trace really captured the store's traffic
@@ -769,9 +770,9 @@ def test_archived_campaign_maps_to_409_on_legacy_routes(client, monkeypatch):
 def test_readyz_does_not_read_tenant_tables(client):
     tc, store = client
     seen: list[str] = []
-    store._conn.set_trace_callback(seen.append)
+    store._set_trace_callback(seen.append)
     assert tc.get("/readyz").json() == {"status": "ok"}
-    store._conn.set_trace_callback(None)
+    store._set_trace_callback(None)
     assert seen and not any(_TENANT_TABLE_RE.search(s) for s in seen)
 
 

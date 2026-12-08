@@ -5,7 +5,7 @@
       "source": "kalos-engine",
       "sourceType": "local",
       "skillPath": ".agents/skills/kalos-assist-review/SKILL.md",
-      "computedHash": "8bdaf9c7fe489dbb5bc5b32fd813c80487443938898b7ac2a1a16a8bc5588933",
+      "computedHash": "d6883e3a584293d7bc594fecee85d2396ce791017e90820322a7927c2f8b2335",
       "installMode": "copy",
       "attribution": "Kalos contributors; Apache-2.0."
     },
@@ -21,7 +21,7 @@
       "source": "kalos-engine",
       "sourceType": "local",
       "skillPath": ".agents/skills/kalos-cmc-audit-export/SKILL.md",
-      "computedHash": "2484face7182abba1cb6ed484a3b186cec87ed4f5816e747118e15ffaf94b53f",
+      "computedHash": "6fe310a89df2de5e4e43dd589f5d23915420dec1c49dd7d34f71541dd496bd6e",
       "installMode": "copy",
       "attribution": "Kalos contributors; Apache-2.0."
     },
@@ -29,7 +29,7 @@
       "source": "kalos-engine",
       "sourceType": "local",
       "skillPath": ".agents/skills/kalos-harmonize-ingest/SKILL.md",
-      "computedHash": "b412454aec0b6ecd216a335a062316782919a5ec9e66cd18a2dc12dee97e07c3",
+      "computedHash": "a429d0ea7f66a6031d27226fbaeee153a09ff06fa755733990c5f65e2a13e8b8",
       "installMode": "copy",
       "attribution": "Kalos contributors; Apache-2.0."
     },

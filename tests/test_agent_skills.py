@@ -42,7 +42,7 @@ def test_skills_cite_existing_repo_paths() -> None:
     for name in sorted(EXPECTED_SKILLS):
         text = (ROOT / ".agents/skills" / name / "SKILL.md").read_text(encoding="utf-8")
         paths = re.findall(
-            r"`((?:kalos|tests|scripts|changes|docs)/[A-Za-z0-9_./-]+)`", text
+            r"`((?:kalos|packages|tests|scripts|changes|docs)/[A-Za-z0-9_./-]+)`", text
         )
         assert paths, f"expected cited paths in {name}"
         for path in paths:

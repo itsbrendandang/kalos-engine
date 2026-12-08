@@ -271,11 +271,11 @@ def test_constant_statement_count(env):
 
     def count() -> int:
         seen: list[str] = []
-        store._conn.set_trace_callback(seen.append)
+        store._set_trace_callback(seen.append)
         try:
             list_campaign_summaries(store, tenant="acme")
         finally:
-            store._conn.set_trace_callback(None)
+            store._set_trace_callback(None)
         return len(seen)
 
     for i in range(2):

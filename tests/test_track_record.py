@@ -407,13 +407,13 @@ _TENANT_TABLE_RE = re.compile(r"\b(" + "|".join(migrate.TENANT_TABLES) + r")\b")
 def test_every_history_statement_on_a_tenant_table_mentions_tenant(env):
     tc, store = env
     seen: list[str] = []
-    store._conn.set_trace_callback(seen.append)
+    store._set_trace_callback(seen.append)
     cid, ids = _three_rounds(store)
     store.save_analysis(A2, "x.csv", tenant="acme", campaign_id=cid, campaign_generation=None)
     for route in ("track-record", "track-record/runs", "analyses", f"runs/{ids['r0'][2]}/history",
                   "analyses/1"):
         assert tc.get(f"/api/campaigns/{cid}/{route}", headers=H("a-read")).status_code == 200
-    store._conn.set_trace_callback(None)
+    store._set_trace_callback(None)
     touching = [s for s in seen if _TENANT_TABLE_RE.search(re.sub(r"'(?:[^']|'')*'", "''", s))]
     assert any("run_predictions" in s for s in touching) and any("run_folds" in s for s in touching)
     assert any("analysis_snapshots" in s for s in touching)

@@ -560,3 +560,23 @@ def test_ask_cites_a_paper_with_its_citation_and_drops_its_numbers(env, tmp_path
     assert fake.prompts[-1].startswith("Sources marked (literature")
     status = tc.get("/api/assist/index/status", headers=H("a-read")).json()
     assert status["literature"] == {"items": 1, "refused": []}
+
+
+def test_review_contract(env, monkeypatch):
+    client, _, _ = env
+    monkeypatch.setenv("KALOS_ASSIST_ASK_PER_MINUTE", "0")
+    monkeypatch.setattr(AssistIndex, "search", lambda *a, **kw: [])
+    response = client.post("/api/assist/review", headers=H("a-read"), json={})
+    assert response.status_code == 200
+    body = response.json()
+    assert set(body) == {"claims", "report", "abstained", "ledger", "next"}
+    assert body["claims"] == [] and body["abstained"] is True
+    assert isinstance(body["report"], str) and isinstance(body["next"], dict)
+    assert all(set(e) == {"role", "kind", "claim_id", "verdict", "reasons"}
+               for e in body["ledger"])
+    roles = client.get("/api/assist/review/roles", headers=H("a-read"))
+    assert roles.status_code == 200
+    assert all(set(role) == {"key", "model_group", "description"}
+               for role in roles.json())
+    assert client.get("/api/assist/review/roles").status_code == 401
+    assert client.post("/api/assist/review", json={}).status_code == 401

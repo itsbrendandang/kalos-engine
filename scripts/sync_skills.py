@@ -16,7 +16,7 @@ CANONICAL_DIR = ROOT / ".agents" / "skills"
 MIRROR_DIR = ROOT / ".claude" / "skills"
 LOCK_FILE = ROOT / "skills-lock.json"
 CITED_PATH_RE = re.compile(
-    r"`((?:kalos|tests|scripts|changes|docs)/[A-Za-z0-9_./-]+)`"
+    r"`((?:kalos|packages|tests|scripts|changes|docs)/[A-Za-z0-9_./-]+)`"
 )
 
 

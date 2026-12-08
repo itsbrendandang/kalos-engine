@@ -1,6 +1,6 @@
 ---
 name: kalos-cmc-audit-export
-description: Work on Kalos Stage-6 ICH Q8/Q9/Q11 CMC dossiers, multi-CQA NOR/PAR operating ranges, SHA-256 audit-chain verification, append-only settings deltas, Postgres parity, and HTTP manifest exports. Not for GP acquisition internals.
+description: Work on Kalos Stage-6 ICH Q8/Q9/Q11 CMC dossiers, multi-CQA NOR/PAR operating ranges, SHA-256 audit-chain verification, append-only settings deltas, and HTTP manifest exports. Not for GP acquisition internals.
 ---
 
 # Kalos CMC packages, audit verification, and storage
@@ -13,7 +13,6 @@ Read `AGENTS.md` and `docs/MIGRATIONS.md` before modifying exports, audit logs, 
 - Stage-6 CMC package export (`POST /api/campaigns/{id}/export/cmc-package` and download) and `GET /api/audit/verify` live in `kalos/api/routers/exports.py`, backed by `kalos/storage/blob_store.py`.
 - Append-only `setup` and `stages` audit deltas (`compute_setting_delta`) live in `kalos/campaigns/campaign_settings.py` using canonical JSON (`sort_keys=True, separators=(",", ":")`).
 - Tenant audit-chain verification lives in `kalos/storage/campaign_repo.py` and `kalos/storage/audit_chain.py`.
-- Postgres queue and repository parity live in `kalos/jobs/pg_queue.py` and `kalos/storage/postgres_store.py` (advisory xact lock on audit append, canonical JSON hashes, full gate blocker checks).
 
 ## Provenance and contract rules
 
