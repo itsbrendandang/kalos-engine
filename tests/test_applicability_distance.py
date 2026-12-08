@@ -12,7 +12,8 @@ import json
 import numpy as np
 import pandas as pd
 import pytest
-from kalos.portal.analysis_parts.proposals import (
+
+from kalos.analysis.parts.proposals import (
     nearest_training_distance,
     training_nn_distance_median,
 )
@@ -53,7 +54,7 @@ def test_training_median_handles_duplicates_and_chunks():
 
 @pytest.mark.parametrize("anonymize", [False, True])
 def test_analysis_returns_the_field_without_verdict_words(anonymize):
-    from kalos.portal.pipeline import compute_upload_analysis
+    from kalos.analysis.pipeline import compute_upload_analysis
 
     rng = np.random.default_rng(1)
     n = 24

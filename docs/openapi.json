@@ -2253,7 +2253,7 @@
     },
     "/api/campaign/reanalyze": {
       "post": {
-        "description": "Fold every measured pending run into the base dataset, re-run the\nengine (`_analyze`) on the grown dataset, and publish it as the new\n`/api/latest` — the loop closing (docs/CAMPAIGN_LOOP.md, \"Re-analyze =\nthe loop closing\").\n\nTransactional: `plan_fold` -> `_analyze` -> `commit_fold`. The fold is\ncommitted only after `_analyze` succeeds, and only if the campaign's\n`generation` is unchanged (a compare-and-swap in SQL). The new analysis is\nwritten in that SAME transaction (schema v2: analyses live in portal.db),\nso the fold and the analysis describing it land together or not at all. A\nfailed analysis or a concurrent upload that reseeds mid-analysis leaves\nboth untouched and returns a retry (409). This closes the sub-millisecond\nwindow the separate `/api/latest` file cache used to leave open.\n\n`_analyze` is imported from `kalos.portal.app` INSIDE this function, not at\nmodule load: `app.py` imports and mounts this router, so a module-level\nimport here would be circular. `_analyze` is CPU-bound (a GP fit +\nacquisition optimization), so it runs via `run_in_threadpool`, matching how\n`/api/run` offloads it in `app.py`.",
+        "description": "Fold every measured pending run into the base dataset, re-run the\nengine (`_analyze`) on the grown dataset, and publish it as the new\n`/api/latest` — the loop closing (docs/CAMPAIGN_LOOP.md, \"Re-analyze =\nthe loop closing\").\n\nTransactional: `plan_fold` -> `_analyze` -> `commit_fold`. The fold is\ncommitted only after `_analyze` succeeds, and only if the campaign's\n`generation` is unchanged (a compare-and-swap in SQL). The new analysis is\nwritten in that SAME transaction (schema v2: analyses live in portal.db),\nso the fold and the analysis describing it land together or not at all. A\nfailed analysis or a concurrent upload that reseeds mid-analysis leaves\nboth untouched and returns a retry (409). This closes the sub-millisecond\nwindow the separate `/api/latest` file cache used to leave open.\n\n`_analyze` is imported from `kalos.api.app` INSIDE this function, not at\nmodule load: `app.py` imports and mounts this router, so a module-level\nimport here would be circular. `_analyze` is CPU-bound (a GP fit +\nacquisition optimization), so it runs via `run_in_threadpool`, matching how\n`/api/run` offloads it in `app.py`.",
         "operationId": "reanalyze_campaign_api_campaign_reanalyze_post",
         "parameters": [
           {
@@ -2408,7 +2408,7 @@
     },
     "/api/campaigns": {
       "get": {
-        "description": "The caller's tenant's campaigns, newest first.\n\n`summary=true` adds the per-campaign card fields and paginates\n(`limit` 1..200, default 50; `cursor` = the previous page's `next_cursor`);\nsee `kalos.portal.campaign_list` and docs/CAMPAIGNS_API.md. Without it the\nresponse is the unpaginated info list, unchanged; `limit`/`cursor` without\n`summary=true` are refused (400 `invalid_query`) rather than ignored.",
+        "description": "The caller's tenant's campaigns, newest first.\n\n`summary=true` adds the per-campaign card fields and paginates\n(`limit` 1..200, default 50; `cursor` = the previous page's `next_cursor`);\nsee `kalos.campaigns.campaign_list` and docs/CAMPAIGNS_API.md. Without it the\nresponse is the unpaginated info list, unchanged; `limit`/`cursor` without\n`summary=true` are refused (400 `invalid_query`) rather than ignored.",
         "operationId": "list_campaigns_api_campaigns_get",
         "parameters": [
           {
@@ -5533,7 +5533,7 @@
     },
     "/api/run": {
       "post": {
-        "description": "Upload a run sheet and analyze it. A campaign that has awaiting or measured runs\nis refused (409 `campaign_has_runs`) unless `replace=true` confirms the replacement.\n\n`sheet` (multipart form field, or `?sheet=` query parameter; the form field\nwins) picks a workbook sheet by name. Omitted, the first sheet in workbook\norder that holds a usable table is analyzed (`kalos.portal.uploads.\n_parse_excel`). Ignored for CSV/TSV uploads. Excel responses, success or\nerror, carry `sheets` and `sheet_used`.\n\nThe outcome is written to the audit log (tenant, subject, status; never the\nfile, its name, or its contents).",
+        "description": "Upload a run sheet and analyze it. A campaign that has awaiting or measured runs\nis refused (409 `campaign_has_runs`) unless `replace=true` confirms the replacement.\n\n`sheet` (multipart form field, or `?sheet=` query parameter; the form field\nwins) picks a workbook sheet by name. Omitted, the first sheet in workbook\norder that holds a usable table is analyzed (`kalos.ingest.uploads.\n_parse_excel`). Ignored for CSV/TSV uploads. Excel responses, success or\nerror, carry `sheets` and `sheet_used`.\n\nThe outcome is written to the audit log (tenant, subject, status; never the\nfile, its name, or its contents).",
         "operationId": "run_uploaded_api_run_post",
         "parameters": [
           {

@@ -21,8 +21,8 @@ from pathlib import Path
 
 import pytest
 
-from kalos.portal import migrate
-from kalos.portal.campaign import CampaignStore
+from kalos.campaigns.campaign import CampaignStore
+from kalos.storage import migrate
 
 
 def _snapshot(db: Path) -> dict:

@@ -85,9 +85,9 @@ def test_analyze_excludes_outputs_and_reports_honest_cv(shared_analysis):
 
 @_SHEET
 def test_latest_reflects_last_upload(tmp_path, monkeypatch, shared_analysis):
-    from kalos.portal import app as portal
-    from kalos.portal import campaign as campaign_module
-    from kalos.portal.auth import READ, Principal
+    from kalos.api import app as portal
+    from kalos.api.auth import READ, Principal
+    from kalos.campaigns import campaign as campaign_module
 
     princ = Principal(subject="anon", tenant="default", scopes=frozenset({READ}))
 
@@ -95,7 +95,7 @@ def test_latest_reflects_last_upload(tmp_path, monkeypatch, shared_analysis):
     monkeypatch.setattr(portal, "_LATEST_DIR", tmp_path / "latest")
     # Since schema v2 the analysis lives in portal.db (the tenant's default
     # campaign); `latest` takes the store as a dependency.
-    from kalos.portal.campaign import CampaignStore
+    from kalos.campaigns.campaign import CampaignStore
 
     store = CampaignStore(tmp_path)
     monkeypatch.setattr(campaign_module, "_STORE", store)
@@ -121,7 +121,7 @@ def test_latest_reflects_last_upload(tmp_path, monkeypatch, shared_analysis):
 
 def test_importing_the_analysis_module_does_not_pull_torch():
     """The idle `--watch` poller and the portal both import
-    `kalos.portal.analysis` at boot and may never run an analysis, so the
+    `kalos.analysis.run` at boot and may never run an analysis, so the
     torch/botorch/gpytorch stack is deferred to `_analyze`. That intent lived
     only in a comment, and a single top-level
     `from kalos.core.evaluation import producer_only_spearman` - added for one
@@ -134,13 +134,13 @@ def test_importing_the_analysis_module_does_not_pull_torch():
     import sys
 
     code = (
-        "import sys; import kalos.portal.analysis; "
+        "import sys; import kalos.analysis.run; "
         "print('torch' in sys.modules or 'botorch' in sys.modules)"
     )
     out = subprocess.run(
         [sys.executable, "-c", code], capture_output=True, text=True, check=True
     )
     assert out.stdout.strip() == "False", (
-        "kalos.portal.analysis pulled torch at import time; move the offending "
+        "kalos.analysis.run pulled torch at import time; move the offending "
         "import into the deferred block inside _analyze"
     )

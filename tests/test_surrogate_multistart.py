@@ -97,7 +97,7 @@ def test_fixed_noise_reports_no_fitted_noise():
 def test_analysis_uses_three_starts_and_reports_them():
     import pandas as pd
 
-    from kalos.portal.pipeline import compute_upload_analysis
+    from kalos.analysis.pipeline import compute_upload_analysis
 
     X, y = _design(24)
     raw = pd.DataFrame({"a": X[:, 0].round(4), "b": X[:, 1].round(4), "c": X[:, 2].round(4),

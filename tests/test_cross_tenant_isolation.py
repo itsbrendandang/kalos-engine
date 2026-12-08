@@ -40,14 +40,14 @@ import pytest
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
-from kalos.portal import app as portal_module
-from kalos.portal import busy
-from kalos.portal import campaign as campaign_module
-from kalos.portal.app import app
-from kalos.portal.auth import AUTH_STATIC
-from kalos.portal.campaign import CampaignStore, get_campaign_store
-from kalos.portal.campaigns_api import MAX_NAME_CHARS, CampaignUploadSizeLimit
-from kalos.portal.uploads import MAX_UPLOAD_BYTES
+from kalos.api import app as portal_module
+from kalos.api.app import app
+from kalos.api.auth import AUTH_STATIC
+from kalos.api.routers.campaigns import MAX_NAME_CHARS, CampaignUploadSizeLimit
+from kalos.campaigns import campaign as campaign_module
+from kalos.campaigns.campaign import CampaignStore, get_campaign_store
+from kalos.ingest.uploads import MAX_UPLOAD_BYTES
+from kalos.runtime import busy
 
 A_SECRET = "ACME-SECRET-Project-Zeus"
 B_SECRET = "GLOBEX-SECRET-Project-Hera"
@@ -529,7 +529,7 @@ def test_production_mode_serves_the_api_with_the_same_isolation(tmp_path):
     script = """
         import json, uuid
         from fastapi.testclient import TestClient
-        from kalos.portal.app import app
+        from kalos.api.app import app
         A = {"Authorization": "Bearer a-admin"}
         B = {"Authorization": "Bearer b-admin"}
         with TestClient(app) as c:

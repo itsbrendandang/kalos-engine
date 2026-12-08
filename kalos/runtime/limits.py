@@ -8,7 +8,7 @@ multipart parser spools it).
 Two caps, chosen by path:
 
 - Upload routes (`/api/run`, `/api/scale/readout`) get `MAX_UPLOAD_BYTES` (the
-  file cap enforced by `kalos.portal.uploads`) plus a fixed allowance for the
+  file cap enforced by `kalos.ingest.uploads`) plus a fixed allowance for the
   multipart framing and small form fields. The file cap itself is still
   enforced by the route; this outer cap only stops a body that cannot possibly
   be a valid upload from being read at all.

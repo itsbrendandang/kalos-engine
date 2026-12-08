@@ -10,7 +10,7 @@ import pytest
 from kalos.assist.index import AssistIndex, campaign_chunks, tokens
 from kalos.assist.paths import tenant_key
 from kalos.assist.state import clear_refusal, latest_refusal, record_refusal
-from kalos.portal.campaign import CampaignStore
+from kalos.campaigns.campaign import CampaignStore
 
 ANALYSIS = {
     "target": "lipase_titer",

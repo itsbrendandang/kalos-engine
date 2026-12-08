@@ -3,7 +3,7 @@
 Contract: docs/ENGINE_TOKEN.md. The verifier itself is unit-tested in
 tests/test_jwt_auth.py; this module drives the REAL app over HTTP:
 
-- the main case runs `uvicorn kalos.portal.app:app` in a SUBPROCESS with
+- the main case runs `uvicorn kalos.api.app:app` in a SUBPROCESS with
   `KALOS_ENV=production` (the production posture is decided at import), a real
   Ed25519 JWKS file, a service-account static record and a deny-list env;
 - rotation runs a second production server whose JWKS file is replaced
@@ -49,10 +49,10 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
 
+from kalos.api.app import app
 from kalos.assist.index import AssistIndex
 from kalos.assist.llm import get_chat_model
-from kalos.portal.app import app
-from kalos.portal.campaign import CampaignStore, get_campaign_store
+from kalos.campaigns.campaign import CampaignStore, get_campaign_store
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 VECTORS = json.loads((Path(__file__).parent / "vectors" / "engine-token.json").read_text())
@@ -165,7 +165,7 @@ import logging, sys
 logging.basicConfig(level=logging.INFO, stream=sys.stderr,
                     format="%(levelname)s %(name)s: %(message)s")
 import uvicorn
-uvicorn.run("kalos.portal.app:app", host="127.0.0.1", port=int(sys.argv[1]), log_level="info")
+uvicorn.run("kalos.api.app:app", host="127.0.0.1", port=int(sys.argv[1]), log_level="info")
 """
 
 _REASON_RE = re.compile(r"kalos auth: rejected (?:jwt|static token) reason=(\S+)")
@@ -852,8 +852,8 @@ _T = 1_900_000_000
 _BOUNDARY_SCRIPT = """
 import json, logging, os, re, sys
 from fastapi.testclient import TestClient
-from kalos.portal.app import app
-from kalos.portal.auth import Authenticator, get_authenticator
+from kalos.api.app import app
+from kalos.api.auth import Authenticator, get_authenticator
 
 class _Cap(logging.Handler):
     def __init__(self):
@@ -932,9 +932,9 @@ def test_leeway_boundaries_in_production_with_an_injected_clock(tmp_path):
 def test_web_vector_valid_token_is_accepted_over_http(tmp_path, monkeypatch, vec):
     from fastapi.testclient import TestClient
 
-    from kalos.portal import app as portal_module
-    from kalos.portal.app import app
-    from kalos.portal.auth import Authenticator, get_authenticator
+    from kalos.api import app as portal_module
+    from kalos.api.app import app
+    from kalos.api.auth import Authenticator, get_authenticator
 
     spec = VECTORS["spec"]
     jwks = tmp_path / "vector-jwks.json"
@@ -961,9 +961,9 @@ def test_web_vector_valid_token_is_accepted_over_http(tmp_path, monkeypatch, vec
 def test_web_vector_invalid_token_is_refused_over_http(tmp_path, monkeypatch, vec):
     from fastapi.testclient import TestClient
 
-    from kalos.portal import app as portal_module
-    from kalos.portal.app import app
-    from kalos.portal.auth import Authenticator, get_authenticator
+    from kalos.api import app as portal_module
+    from kalos.api.app import app
+    from kalos.api.auth import Authenticator, get_authenticator
 
     spec = VECTORS["spec"]
     jwks = tmp_path / "vector-jwks.json"
@@ -1274,7 +1274,7 @@ def test_production_refuses_to_start_with_the_published_vector_keys(tmp_path):
     jwks = tmp_path / "jwks.json"
     jwks.write_text(json.dumps({"keys": [VECTORS["keys"]["primary"]["public_jwk"]]}))
     env = _prod_env(tmp_path, jwks, {})
-    proc = subprocess.run([sys.executable, "-c", "import kalos.portal.app"], env=env,
+    proc = subprocess.run([sys.executable, "-c", "import kalos.api.app"], env=env,
                           cwd=REPO_ROOT, capture_output=True, text=True, timeout=600)
     assert proc.returncode != 0
     assert "ProductionConfigError" in proc.stderr

@@ -16,10 +16,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from kalos.portal import app as portal_app
-from kalos.portal import busy, job_worker, jobs, run_record
-from kalos.portal.campaign import CampaignStore
-from kalos.portal.pipeline import compute_upload_analysis, stored_dataset_label
+from kalos.analysis import run_record
+from kalos.analysis.pipeline import compute_upload_analysis, stored_dataset_label
+from kalos.api import app as portal_app
+from kalos.campaigns.campaign import CampaignStore
+from kalos.jobs import queue as jobs
+from kalos.jobs import worker as job_worker
+from kalos.runtime import busy
 
 FILENAME = "secret-plant-7.csv"
 
@@ -136,7 +139,7 @@ def test_build_sha_comes_from_env_and_defaults_to_unknown(monkeypatch):
 
 
 def test_run_record_module_is_torch_free():
-    code = ("import sys, kalos.portal.run_record; "
+    code = ("import sys, kalos.analysis.run_record; "
             "print(any(m.split('.')[0] in ('torch', 'botorch', 'gpytorch') for m in sys.modules))")
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120)
     assert out.returncode == 0, out.stderr

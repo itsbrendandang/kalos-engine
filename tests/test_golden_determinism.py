@@ -26,7 +26,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from kalos.portal.pipeline import compute_upload_analysis
+from kalos.analysis.pipeline import compute_upload_analysis
 
 ROOT = Path(__file__).resolve().parents[1]
 EXAMPLE = ROOT / "examples" / "synthetic_bioprocess" / "synthetic_bioprocess.csv"
@@ -82,7 +82,7 @@ import json, sys
 import pandas as pd
 sys.path.insert(0, {tests!r})
 from test_golden_determinism import DATASETS, _fingerprint
-from kalos.portal.pipeline import compute_upload_analysis
+from kalos.analysis.pipeline import compute_upload_analysis
 raw, target = DATASETS[{name!r}]()
 _, r = compute_upload_analysis(raw, target, False, "golden.csv")
 print("GOLDEN" + json.dumps(_fingerprint(r), sort_keys=True))

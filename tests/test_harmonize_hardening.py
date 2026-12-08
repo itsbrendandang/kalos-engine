@@ -653,7 +653,7 @@ def test_harmonize_apply_and_campaign_setup_forwarding_audit_and_async_job(
     assert put_goal.status_code == 200, put_goal.text
 
     from kalos.jobs import queue as jobs
-    from kalos.portal import job_worker
+    from kalos.jobs import worker as job_worker
 
     assert jobs.claim(store, tenant="acme", runner_id="test")["id"] == job_id
     assert job_worker.run_job(store, job_id) == "succeeded"

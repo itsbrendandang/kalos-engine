@@ -1,7 +1,7 @@
 """The prospective track record (BRE-32): each run's prediction RECORDED AT START
 scored against the result the lab measured, per round, with coverage so far.
 
-Pure functions over the rows `kalos.portal.prediction_history.track_rows` reads
+Pure functions over the rows `kalos.campaigns.prediction_history.track_rows` reads
 (no I/O, torch-free). The rules, each enforced here and stated in every response:
 
 - **Only predictions recorded before the result.** A run is scored only when the

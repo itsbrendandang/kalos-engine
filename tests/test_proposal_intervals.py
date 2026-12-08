@@ -9,7 +9,9 @@ import math
 import numpy as np
 import pandas as pd
 import pytest
-from kalos.portal.analysis_parts.intervals import (
+from scipy.stats import norm
+
+from kalos.analysis.parts.intervals import (
     SIGMA_ASSAY_FLOOR,
     SIGMA_FITTED_NOISE,
     calibrate_normalized,
@@ -19,8 +21,6 @@ from kalos.portal.analysis_parts.intervals import (
     proposal_interval_fields,
     proposal_predictive_std,
 )
-from scipy.stats import norm
-
 from kalos.core.conformal import (
     finite_sample_rank,
     min_n_for_alpha,
@@ -236,7 +236,7 @@ def _sheet(n: int, seed: int = 0) -> bytes:
 
 
 def test_analysis_proposals_carry_interval_fields():
-    from kalos.portal.pipeline import compute_upload_analysis
+    from kalos.analysis.pipeline import compute_upload_analysis
 
     _, r = compute_upload_analysis(_sheet(24), "lipase_titer", False, "iv.csv")
     json.dumps(r, allow_nan=False)
@@ -265,7 +265,7 @@ def test_analysis_proposals_carry_interval_fields():
 
 
 def test_analysis_small_sheet_refuses_95_but_not_90():
-    from kalos.portal.pipeline import compute_upload_analysis
+    from kalos.analysis.pipeline import compute_upload_analysis
 
     _, r = compute_upload_analysis(_sheet(14, seed=5), "lipase_titer", False, "iv.csv")
     n = r["interval_method"]["n_calibration"]
@@ -280,7 +280,7 @@ def test_analysis_small_sheet_refuses_95_but_not_90():
 
 
 def test_replicate_aware_path_uses_single_measurement_noise():
-    from kalos.portal.pipeline import compute_upload_analysis
+    from kalos.analysis.pipeline import compute_upload_analysis
 
     rng = np.random.default_rng(11)
     recipes = rng.uniform([0, 5], [4, 7], (9, 2)).round(2)

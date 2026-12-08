@@ -18,8 +18,9 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from kalos.portal import campaign_settings, clone_registry, migrate
-from kalos.portal.campaign import CampaignStore
+from kalos.campaigns import campaign_settings, clone_registry
+from kalos.campaigns.campaign import CampaignStore
+from kalos.storage import migrate
 
 RECIPE = {"recipe": {"Methanol": 2.0, "pH": 6.0}, "pred": 1.0, "std": 0.1, "mode": "explore", "reason": "x"}
 _V7_TABLES = {"campaign_clones", "clone_titer_history"}

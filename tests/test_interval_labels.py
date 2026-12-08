@@ -1,7 +1,7 @@
 """F02: every interval carries the basis of its coverage claim, and proposal
 intervals carry the measured-at-proposals caveat as structured fields.
 
-Fast unit tests on `kalos.portal.analysis_parts.intervals` and
+Fast unit tests on `kalos.analysis.parts.intervals` and
 `coverage_evidence`, plus one integration check through `_analyze`.
 """
 from __future__ import annotations
@@ -12,7 +12,8 @@ import re
 
 import numpy as np
 import pandas as pd
-from kalos.portal.analysis_parts.coverage_evidence import (
+
+from kalos.analysis.parts.coverage_evidence import (
     BASIS_HELD_OUT,
     BASIS_MODEL,
     BASIS_SELECTION_AWARE,
@@ -22,7 +23,7 @@ from kalos.portal.analysis_parts.coverage_evidence import (
     coverage_at_proposals_estimate,
     proposal_caveat,
 )
-from kalos.portal.analysis_parts.intervals import (
+from kalos.analysis.parts.intervals import (
     band_from_summary,
     calibrate_normalized,
     conformal_band_caveat,
@@ -154,7 +155,7 @@ def test_measured_table_is_in_unit_interval():
 
 
 def test_analysis_labels_every_band():
-    from kalos.portal.analysis import _analyze
+    from kalos.analysis.run import _analyze
 
     rng = np.random.default_rng(0)
     m, ph = rng.uniform(0, 4, 24), rng.uniform(5, 7, 24)
@@ -178,7 +179,7 @@ def test_evidence_table_matches_the_committed_benchmark_results():
     """The numbers a client shows are the numbers the benchmark wrote."""
     from pathlib import Path
 
-    from kalos.portal.analysis_parts.coverage_evidence import SOURCE
+    from kalos.analysis.parts.coverage_evidence import SOURCE
 
     root = Path(__file__).resolve().parents[1]
     before = json.loads((root / "benchmarks/results/coverage_at_proposals_before.json").read_text())["summary"]

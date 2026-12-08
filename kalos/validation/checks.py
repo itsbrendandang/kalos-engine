@@ -71,7 +71,7 @@ __all__ = [
 def _nonblank_mask(series: pd.Series) -> pd.Series:
     """True where a cell is neither NaN nor an all-whitespace string.
 
-    Matches `kalos.portal.validate`'s own blank test so "blank" means the
+    Matches `kalos.analysis.validate`'s own blank test so "blank" means the
     same thing everywhere in the codebase.
     """
     return series.notna() & (series.astype(str).str.strip() != "")
@@ -1297,7 +1297,7 @@ def check_constant_within_group(df: pd.DataFrame, *, group_hint: Pattern[str]) -
     on such a column mostly learns "which group," not the thing the group
     label is standing in for.
 
-    The group column is detected the same way `kalos.portal.analysis` infers
+    The group column is detected the same way `kalos.analysis.run` infers
     it for the live analyze path: the first column whose name matches
     `group_hint` (a `DomainProfile`'s `group_hint` regex, e.g.
     `medium|strain|recipe|batch|campaign|group|lot` for the bioprocess

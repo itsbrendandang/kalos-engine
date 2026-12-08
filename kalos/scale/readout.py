@@ -688,7 +688,7 @@ def decide(
 
 def format_liters_plain(value: float) -> str:
     """Up to 4 significant digits, never scientific notation - the same
-    convention `kalos.portal.scale_routes._fmt_sig4` renders every scale
+    convention `kalos.api.routers.scale._fmt_sig4` renders every scale
     value with (that module delegates to this function so a data-plan
     liters figure and a rendered scale figure never disagree). Magnitudes
     of 10^4 and above print as grouped integers ("40,000"); smaller values

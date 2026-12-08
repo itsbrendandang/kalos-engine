@@ -18,8 +18,8 @@ import pytest
 
 pytest.importorskip("torch")
 
-from kalos.portal import analysis
-from kalos.portal.analysis import ANALYZE_SEED, _analyze
+from kalos.analysis import run as analysis
+from kalos.analysis.run import ANALYZE_SEED, _analyze
 
 
 def _sheet() -> pd.DataFrame:

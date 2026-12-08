@@ -247,11 +247,11 @@ def test_ask_route_returns_provider_path(tmp_path, monkeypatch):
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
+    from kalos.api import app as portal_module
+    from kalos.api.app import app
     from kalos.assist.llm import get_chat_model
-    from kalos.portal import app as portal_module
-    from kalos.portal import campaign as campaign_module
-    from kalos.portal.app import app
-    from kalos.portal.campaign import CampaignStore, get_campaign_store
+    from kalos.campaigns import campaign as campaign_module
+    from kalos.campaigns.campaign import CampaignStore, get_campaign_store
 
     docs = tmp_path / "docs"
     docs.mkdir()

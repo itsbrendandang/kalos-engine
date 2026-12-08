@@ -10,8 +10,8 @@ import io
 
 import pytest
 
-from kalos.portal import uploads
-from kalos.portal.uploads import UploadRejected, parse_upload
+from kalos.ingest import uploads
+from kalos.ingest.uploads import UploadRejected, parse_upload
 
 
 def _xlsx(rows: list[list[object]]) -> bytes:

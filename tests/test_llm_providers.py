@@ -17,7 +17,7 @@ from typing import Any
 import pandas as pd
 import pytest
 
-from kalos.envconfig import ConfigError
+from kalos.config.env import ConfigError
 from kalos.normalize.config import load_config
 from kalos.normalize.llm import propose_plan
 

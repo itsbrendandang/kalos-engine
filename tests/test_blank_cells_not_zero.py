@@ -16,12 +16,12 @@ import pytest
 
 pytest.importorskip("torch")
 
-from kalos.domains import ColumnRoles
-from kalos.portal.analysis import (
+from kalos.analysis.run import (
     _absent_is_zero_columns,
     _analyze,
     _physical_range,
 )
+from kalos.domains import ColumnRoles
 
 N = 24
 

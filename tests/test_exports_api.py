@@ -24,17 +24,17 @@ import pytest
 
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
-from kalos.portal.analysis_parts.anonymize import _anonymize_result
 
-from kalos.portal import app as portal_module
-from kalos.portal import busy
-from kalos.portal import campaign as campaign_module
-from kalos.portal.app import app
-from kalos.portal.campaign import CampaignStore, get_campaign_store
-from kalos.portal.campaign_settings import put_setting
-from kalos.portal.exports_api import _column_alias, _level_alias
-from kalos.portal.operating_ranges import NotComputed, build_plan, maximal_box
-from kalos.portal.setup_settings import normalize_setup, setup_hash
+from kalos.analysis.operating_ranges import NotComputed, build_plan, maximal_box
+from kalos.analysis.parts.anonymize import _anonymize_result
+from kalos.analysis.setup_settings import normalize_setup, setup_hash
+from kalos.api import app as portal_module
+from kalos.api.app import app
+from kalos.api.routers.exports import _column_alias, _level_alias
+from kalos.campaigns import campaign as campaign_module
+from kalos.campaigns.campaign import CampaignStore, get_campaign_store
+from kalos.campaigns.campaign_settings import put_setting
+from kalos.runtime import busy
 
 
 def _sha(t: str) -> str:
@@ -693,7 +693,7 @@ def test_operating_ranges_plan_samples_the_setup_region(env):
 def test_box_is_shrunk_until_every_corner_meets_the_constraints():
     """An axis-aligned box free of failing SAMPLES can still cross a diagonal
     constraint between samples; the corners must satisfy it after the shrink."""
-    from kalos.portal.operating_ranges import FitPlan, _box_within_constraints
+    from kalos.analysis.operating_ranges import FitPlan, _box_within_constraints
 
     rng = np.random.default_rng(0)
     plan = FitPlan(

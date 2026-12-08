@@ -6,14 +6,14 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from kalos.portal.campaign import CampaignError, CampaignStore
-from kalos.portal.recipe_values import (
+from kalos.analysis.recipe_values import (
     CATEGORICAL,
     EMPTY,
     NUMERIC,
     check_recipe_values,
     column_kinds,
 )
+from kalos.campaigns.campaign import CampaignError, CampaignStore
 
 
 def _df() -> pd.DataFrame:
@@ -106,7 +106,7 @@ pytest.importorskip("fastapi")
 def test_route_answers_400_with_the_store_message(tmp_path):
     from fastapi.testclient import TestClient
 
-    from kalos.portal.app import app, get_campaign_store
+    from kalos.api.app import app, get_campaign_store
 
     s = CampaignStore(tmp_path)
     s.seed(_df(), "titer", ["pH", "rpm", "strain"], tenant="default")
@@ -121,8 +121,8 @@ def test_route_answers_400_with_the_store_message(tmp_path):
 
 # --- re-review: the store types columns the way the analysis does ------------- #
 
-from kalos.portal.recipe_values import MAX_PENDING_RUNS  # noqa: E402
-from kalos.portal.recipe_values import NUMERIC as _NUM  # noqa: E402
+from kalos.analysis.recipe_values import MAX_PENDING_RUNS  # noqa: E402
+from kalos.analysis.recipe_values import NUMERIC as _NUM  # noqa: E402
 
 
 def test_a_mostly_numeric_column_with_one_text_cell_is_numeric():
@@ -163,9 +163,9 @@ def test_runs_in_flight_are_capped_per_campaign(store):
 def _upload_then_start(tmp_path, df) -> tuple[int, dict]:
     from fastapi.testclient import TestClient
 
-    from kalos.portal import app as portal
-    from kalos.portal import campaign as campaign_module
-    from kalos.portal.app import app, get_campaign_store
+    from kalos.api import app as portal
+    from kalos.api.app import app, get_campaign_store
+    from kalos.campaigns import campaign as campaign_module
 
     s = CampaignStore(tmp_path)
     mp = pytest.MonkeyPatch()

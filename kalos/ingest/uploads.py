@@ -69,7 +69,7 @@ MAX_FIT_ROWS = int(os.environ.get("KALOS_MAX_FIT_ROWS", "").strip() or "2000")
 
 MIN_FIT_ROWS = 6
 # The fewest data rows (with a numeric target) a model is fit on - the floor
-# `kalos.portal.analysis._analyze` has always enforced, named here so the upload
+# `kalos.analysis.run._analyze` has always enforced, named here so the upload
 # error can state it.
 
 # Non-leaking messages. We never echo the parser/exception text or a cell value.
@@ -563,7 +563,7 @@ def numeric_columns(df: pd.DataFrame) -> list:
     column still counts. A null token (`n/a`, `NA`) is written text, not an absent
     cell, so it counts against the gate like any other unparseable cell. Censored
     values (`<LOD`, `>100`) count as numeric: they are measurements with a bound,
-    excluded row by row at fit time. The single definition `kalos.portal.analysis`
+    excluded row by row at fit time. The single definition `kalos.analysis.run`
     also uses."""
     out = []
     for c in df.columns:
@@ -827,7 +827,7 @@ def _record_header(df: pd.DataFrame, header_row: int, named_by_position: list[st
 
 # --- parsing ------------------------------------------------------------------ #
 
-# Null tokens stay text on read (see `kalos.portal.cells`): only a truly empty
+# Null tokens stay text on read (see `kalos.ingest.cells`): only a truly empty
 # cell is NaN, so "n/a" and a blank cell are reported as different drops.
 
 MAX_SHEETS_SCANNED = 20
@@ -1225,7 +1225,7 @@ def _parse_text(raw: bytes, *, filename: str | None = None) -> ParsedUpload:
     if scan.n_rows - 1 - header_row > MAX_CSV_ROWS:
         raise UploadRejected(_ERR_TOO_LARGE, code="too_many_rows", context={"max_rows": MAX_CSV_ROWS})
     try:
-        # Null tokens (`n/a`, `NA`) stay text on read (see `kalos.portal.cells`):
+        # Null tokens (`n/a`, `NA`) stay text on read (see `kalos.ingest.cells`):
         # only a truly empty cell is NaN, so each drop can report its real reason.
         # The one pandas parse of the body (a second, text-only read happens only
         # when a field starts with a leading zero; see `_restore_zero_padded`).

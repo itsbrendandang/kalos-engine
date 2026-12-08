@@ -16,7 +16,7 @@ Reference point: the row of `X_fit` (the rows the proposal surrogate was fit
 on) with the best `y_fit`, i.e. the incumbent. On the replicate-aware path that
 row is a recipe mean (`incumbent_basis: "recipe_mean"`), otherwise a single run
 (`"single"`). `reference_point` is shared with the surface builder in
-`kalos.portal.viz_utils` so the two can never disagree.
+`kalos.analysis.viz_utils` so the two can never disagree.
 
 Feature order: driver importance (`drivers`, |Spearman rho| descending - the
 same ranking the surface uses to pick its axes), then any remaining continuous

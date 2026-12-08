@@ -17,10 +17,10 @@ import pytest
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
-from kalos.portal import app as portal_module
-from kalos.portal import campaign as campaign_module
-from kalos.portal.app import app
-from kalos.portal.campaign import CampaignStore, get_campaign_store
+from kalos.api import app as portal_module
+from kalos.api.app import app
+from kalos.campaigns import campaign as campaign_module
+from kalos.campaigns.campaign import CampaignStore, get_campaign_store
 
 
 def _tiny_df(n: int = 8, seed: int = 0) -> pd.DataFrame:
@@ -46,7 +46,7 @@ def store(tmp_path, monkeypatch):
 
 @pytest.fixture
 def client(store, tmp_path, monkeypatch):
-    # `_STATE_DIR`/`_LATEST_PATH` in kalos.portal.app are fixed at import
+    # `_STATE_DIR`/`_LATEST_PATH` in kalos.api.app are fixed at import
     # time, so setting KALOS_STATE_DIR alone would not stop `reanalyze`'s
     # `_save_latest` from writing to the real ~/.kalos/latest_analysis.json.
     # Patch the module's globals directly instead, mirroring
@@ -417,7 +417,7 @@ def test_commit_fold_aborts_when_campaign_reseeded_underneath(store):
     the caller then skips `_save_latest`, so `/api/latest` is never clobbered
     with the stale analysis. Regression for the concurrent-upload data-loss
     BLOCKER."""
-    from kalos.portal.campaign import CampaignError
+    from kalos.campaigns.campaign import CampaignError
 
     store.seed(_tiny_df(seed=1), "lipase_titer", ["Methanol", "pH"], tenant="default")
     started = store.start([

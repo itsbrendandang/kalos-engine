@@ -70,7 +70,7 @@ MAX_MAX_TTL_S = 300  # hard ceiling on the configurable TTL
 ALGORITHM = "EdDSA"
 REQUIRED_CLAIMS = ("exp", "iat", "nbf", "iss", "aud", "sub", "tenant", "scopes", "jti", "sid")
 
-# Token scopes (the web's vocabulary) -> engine scopes (kalos.portal.auth).
+# Token scopes (the web's vocabulary) -> engine scopes (kalos.api.auth).
 # No implication: `campaigns:write` maps to `write` only, matching the engine's
 # existing semantics where `require_scope` is plain set membership and `write`
 # does not imply `read`. The web mints `campaigns:read` alongside

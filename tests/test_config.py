@@ -7,7 +7,7 @@ import logging
 
 import pytest
 
-from kalos.portal.config import cors_config, cors_origins, log_security_posture
+from kalos.config.settings import cors_config, cors_origins, log_security_posture
 
 
 @pytest.mark.parametrize("raw,expected", [

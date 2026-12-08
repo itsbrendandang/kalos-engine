@@ -11,13 +11,13 @@ import json
 import numpy as np
 import pandas as pd
 import pytest
-from kalos.portal.analysis_parts.trust_gate import (
+
+from kalos.analysis.parts.trust_gate import (
     MIN_ROWS_TO_JUDGE,
     clears_floor,
     label_proposals,
     proposal_trust,
 )
-
 from kalos.core.gates import NOT_APPLICABLE_FEW_NON_PRODUCERS, check_gates
 
 
@@ -72,7 +72,7 @@ def _smooth(n: int = 24, seed: int = 0) -> pd.DataFrame:
 
 
 def test_an_ordinary_learnable_target_can_be_promoted_and_is_trusted():
-    from kalos.portal.analysis import _analyze
+    from kalos.analysis.run import _analyze
 
     r = _analyze(_smooth(24), target="titer")
     assert r["reliability"]["clears_floor"] is True and r["reliability"]["judged"] is True
@@ -84,7 +84,7 @@ def test_an_ordinary_learnable_target_can_be_promoted_and_is_trusted():
 
 
 def test_pure_noise_is_labelled_exploration_or_withheld():
-    from kalos.portal.analysis import _analyze
+    from kalos.analysis.run import _analyze
 
     rng = np.random.default_rng(13)
     df = pd.DataFrame(rng.uniform(0, 1, (20, 3)).round(4), columns=["a", "b", "c"])
@@ -100,7 +100,7 @@ def test_pure_noise_is_labelled_exploration_or_withheld():
 
 
 def test_small_sheet_is_not_judged():
-    from kalos.portal.analysis import _analyze
+    from kalos.analysis.run import _analyze
 
     r = _analyze(_smooth(10, seed=3), target="titer")
     rel = r["reliability"]
@@ -114,9 +114,9 @@ def test_small_sheet_is_not_judged():
 
 def test_cv_topk_scores_the_lowest_runs_when_minimizing():
     """cherry-picked from arch-safe-now 3935dfa (test re-written for this branch)."""
+    from kalos.analysis.run import _analyze
+    from kalos.analysis.setup_settings import analysis_setup, normalize_setup
     from kalos.core.evaluation import top_k_overlap
-    from kalos.portal.analysis import _analyze
-    from kalos.portal.setup_settings import analysis_setup, normalize_setup
 
     df = _smooth(24, seed=5)
     r = _analyze(df, target="titer", setup=analysis_setup(normalize_setup({"goal": "minimize"})))

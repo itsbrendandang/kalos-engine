@@ -14,8 +14,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from kalos.portal import busy, job_worker, jobs
-from kalos.portal.campaign import CampaignStore
+from kalos.campaigns.campaign import CampaignStore
+from kalos.jobs import queue as jobs
+from kalos.jobs import worker as job_worker
+from kalos.runtime import busy
 
 FILENAME = "secret-plant-7.csv"
 TARGET = "lipase_titer"

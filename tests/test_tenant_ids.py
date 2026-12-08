@@ -9,7 +9,7 @@ import json
 
 import pytest
 
-from kalos.portal.auth import (
+from kalos.api.auth import (
     AuthConfigError,
     Authenticator,
     is_valid_tenant_id,
@@ -103,8 +103,8 @@ def test_non_string_or_empty_tenants_are_rejected(tenant, monkeypatch):
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
-from kalos.portal import app as portal  # noqa: E402
-from kalos.portal import campaign as campaign_module  # noqa: E402
+from kalos.api import app as portal  # noqa: E402
+from kalos.campaigns import campaign as campaign_module  # noqa: E402
 
 
 def test_invalid_tenant_config_is_a_500_over_http_never_a_login(monkeypatch):
@@ -179,7 +179,7 @@ def test_similar_tenants_get_separate_cache_files_on_disk(latest_dir):
 
 import inspect  # noqa: E402
 
-from kalos.portal.campaign import CampaignStore  # noqa: E402
+from kalos.campaigns.campaign import CampaignStore  # noqa: E402
 
 _STORE_METHODS = ["seed", "get", "summary", "start", "set_result", "plan_fold",
                   "awaiting_recipes", "commit_fold"]

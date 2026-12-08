@@ -32,7 +32,7 @@ the historical behavior when neither is passed):
   pipeline (`_FeasibilityGate`). See `_FeasibilityGatedLogNEI` below for the
   q-batch composition rule. The POLICY of *when* to gate (is the classifier
   really fit, is the sheet zero-inflated enough, is its CV AUC trustworthy)
-  is decided by the caller (`kalos.portal.analysis._analyze`), not here -
+  is decided by the caller (`kalos.analysis.run._analyze`), not here -
   this module only knows how to compose the acquisition once told to.
 - `constraint_surrogate` + `constraint_floor`: a second outcome (fit as its
   own `Surrogate`, e.g. a purity column) the proposed batch must respect,
@@ -385,7 +385,7 @@ def propose_batch(
     reading as "gated"); a caller that passes an unfitted classifier gets the
     unchanged, ungated acquisition rather than a misleading gate. Whether to
     pass a classifier AT ALL is a policy decision this function does not make
-    (see `kalos.portal.analysis._analyze`'s GATE POLICY) - `None` (the
+    (see `kalos.analysis.run._analyze`'s GATE POLICY) - `None` (the
     default) is byte-identical to the pre-gating behavior.
 
     `constraint_surrogate` + `constraint_floor`, when both given, add a

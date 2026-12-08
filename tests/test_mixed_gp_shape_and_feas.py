@@ -10,6 +10,9 @@ pytest.importorskip("botorch")
 
 import torch
 
+from kalos.analysis.run import _analyze
+from kalos.config.env import ConfigError
+from kalos.config.settings import check_env_settings, feas_onehot_cat_setting
 from kalos.core.feasibility import (
     FeasibilityClassifier,
     feasibility_cv_report,
@@ -18,9 +21,6 @@ from kalos.core.feasibility import (
 from kalos.core.gp_shape import ard_lengthscales, gp_shape_report
 from kalos.core.optimize import _FeasibilityGate, propose
 from kalos.core.surrogate import Surrogate
-from kalos.envconfig import ConfigError
-from kalos.portal.analysis import _analyze
-from kalos.portal.config import check_env_settings, feas_onehot_cat_setting
 
 
 def test_ard_lengthscales_mixed_gp_categorical_first_and_equal_counts():

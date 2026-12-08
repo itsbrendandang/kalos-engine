@@ -2,11 +2,11 @@
 boundaries (goal direction, user bounds, linear constraints, target unit).
 
 Stored in `campaign_settings` (kind ``setup``); validation, hashing and the
-conversion into optimizer arguments live in `kalos.portal.setup_settings`. The
+conversion into optimizer arguments live in `kalos.analysis.setup_settings`. The
 setup takes effect at the NEXT analysis (upload or re-analyze), which records
 the setup hash it used; `settings_in_sync` says whether that is the stored one.
 
-Security rules (the `kalos.portal.campaigns_api` pattern): scope is checked
+Security rules (the `kalos.api.routers.campaigns` pattern): scope is checked
 before the id is looked at (`read` for GET, `write` for PUT); the tenant is
 always `principal.tenant`; malformed, missing and foreign ids give the
 byte-identical `campaign_not_found_response()`; errors never echo caller input

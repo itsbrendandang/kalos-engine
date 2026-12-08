@@ -11,8 +11,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from kalos.portal.analysis import _analyze
-from kalos.portal.setup_settings import analysis_setup, normalize_setup
+from kalos.analysis.run import _analyze
+from kalos.analysis.setup_settings import analysis_setup, normalize_setup
 
 pytestmark = pytest.mark.slow
 

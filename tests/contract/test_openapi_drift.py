@@ -65,8 +65,8 @@ HIDDEN: set[tuple[str, str]] = set()
 
 
 def test_document_lists_exactly_the_served_routes(rendered: str) -> None:
-    from kalos.portal.app import app
-    from kalos.portal.route_scopes import build_manifest
+    from kalos.api.app import app
+    from kalos.api.route_scopes import build_manifest
 
     doc = json.loads(rendered)
     listed = {(m.upper(), p) for p, ops in doc["paths"].items() for m in ops}

@@ -34,7 +34,7 @@ def validation_mode() -> str:
     property. Read at call time, not import time, so a deployment can change it
     without a restart and tests can monkeypatch it.
     """
-    # Fail closed: an unknown value raises (kalos.envconfig) instead of
+    # Fail closed: an unknown value raises (kalos.config.env) instead of
     # silently selecting "warn" (review H3).
     return validation_mode_setting()
 

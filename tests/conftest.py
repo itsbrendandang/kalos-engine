@@ -231,7 +231,7 @@ def _isolated_kalos_state(tmp_path_factory, monkeypatch, _real_state_dir_guard):
     state = tmp_path_factory.mktemp("kalos-state")
     monkeypatch.setenv("KALOS_STATE_DIR", str(state))
     try:
-        from kalos.portal import campaign
+        from kalos.campaigns import campaign
     except ImportError:  # the portal extra is not installed
         campaign = None
     if campaign is not None:
@@ -279,7 +279,7 @@ def shared_analysis():
     cache: dict[tuple, dict] = {}
 
     def run(df, target=None, **kwargs) -> dict:
-        from kalos.portal.analysis import _analyze
+        from kalos.analysis.run import _analyze
 
         key = (_frame_key(df), target, repr(sorted(kwargs.items())))
         if key not in cache:

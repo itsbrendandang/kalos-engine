@@ -3,7 +3,7 @@
 BENCHMARK.md proved plain BO loses to random search on zero-inflated titers
 (~21% non-producers), and that feasibility-gated EI fixes it - but, until this
 change, only inside `kalos/bench/pool.py`'s discrete candidate-pool re-ranking.
-The production path (`kalos.portal.analysis._analyze` -> `kalos.core.optimize.
+The production path (`kalos.analysis.run._analyze` -> `kalos.core.optimize.
 propose`, using continuous `optimize_acqf`) never gated at all.
 
 This file covers three layers:
@@ -33,7 +33,8 @@ pytest.importorskip("botorch")
 import torch
 from botorch.acquisition.logei import qLogNoisyExpectedImprovement
 
-import kalos.portal.analysis as analysis_mod
+import kalos.analysis.run as analysis_mod
+from kalos.analysis.run import GATE_MIN_N_INFEASIBLE, _analyze
 from kalos.core.feasibility import FeasibilityClassifier, feasible_labels
 from kalos.core.optimize import (
     _FeasibilityGate,
@@ -41,7 +42,6 @@ from kalos.core.optimize import (
     propose,
 )
 from kalos.core.surrogate import Surrogate
-from kalos.portal.analysis import GATE_MIN_N_INFEASIBLE, _analyze
 
 
 def _zero_inflated_sheet(seed: int = 42, n: int = 100) -> pd.DataFrame:

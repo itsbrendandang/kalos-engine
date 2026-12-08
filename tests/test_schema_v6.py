@@ -4,7 +4,7 @@ Covers the v5 -> v6 upgrade on a realistic v5 database (every existing row kept,
 a verified `pre-v6` backup taken), the table constraints and append-only triggers,
 the v6 -> v5 rollback (both tables renamed aside with their rows; a re-upgrade
 creates fresh tables and never collides with the renamed ones), the plan text,
-the shape check, and the tenant isolation of `kalos.portal.campaign_settings`.
+the shape check, and the tenant isolation of `kalos.campaigns.campaign_settings`.
 """
 from __future__ import annotations
 
@@ -17,8 +17,9 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from kalos.portal import campaign_settings, migrate
-from kalos.portal.campaign import CampaignArchived, CampaignNotFound, CampaignStore
+from kalos.campaigns import campaign_settings
+from kalos.campaigns.campaign import CampaignArchived, CampaignNotFound, CampaignStore
+from kalos.storage import migrate
 
 RECIPE = {"recipe": {"Methanol": 2.0, "pH": 6.0}, "pred": 1.0, "std": 0.1, "mode": "explore", "reason": "x"}
 _V6_TABLES = {"campaign_settings", "gate_decisions"}

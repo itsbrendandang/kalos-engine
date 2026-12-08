@@ -82,7 +82,7 @@ from kalos.domains import BIOPROCESS_PROFILE, ColumnRoles, DomainProfile
 from kalos.ingest.uploads import MAX_FIT_ROWS
 
 # Re-exported: each name below was defined in this module before the split into
-# `kalos.portal.analysis_parts`; callers and tests keep importing it from here.
+# `kalos.analysis.parts`; callers and tests keep importing it from here.
 __all__ = [
     "ANALYZE_SEED", "AUTO_CATEGORICAL_MAX_LEVELS", "CONFORMAL_ALPHA", "CONSTRAINT_MIN_ROWS",
     "CV_N_REPEATS", "CV_TOPK_K", "DRIVER_FDR_Q", "DRIVER_TOP_K", "GATE_MIN_N_INFEASIBLE",
@@ -98,7 +98,7 @@ __all__ = [
 
 # NOTE: `kalos.core.evaluation`, `kalos.core.optimize`, `kalos.core.surrogate`,
 # and `torch` are intentionally NOT imported at module level here or in
-# `kalos.analysis.stages.*` so importing `kalos.portal.analysis` stays torch-free.
+# `kalos.analysis.stages.*` so importing `kalos.analysis.run` stays torch-free.
 PROPOSAL_FIT_RESTARTS = 3
 
 

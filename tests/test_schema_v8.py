@@ -21,9 +21,9 @@ from pathlib import Path
 
 import pytest
 
-from kalos.portal import migrate
-from kalos.portal.campaign import CampaignStore
-from kalos.portal.prediction_history import prediction_columns, sha256_text
+from kalos.campaigns.campaign import CampaignStore
+from kalos.campaigns.prediction_history import prediction_columns, sha256_text
+from kalos.storage import migrate
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "portal_v7.db"
 _REPO = Path(__file__).resolve().parents[1]
@@ -268,7 +268,7 @@ def test_extraction_copies_values_and_caveats_verbatim():
 
 
 def test_the_migration_does_not_import_campaign_code():
-    """R03: storage must not import kalos.portal.prediction_history (campaigns)."""
+    """R03: storage must not import kalos.campaigns.prediction_history (campaigns)."""
     source = (_REPO / "kalos" / "portal" / "migrate.py").read_text()
     assert "prediction_history" not in source.replace("prediction_history.py", "")
 

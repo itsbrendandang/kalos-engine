@@ -22,8 +22,8 @@ pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient
 
-from kalos.portal import busy
-from kalos.portal.busy import AnalysisBusy, run_exclusively
+from kalos.runtime import busy
+from kalos.runtime.busy import AnalysisBusy, run_exclusively
 
 
 def test_slot_serializes_and_releases_in_the_worker():
@@ -78,7 +78,7 @@ def test_api_run_returns_503_with_retry_after_while_slot_held(tmp_path, monkeypa
     the slot, POST /api/run answers 503 + Retry-After + the JSON error
     envelope the frontend parses - it does not queue, block, or 500."""
     monkeypatch.setenv("KALOS_STATE_DIR", str(tmp_path))
-    from kalos.portal.app import app
+    from kalos.api.app import app
 
     client = TestClient(app)
     started = threading.Event()
@@ -121,7 +121,7 @@ def test_demo_route_cancelled_before_its_task_starts_releases_slot():
     import asyncio
     from types import SimpleNamespace
 
-    from kalos.portal import app as appmod
+    from kalos.api import app as appmod
 
     busy.reset_limiter(total=1, per_tenant=1)
     ran: list[int] = []

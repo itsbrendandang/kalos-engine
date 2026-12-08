@@ -23,8 +23,8 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from kalos.portal import campaign_settings, clone_registry, migrate
-from kalos.portal.campaign import (
+from kalos.campaigns import campaign_settings, clone_registry
+from kalos.campaigns.campaign import (
     CampaignArchived,
     CampaignConflict,
     CampaignError,
@@ -32,6 +32,7 @@ from kalos.portal.campaign import (
     CampaignStore,
     _campaigns_table_is_compatible,
 )
+from kalos.storage import migrate
 
 # --- fixtures / helpers ------------------------------------------------------ #
 
@@ -614,7 +615,7 @@ def _sql_strings(source: str) -> list[str]:
 @pytest.mark.parametrize(
     ("module_name", "min_statements"),
     [("kalos.storage.campaign_repo", 10), ("kalos.campaigns.campaign", 0),
-     ("kalos.portal.campaign_settings", 2), ("kalos.portal.clone_registry", 8)],
+     ("kalos.campaigns.campaign_settings", 2), ("kalos.campaigns.clone_registry", 8)],
 )
 def test_store_source_never_queries_a_tenant_table_without_tenant(module_name, min_statements):
     import importlib
@@ -702,9 +703,9 @@ def test_racing_commits_of_one_plan_commit_exactly_once(tmp_path):
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
-from kalos.portal import app as portal_module  # noqa: E402
-from kalos.portal import campaign as campaign_module  # noqa: E402
-from kalos.portal.campaign import get_campaign_store  # noqa: E402
+from kalos.api import app as portal_module  # noqa: E402
+from kalos.campaigns import campaign as campaign_module  # noqa: E402
+from kalos.campaigns.campaign import get_campaign_store  # noqa: E402
 
 
 @pytest.fixture

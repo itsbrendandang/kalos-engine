@@ -220,7 +220,7 @@ def test_providers_route_returns_all(monkeypatch):
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
-    from kalos.portal.app import app
+    from kalos.api.app import app
 
     secret = "sk-ant-route-should-never-leak-this-99999"
     monkeypatch.setenv("ANTHROPIC_API_KEY", secret)

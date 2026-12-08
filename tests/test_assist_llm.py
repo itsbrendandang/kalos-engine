@@ -10,7 +10,7 @@ from kalos.assist.llm import (
     get_chat_model,
     model_info,
 )
-from kalos.envconfig import ConfigError
+from kalos.config.env import ConfigError
 
 
 @pytest.fixture(autouse=True)

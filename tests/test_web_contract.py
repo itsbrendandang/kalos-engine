@@ -25,7 +25,7 @@ pytest.importorskip("fastapi")
 
 from fastapi.testclient import TestClient  # noqa: E402
 
-from kalos.portal.app import app  # noqa: E402
+from kalos.api.app import app  # noqa: E402
 
 # Top-level keys kalos-web's AnalyzeResult / PopulatedResult read. Derived from
 # lib/api.ts; see that file for the per-field documentation and version rules.
@@ -84,7 +84,7 @@ def analyze_response(tmp_path_factory) -> dict:
     Module-scoped fixtures run before conftest's function-scoped isolation, so
     this one pins its own `KALOS_STATE_DIR` and store singleton (restored on
     exit) instead of reaching whatever `get_campaign_store()` would build."""
-    from kalos.portal import campaign
+    from kalos.campaigns import campaign
 
     state = tmp_path_factory.mktemp("web-contract-state")
     with pytest.MonkeyPatch.context() as mp:
@@ -308,7 +308,7 @@ def test_clone_fields_and_routes_the_web_renders() -> None:
 def test_review_contract(assist_env, monkeypatch):  # noqa: F811 - imported pytest fixture
     client, _, _ = assist_env
     monkeypatch.setenv("KALOS_ASSIST_ASK_PER_MINUTE", "0")
-    monkeypatch.setattr("kalos.assist.routes.AssistIndex.search", lambda *a, **kw: [])
+    monkeypatch.setattr("kalos.api.routers.assist.AssistIndex.search", lambda *a, **kw: [])
     response = client.post("/api/assist/review", headers=H("a-read"), json={})
     assert response.status_code == 200
     body = response.json()

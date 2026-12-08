@@ -6,7 +6,7 @@ or `KALOS_ENV=prod` would otherwise silently select the permissive side of the
 setting, which is exactly the failure a startup check exists to stop.
 
 Unset and empty mean "use the default", matching the sizing knobs elsewhere
-(`kalos.portal.uploads`): compose and k8s templates pass `NAME=${NAME:-}`.
+(`kalos.ingest.uploads`): compose and k8s templates pass `NAME=${NAME:-}`.
 
 This module is stdlib-only and import-light on purpose: `kalos.normalize` and
 `kalos.portal` both read settings through it.

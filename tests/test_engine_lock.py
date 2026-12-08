@@ -7,8 +7,8 @@ import sys
 
 import pytest
 
-from kalos.portal import __main__ as portal_main
-from kalos.portal import engine_lock
+from kalos.api import __main__ as portal_main
+from kalos.runtime import engine_lock
 
 
 def test_second_acquire_on_the_same_state_dir_is_refused(tmp_path):
@@ -40,7 +40,7 @@ def test_lock_is_held_across_processes(tmp_path):
     """A real second process is refused while this one holds the lock."""
     holder = engine_lock.acquire_engine_lock(tmp_path)
     try:
-        code = ("import sys; from pathlib import Path; from kalos.portal import engine_lock\n"
+        code = ("import sys; from pathlib import Path; from kalos.runtime import engine_lock\n"
                 "try:\n    engine_lock.acquire_engine_lock(Path(sys.argv[1]))\n"
                 "except engine_lock.EngineLockHeld:\n    print('HELD')\n")
         out = subprocess.run([sys.executable, "-c", code, str(tmp_path)],
@@ -143,7 +143,7 @@ def test_module_imports_and_refuses_cleanly_without_fcntl(tmp_path):
     without it can import the module and gets a clear refusal."""
     code = ("import sys; sys.modules['fcntl'] = None\n"
             "from pathlib import Path\n"
-            "from kalos.portal import engine_lock\n"
+            "from kalos.runtime import engine_lock\n"
             "try:\n    engine_lock.acquire_engine_lock(Path(sys.argv[1]))\n"
             "except engine_lock.EngineLockUnsupported as e:\n    print('UNSUPPORTED', 'POSIX' in str(e))\n")
     out = subprocess.run([sys.executable, "-c", code, str(tmp_path)],
@@ -161,7 +161,7 @@ def test_sigkilled_holder_releases_the_lock_for_the_next_engine(tmp_path):
     its dead pid in it. The kernel released the flock, so the next engine starts."""
     import signal
 
-    code = ("import sys; from pathlib import Path; from kalos.portal import engine_lock\n"
+    code = ("import sys; from pathlib import Path; from kalos.runtime import engine_lock\n"
             "held = engine_lock.acquire_engine_lock(Path(sys.argv[1]))  # keep the handle\n"
             "print('LOCKED', flush=True)\n"
             "import time; time.sleep(600)\n")

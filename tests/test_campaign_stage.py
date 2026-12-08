@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from kalos.portal.campaign_stage import STAGES, derive_stage
+from kalos.campaigns.campaign_stage import STAGES, derive_stage
 
 
 def _summary(round_: int = 0, *, awaiting: int = 0, measured: int = 0) -> dict[str, Any]:

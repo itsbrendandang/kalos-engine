@@ -122,7 +122,7 @@ def forwarded_setup_doc(
 def with_campaign_setup(
     analyze: Any, store: Any, *, tenant: str, campaign_id: str | None
 ) -> Any:
-    """`analyze` (None = `kalos.portal.analysis._analyze`) bound to the campaign's
+    """`analyze` (None = `kalos.analysis.run._analyze`) bound to the campaign's
     setup, or `analyze` unchanged when the campaign has no stored setup."""
     setup = setup_for_analysis(store, tenant=tenant, campaign_id=campaign_id)
     if setup is None:

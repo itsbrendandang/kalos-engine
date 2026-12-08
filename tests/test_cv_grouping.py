@@ -1,6 +1,6 @@
 """F05: cross-validation that cannot leak across replicates, batches, rounds or scales.
 
-Fast unit tests on `kalos.portal.analysis_parts.cv_grouping` and the campaign
+Fast unit tests on `kalos.analysis.parts.cv_grouping` and the campaign
 round index, plus integration checks through `_analyze` on the audit's two
 leak scenarios (batch offsets with a text batch column; as-run replicates).
 """
@@ -9,7 +9,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
-from kalos.portal.analysis_parts.cv_grouping import (
+
+from kalos.analysis.parts.cv_grouping import (
     NEAR_DUPLICATE_TOL,
     is_batch_like,
     is_scale_like,
@@ -246,7 +247,7 @@ def test_a_full_coverage_candidate_without_an_interval_does_not_bind():
 @pytest.mark.parametrize("raw,expected", [(None, True), ("", True), ("1", True), ("On", True), ("off", False),
                                           ("0", False), ("False", False)])
 def test_strict_candidates_runtime_switch(monkeypatch, raw, expected):
-    from kalos.portal.analysis_parts.cv_grouping import (
+    from kalos.analysis.parts.cv_grouping import (
         STRICT_CANDIDATES_ENV,
         strict_candidates_default,
     )
@@ -259,7 +260,7 @@ def test_strict_candidates_runtime_switch(monkeypatch, raw, expected):
 
 
 def test_campaign_fold_carries_the_round_index():
-    from kalos.portal.campaign import base_row_rounds
+    from kalos.campaigns.campaign import base_row_rounds
 
     state = {"base_rows": [{}] * 9, "round": 2,
              "history": [{"round": 0, "n_base": 4}, {"round": 1, "n_base": 7}, {"round": 2, "n_base": 9}]}
@@ -287,7 +288,7 @@ def _batch_sheet(seed: int, *, numeric: bool = False) -> pd.DataFrame:
 
 @pytest.mark.parametrize("numeric", [False, True])
 def test_batch_column_is_a_cv_group_not_a_setpoint(numeric):
-    from kalos.portal.analysis import _analyze
+    from kalos.analysis.run import _analyze
 
     r = _analyze(_batch_sheet(3, numeric=numeric), target="titer")
     assert "batch" not in r["features"]
@@ -304,7 +305,7 @@ def test_batch_column_is_a_cv_group_not_a_setpoint(numeric):
 
 
 def test_jittered_replicates_are_held_out_together():
-    from kalos.portal.analysis import _analyze
+    from kalos.analysis.run import _analyze
 
     rng = np.random.default_rng(4)
     base = rng.uniform(0, 1, (15, 3))
@@ -319,7 +320,7 @@ def test_jittered_replicates_are_held_out_together():
 
 
 def test_plan_fold_attaches_rounds_through_two_folds(tmp_path):
-    from kalos.portal.campaign import CampaignStore
+    from kalos.campaigns.campaign import CampaignStore
 
     store = CampaignStore(tmp_path)
     base = pd.DataFrame({"pH": [6.0, 6.5, 7.0, 7.5], "titer": [1.0, 2.0, 3.0, 2.5]})
@@ -335,13 +336,12 @@ def test_plan_fold_attaches_rounds_through_two_folds(tmp_path):
 
 
 def test_strict_candidates_typo_is_refused(monkeypatch):
-    from kalos.portal.analysis_parts.cv_grouping import (
+    from kalos.analysis.parts.cv_grouping import (
         STRICT_CANDIDATES_ENV,
         strict_candidates_default,
     )
-
-    from kalos.envconfig import ConfigError
-    from kalos.portal.config import check_env_settings
+    from kalos.config.env import ConfigError
+    from kalos.config.settings import check_env_settings
 
     monkeypatch.setenv(STRICT_CANDIDATES_ENV, "flase")
     with pytest.raises(ConfigError, match=STRICT_CANDIDATES_ENV):

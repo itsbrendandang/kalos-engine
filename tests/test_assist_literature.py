@@ -8,7 +8,7 @@ import pytest
 
 from kalos.assist.chat import LITERATURE_NOTE, Labelled, build_prompt, check_answer
 from kalos.assist.index import AssistIndex, Chunk, Hit, literature_chunks
-from kalos.portal.campaign import CampaignStore
+from kalos.campaigns.campaign import CampaignStore
 
 GUIDE = {"step": "Record a result for every started run.", "why": "", "why_it_matters": ""}
 

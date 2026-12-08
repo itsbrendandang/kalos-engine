@@ -12,14 +12,14 @@ import sys
 
 import pytest
 
-from kalos.envconfig import ConfigError, env_enum, env_int
-from kalos.normalize.config import load_config
-from kalos.portal.analysis import validation_mode
-from kalos.portal.config import (
+from kalos.analysis.run import validation_mode
+from kalos.config.env import ConfigError, env_enum, env_int
+from kalos.config.settings import (
     ProductionConfigError,
     check_env_settings,
     deployment_env,
 )
+from kalos.normalize.config import load_config
 
 
 @pytest.fixture(autouse=True)

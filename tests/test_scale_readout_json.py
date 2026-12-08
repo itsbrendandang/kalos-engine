@@ -22,11 +22,11 @@ import pytest
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
-from kalos.portal import scale_routes
-from kalos.portal.app import UPLOAD_PATHS, app, get_campaign_store
-from kalos.portal.auth import READ, WRITE
-from kalos.portal.busy import AnalysisBusy
-from kalos.portal.campaign import CampaignStore
+from kalos.api.app import UPLOAD_PATHS, app, get_campaign_store
+from kalos.api.auth import READ, WRITE
+from kalos.api.routers import scale as scale_routes
+from kalos.campaigns.campaign import CampaignStore
+from kalos.runtime.busy import AnalysisBusy
 from kalos.scale.readout import (
     ALPHA,
     DIVERGENCE_RULE,

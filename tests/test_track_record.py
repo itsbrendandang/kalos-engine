@@ -26,13 +26,17 @@ import pytest
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
-from kalos.portal import app as portal_module
-from kalos.portal import campaign as campaign_module
-from kalos.portal import migrate
-from kalos.portal.app import app
-from kalos.portal.campaign import CampaignStore, get_campaign_store
-from kalos.portal.history_api import MAX_ROW_ID
-from kalos.portal.track_record import CAVEAT_NOT_RECORDED, MIN_JUDGED_N, wilson_interval
+from kalos.api import app as portal_module
+from kalos.api.app import app
+from kalos.api.routers.history import MAX_ROW_ID
+from kalos.campaigns import campaign as campaign_module
+from kalos.campaigns.campaign import CampaignStore, get_campaign_store
+from kalos.campaigns.track_record import (
+    CAVEAT_NOT_RECORDED,
+    MIN_JUDGED_N,
+    wilson_interval,
+)
+from kalos.storage import migrate
 
 
 def _sha(t: str) -> str:

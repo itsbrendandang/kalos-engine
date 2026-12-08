@@ -17,8 +17,8 @@ import pytest
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
-from kalos.portal.app import app, get_campaign_store
-from kalos.portal.campaign import CampaignStore
+from kalos.api.app import app, get_campaign_store
+from kalos.campaigns.campaign import CampaignStore
 
 
 @pytest.fixture
@@ -135,7 +135,7 @@ def test_healthz_is_an_async_handler():
     behind upload/reanalyze work; liveness must answer from the event loop."""
     import inspect
 
-    from kalos.portal import app as portal
+    from kalos.api import app as portal
 
     assert inspect.iscoroutinefunction(portal.healthz)
 

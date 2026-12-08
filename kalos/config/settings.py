@@ -3,7 +3,7 @@
 Centralizes the security-relevant configuration read from the environment so the
 running posture is explicit, testable, and logged once at startup rather than
 scattered across the app. Today that is the CORS origin policy; secrets (auth
-tokens) are read in `kalos.portal.auth`.
+tokens) are read in `kalos.api.auth`.
 
 Backward compatible: with nothing configured the portal keeps its permissive
 localhost CORS (dev/pilot). Setting `KALOS_CORS_ORIGINS` switches to an explicit
@@ -85,7 +85,7 @@ def deployment_env() -> str:
 
 def validation_mode_setting() -> str:
     """`KALOS_VALIDATION_MODE`: `warn` (default) or `strict`. Unknown values raise
-    `ConfigError` (fail closed; see kalos.envconfig)."""
+    `ConfigError` (fail closed; see kalos.config.env)."""
     return env_enum(VALIDATION_MODE_VAR, VALIDATION_MODES, "warn")
 
 

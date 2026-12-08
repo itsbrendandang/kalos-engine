@@ -18,11 +18,11 @@ import pytest
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
-from kalos.portal import app as portal_module
-from kalos.portal import campaign as campaign_module
-from kalos.portal import run_record
-from kalos.portal.app import app
-from kalos.portal.campaign import CampaignStore, get_campaign_store
+from kalos.analysis import run_record
+from kalos.api import app as portal_module
+from kalos.api.app import app
+from kalos.campaigns import campaign as campaign_module
+from kalos.campaigns.campaign import CampaignStore, get_campaign_store
 
 
 def _df(n: int = 8, seed: int = 0) -> pd.DataFrame:

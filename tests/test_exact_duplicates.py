@@ -51,7 +51,7 @@ def test_heteroscedasticity_report_ignores_exact_copies():
 
 def test_the_engine_reports_no_noise_for_a_sheet_of_pasted_rows():
     pytest.importorskip("torch")
-    from kalos.portal.analysis import _analyze
+    from kalos.analysis.run import _analyze
 
     rng = np.random.default_rng(5)
     ph = rng.uniform(6.0, 7.5, 12).round(3)

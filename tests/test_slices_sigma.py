@@ -13,8 +13,9 @@ from statistics import NormalDist
 import numpy as np
 import pandas as pd
 import pytest
-from kalos.portal.analysis_parts.anonymize import _anonymize_result
-from kalos.portal.analysis_parts.slices import (
+
+from kalos.analysis.parts.anonymize import _anonymize_result
+from kalos.analysis.parts.slices import (
     SLICE_COVERAGE,
     SLICE_N_POINTS,
     compute_slices,
@@ -137,8 +138,8 @@ def _sheet() -> pd.DataFrame:
 
 def _analyze_once(anonymize: bool) -> dict:
     pytest.importorskip("torch")
+    from kalos.analysis.run import _analyze
     from kalos.domains import ColumnRoles
-    from kalos.portal.analysis import _analyze
 
     roles = ColumnRoles.from_dict({
         "target": "lipase_titer", "features": ["Methanol", "pH", "Temp"],

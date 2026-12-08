@@ -1,6 +1,6 @@
 """Kalos portal - `POST /api/scale/readout`: the Scale-Up Readout (D5/D6 in
 the design's decision ledger). A stateless multipart endpoint mirroring the
-router pattern in `kalos.portal.campaign_routes` / `kalos.portal.experiments`:
+router pattern in `kalos.api.routers.campaign_routes` / `kalos.portal.experiments`:
 upload a multi-scale run sheet plus a target JSON, get back a single
 self-contained HTML page (print CSS, one page) with the prediction,
 interval, baseline comparison, and provenance - or a 422 naming the failed

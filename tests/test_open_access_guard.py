@@ -1,14 +1,14 @@
 """An unauthenticated portal must not serve callers off the box.
 
 With no tokens provisioned every request resolves to an anonymous read+write
-principal on the `default` tenant (`kalos.portal.auth`). Binding that to a
+principal on the `default` tenant (`kalos.api.auth`). Binding that to a
 non-loopback interface publishes upload, analysis and campaign mutation to anyone
 who can route to the host, and until now the only guard was a startup WARNING.
 
 Two layers, because either alone is insufficient:
 
   - `assert_safe_exposure`, called from `python -m kalos.portal`, fails fast with an
-    actionable message. It is bypassed entirely by `uvicorn kalos.portal.app:app
+    actionable message. It is bypassed entirely by `uvicorn kalos.api.app:app
     --host 0.0.0.0`, which is what a real deployment does.
   - a peer-address guard in the app, which cannot be bypassed by choosing a
     different entrypoint, because it keys off who is actually calling.
@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import pytest
 
-from kalos.portal.config import (
+from kalos.config.settings import (
     InsecureBindError,
     assert_safe_exposure,
     is_local_client,
@@ -31,8 +31,8 @@ from kalos.portal.config import (
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
-from kalos.portal.app import app
-from kalos.portal.auth import get_authenticator
+from kalos.api.app import app
+from kalos.api.auth import get_authenticator
 
 
 @pytest.fixture(autouse=True)
@@ -261,7 +261,7 @@ def test_the_dev_cors_regex_admits_only_loopback_origins():
     """Pinning the claim the decision above rests on."""
     import re
 
-    from kalos.portal.config import _DEV_ORIGIN_REGEX, cors_config
+    from kalos.config.settings import _DEV_ORIGIN_REGEX, cors_config
 
     pattern = re.compile(_DEV_ORIGIN_REGEX)
     assert pattern.fullmatch("http://localhost:3000")

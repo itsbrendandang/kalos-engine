@@ -12,8 +12,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 import pytest
-from kalos.portal.analysis_parts.columns import is_outcome_name, name_inferred_outputs
 
+from kalos.analysis.parts.columns import is_outcome_name, name_inferred_outputs
 from kalos.domains import BIOPROCESS_PROFILE
 
 
@@ -61,7 +61,7 @@ def test_name_inferred_outputs_are_listed_with_a_reason() -> None:
 
 
 def test_production_phase_setpoint_is_kept_and_every_exclusion_is_explained() -> None:
-    from kalos.portal.analysis import _analyze
+    from kalos.analysis.run import _analyze
 
     out = _analyze(_sheet(), "titer_g_L")
     assert "pH_production" in out["features"] and "temp_production_C" in out["features"]

@@ -30,7 +30,7 @@ from kalos.core.drivers import benjamini_hochberg
 pytest.importorskip("fastapi")
 pytest.importorskip("torch")
 
-from kalos.portal.analysis import (
+from kalos.analysis.run import (
     CONFORMAL_ALPHA,
     DRIVER_FDR_Q,
     DRIVER_TOP_K,

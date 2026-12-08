@@ -11,8 +11,9 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from kalos.analysis import pipeline
 from kalos.data.anonymizer import _hash
-from kalos.portal import pipeline, uploads
+from kalos.ingest import uploads
 
 USED = "Patient 12 log"
 OTHER = "Tank 3 raw"

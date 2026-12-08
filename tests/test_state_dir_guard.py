@@ -34,7 +34,7 @@ def test_guard_refuses_open_mkdir_and_sqlite_under_home_state(real_state_guard):
 
 def test_guard_refuses_a_campaign_store_at_the_home_default(real_state_guard, monkeypatch):
     """The exact E-B1 failure: a store built with KALOS_STATE_DIR unset."""
-    from kalos.portal import campaign
+    from kalos.campaigns import campaign
 
     monkeypatch.delenv("KALOS_STATE_DIR")
     with (

@@ -25,7 +25,7 @@ Two kinds of bearer token are accepted (docs/ENGINE_TOKEN.md):
 - **Engine tokens (JWT).** A bearer token with exactly two dots is a compact
   JWS and takes the JWT branch: an EdDSA token minted per request by kalos-web
   for a signed-in user, verified against the public keys in
-  `KALOS_JWT_PUBLIC_KEYS_FILE` (`kalos.portal.jwt_auth`).
+  `KALOS_JWT_PUBLIC_KEYS_FILE` (`kalos.api.jwt_auth`).
 - **Static tokens.** Anything else (a `secrets.token_urlsafe` value has no
   dots) is hashed and matched against the provisioned records, as before. In
   `KALOS_ENV=production` static records are for service accounts only
@@ -287,7 +287,7 @@ class Authenticator:
     def has_auth_source(self) -> bool:
         """Whether at least one credential could actually authenticate: a static
         record, or a JWT public key. This is what production requires at startup
-        and at runtime (see `kalos.portal.app`). Raises on bad config."""
+        and at runtime (see `kalos.api.app`). Raises on bad config."""
         # Validate the key file FIRST and unconditionally: a broken JWKS must
         # fail closed even when static records alone would satisfy the check.
         key_count = self.jwt_key_count()

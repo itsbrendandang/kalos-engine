@@ -7,15 +7,15 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
-from kalos.portal.analysis_parts.cv_grouping import leak_free_cv
 from scipy.stats import spearmanr
 
-from kalos.core.replicates import aggregate_replicates
-from kalos.portal.viz_utils import (
+from kalos.analysis.parts.cv_grouping import leak_free_cv
+from kalos.analysis.viz_utils import (
     _correlation_spearman,
     _embedding_pca,
     _response_surface_gp,
 )
+from kalos.core.replicates import aggregate_replicates
 
 
 def test_response_surface_gp_batched_matches_single_row_exactly() -> None:
@@ -144,7 +144,7 @@ def test_correlation_spearman_recipe_averaged_with_groups_and_backward_compat() 
 
 def test_explain_passes_recipe_key_to_correlation_spearman() -> None:
     pytest.importorskip("botorch")
-    from kalos.portal.analysis import _analyze
+    from kalos.analysis.run import _analyze
 
     rng = np.random.default_rng(5)
     recipes = rng.uniform(0.0, 5.0, size=(8, 2))
@@ -253,7 +253,7 @@ def test_parallel_oof_and_grouped_cv_report_match_sequential() -> None:
 
 def test_operating_ranges_replicate_aware_conditioning_and_cache(tmp_path: Path) -> None:
     pytest.importorskip("botorch")
-    from kalos.portal.operating_ranges import NotComputed, build_plan, fit_and_score
+    from kalos.analysis.operating_ranges import NotComputed, build_plan, fit_and_score
 
     rng = np.random.default_rng(12)
     recipes = rng.uniform(0.0, 10.0, size=(12, 2))

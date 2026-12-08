@@ -18,8 +18,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from kalos.portal.app import app
-from kalos.portal.route_scopes import build_manifest
+from kalos.api.app import app
+from kalos.api.route_scopes import build_manifest
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "docs" / "route-scopes.json"

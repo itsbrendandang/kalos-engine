@@ -6,7 +6,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from kalos.portal.setup_settings import (
+from kalos.analysis.setup_settings import (
     DEFAULT_SETUP,
     DEFAULT_SETUP_HASH,
     SetupInvalid,

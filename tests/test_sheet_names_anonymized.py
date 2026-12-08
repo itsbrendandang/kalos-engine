@@ -13,8 +13,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from kalos.portal import pipeline
-from kalos.portal.uploads import UploadRejected
+from kalos.analysis import pipeline
+from kalos.ingest.uploads import UploadRejected
 
 USED = "Patient 12 log"
 OTHER = "Tank 3 raw"

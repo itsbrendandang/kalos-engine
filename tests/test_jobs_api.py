@@ -26,14 +26,17 @@ import pytest
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
-from kalos.portal import app as portal_module
-from kalos.portal import busy, job_worker, jobs, jobs_api
-from kalos.portal import campaign as campaign_module
-from kalos.portal.app import app
-from kalos.portal.auth import Principal
-from kalos.portal.campaign import CampaignStore, get_campaign_store
-from kalos.portal.job_runner import JobRunner, ThreadWorker
-from kalos.portal.uploads import MAX_UPLOAD_BYTES
+from kalos.api import app as portal_module
+from kalos.api.app import app
+from kalos.api.auth import Principal
+from kalos.api.routers import jobs as jobs_api
+from kalos.campaigns import campaign as campaign_module
+from kalos.campaigns.campaign import CampaignStore, get_campaign_store
+from kalos.ingest.uploads import MAX_UPLOAD_BYTES
+from kalos.jobs import queue as jobs
+from kalos.jobs import worker as job_worker
+from kalos.jobs.runner import JobRunner, ThreadWorker
+from kalos.runtime import busy
 
 
 def _sha(t: str) -> str:
@@ -501,7 +504,7 @@ def test_each_tenants_job_publishes_only_into_its_own_campaign(env):
 
 
 def test_lifespan_starts_and_stops_the_runner_unless_disabled(env, monkeypatch):
-    from kalos.portal import job_runner
+    from kalos.jobs import runner as job_runner
 
     _tc, _store = env
     with TestClient(app):
@@ -517,7 +520,7 @@ def test_lifespan_starts_and_stops_the_runner_unless_disabled(env, monkeypatch):
 def test_lifespan_refuses_to_boot_when_another_process_runs_the_jobs(env):
     """A refused runner fails the boot: job submissions would otherwise be accepted
     by this engine and never be run."""
-    from kalos.portal import job_runner
+    from kalos.jobs import runner as job_runner
 
     _tc, store = env
     lock = store.state_dir / job_runner.RUNNER_LOCK_NAME
@@ -657,7 +660,7 @@ def test_several_worker_processes_stop_the_portal_at_startup_with_a_nonzero_exit
 def test_readyz_is_503_when_jobs_are_expected_but_the_runner_did_not_start(env, monkeypatch):
     """D2: a server (the lifespan ran) with jobs enabled and no running scheduler is not
     ready: its job submissions would never run. The reason is fixed text."""
-    from kalos.portal import job_runner
+    from kalos.jobs import runner as job_runner
 
     _tc, _store = env
 

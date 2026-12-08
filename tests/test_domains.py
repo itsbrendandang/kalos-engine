@@ -119,7 +119,7 @@ def test_mixed_surrogate_fit_and_propose_picks_favorable_level():
 
 @pytest.mark.slow
 def test_analyze_declared_roles_mixed_end_to_end():
-    from kalos.portal.analysis import _analyze
+    from kalos.analysis.run import _analyze
 
     df = _mixed_sheet()
     roles = ColumnRoles(
@@ -152,7 +152,7 @@ def test_analyze_declared_roles_mixed_end_to_end():
 def test_declared_role_typo_raises_not_silently_dropped():
     # A declared feature/categorical/group name that does not match a header must
     # fail loudly - silently dropping it would tell the client it was honored.
-    from kalos.portal.analysis import _analyze
+    from kalos.analysis.run import _analyze
 
     df = _mixed_sheet(n=20)
     roles = ColumnRoles(target="adhesion", features=("cure_temp", "cure_tmp"))  # typo
@@ -163,7 +163,7 @@ def test_declared_role_typo_raises_not_silently_dropped():
 def test_declared_non_numeric_feature_reported_honestly():
     # A column declared as a continuous feature but holding text (the caller forgot
     # to mark it categorical) is reported as dropped_non_numeric, not dropped_sparse.
-    from kalos.portal.analysis import _analyze
+    from kalos.analysis.run import _analyze
 
     df = _mixed_sheet(n=30)
     roles = ColumnRoles(
@@ -179,7 +179,7 @@ def test_declared_non_numeric_feature_reported_honestly():
 def test_analyze_bioprocess_inference_unchanged_by_default():
     # With no declared roles the default (bioprocess) profile picks the titer
     # target and excludes other measured outputs - identical to the legacy path.
-    from kalos.portal.analysis import _analyze
+    from kalos.analysis.run import _analyze
 
     rng = np.random.default_rng(0)
     n = 40
@@ -207,7 +207,7 @@ def test_analyze_bioprocess_inference_unchanged_by_default():
 def test_declared_id_categorical_group_typos_all_raise():
     # The unknown-name guard covers every declared list, including ids - a typo'd
     # id must raise, not silently leave the real id in as a feature.
-    from kalos.portal.analysis import _analyze
+    from kalos.analysis.run import _analyze
 
     df = _mixed_sheet(n=20)
     for roles in (
@@ -221,7 +221,7 @@ def test_declared_id_categorical_group_typos_all_raise():
 
 def test_target_cannot_also_be_id_or_categorical():
     # A self-contradictory schema is a caller error, raised - not silently resolved.
-    from kalos.portal.analysis import _analyze
+    from kalos.analysis.run import _analyze
 
     df = _mixed_sheet(n=20)
     with pytest.raises(ValueError, match="cannot also be"):
@@ -235,7 +235,7 @@ def test_declared_continuous_feature_that_is_mostly_text_is_reported_non_numeric
     # A column declared continuous but only ~20% numeric-parseable must NOT be
     # silently zero-filled into the model; it fails the 80% gate and is reported
     # dropped_non_numeric (the caller likely meant categorical).
-    from kalos.portal.analysis import _analyze
+    from kalos.analysis.run import _analyze
 
     df = _mixed_sheet(n=30)
     junk = ["n/a"] * 24 + [1.0, 2.0, 3.0, 4.0, 5.0, 6.0]  # 20% numeric
@@ -255,7 +255,7 @@ def test_declared_continuous_feature_that_is_mostly_text_is_reported_non_numeric
 def test_blank_categorical_cells_are_dropped_never_proposed():
     # Blank categorical cells are unknown, not a level: excluded from the levels,
     # their rows dropped from the fit, and never surfaced as a proposed "" recipe.
-    from kalos.portal.analysis import _analyze
+    from kalos.analysis.run import _analyze
 
     df = _mixed_sheet(n=48, seed=3)
     df["resin_type"] = df["resin_type"].astype(object)
@@ -273,7 +273,7 @@ def test_blank_categorical_cells_are_dropped_never_proposed():
 def test_all_categorical_design_space_runs():
     # A design with zero continuous features (only categorical knobs) still fits,
     # proposes, and decodes to real labels.
-    from kalos.portal.analysis import _analyze
+    from kalos.analysis.run import _analyze
 
     rng = np.random.default_rng(1)
     n = 40
@@ -292,7 +292,7 @@ def test_all_categorical_design_space_runs():
 def test_single_level_categorical_is_dropped():
     # A categorical with only one observed level offers no choice; it is dropped
     # (flagged), not kept as a useless dimension.
-    from kalos.portal.analysis import _analyze
+    from kalos.analysis.run import _analyze
 
     df = _mixed_sheet(n=30)
     df["coating"] = "matte"  # one level only
@@ -307,7 +307,7 @@ def test_single_level_categorical_is_dropped():
 
 @pytest.mark.slow
 def test_declared_groups_column_is_used():
-    from kalos.portal.analysis import _analyze
+    from kalos.analysis.run import _analyze
 
     df = _mixed_sheet(n=48)
     df["campaign"] = np.repeat(["c1", "c2", "c3", "c4"], 12)

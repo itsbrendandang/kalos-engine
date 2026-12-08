@@ -9,7 +9,7 @@ gate decisions (promotion, proposal_gating, validation) are referenced by their
 key in the result, never copied, so the record cannot drift from the decision it
 describes.
 
-Built once in `kalos.portal.pipeline.compute_upload_analysis`, after the parse
+Built once in `kalos.analysis.pipeline.compute_upload_analysis`, after the parse
 and before publishing, so the sync routes and the background-job worker attach
 an identical block for the same bytes (both call the same function). Nothing in
 it is a timestamp or a process id; that is what makes "same bytes, same stack,
@@ -180,7 +180,7 @@ def build(
     those bytes, not over a re-serialized frame."""
     if kind not in KINDS:
         raise ValueError(f"unknown run kind {kind!r}")
-    # Deferred: kalos.portal.analysis imports cleanly without torch, but this
+    # Deferred: kalos.analysis.run imports cleanly without torch, but this
     # module should not pull the analysis stack in at import time. Reading the
     # mode through analysis.validation_mode keeps one definition of the rule.
     from kalos.analysis.run import validation_mode

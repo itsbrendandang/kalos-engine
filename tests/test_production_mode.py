@@ -2,7 +2,7 @@
 
 The production posture is decided at import (startup), so every production
 case runs in a SUBPROCESS with its own environment: re-importing
-`kalos.portal.app` in-process would poison the module identity other tests
+`kalos.api.app` in-process would poison the module identity other tests
 rely on (see tests/test_hardening.py::test_sizing_env_knobs_treat_empty_string_as_unset).
 """
 from __future__ import annotations
@@ -18,7 +18,7 @@ import pytest
 
 pytest.importorskip("fastapi")
 
-from kalos.portal.config import (
+from kalos.config.settings import (
     ProductionConfigError,
     assert_production_posture,
     deployment_env,
@@ -48,7 +48,7 @@ def _run(script: str, tmp_path, **env: str) -> subprocess.CompletedProcess:
 _PROBE = """
     import json
     from fastapi.testclient import TestClient
-    from kalos.portal.app import app
+    from kalos.api.app import app
     c = TestClient(app)
     auth = {"Authorization": "Bearer tok"}
     out = {}
@@ -63,14 +63,14 @@ _PROBE = """
 
 
 def test_production_without_tokens_refuses_to_start(tmp_path):
-    r = _run("import kalos.portal.app", tmp_path, KALOS_ENV="production")
+    r = _run("import kalos.api.app", tmp_path, KALOS_ENV="production")
     assert r.returncode != 0
     assert "ProductionConfigError" in r.stderr
     assert "requires authentication" in r.stderr
 
 
 def test_production_ignores_the_open_access_escape_hatch(tmp_path):
-    r = _run("import kalos.portal.app", tmp_path, KALOS_ENV="production",
+    r = _run("import kalos.api.app", tmp_path, KALOS_ENV="production",
              KALOS_ALLOW_OPEN_ACCESS="1")
     assert r.returncode != 0
     assert "requires authentication" in r.stderr
@@ -78,13 +78,13 @@ def test_production_ignores_the_open_access_escape_hatch(tmp_path):
 
 def test_production_with_an_empty_token_list_refuses_to_start(tmp_path):
     """`[]` is 'configured' but enforces nothing; it must not pass."""
-    r = _run("import kalos.portal.app", tmp_path, KALOS_ENV="production", KALOS_AUTH_TOKENS="[]")
+    r = _run("import kalos.api.app", tmp_path, KALOS_ENV="production", KALOS_AUTH_TOKENS="[]")
     assert r.returncode != 0
     assert "requires authentication" in r.stderr
 
 
 def test_unknown_kalos_env_refuses_to_start(tmp_path):
-    r = _run("import kalos.portal.app", tmp_path, KALOS_ENV="prod")
+    r = _run("import kalos.api.app", tmp_path, KALOS_ENV="prod")
     assert r.returncode != 0
     assert "not recognised" in r.stderr
     assert "Accepted values: 'development', 'production'" in r.stderr
@@ -109,7 +109,7 @@ def test_development_keeps_docs_and_demo_routes(tmp_path):
     script = """
         import json
         from fastapi.testclient import TestClient
-        from kalos.portal.app import app
+        from kalos.api.app import app
         c = TestClient(app)
         print(json.dumps({p: c.get(p).status_code for p in ["/docs", "/redoc", "/openapi.json"]}
                          | {"single": c.get("/api/single", params={"rounds": 0}).status_code}))
@@ -128,7 +128,7 @@ def test_production_fails_closed_if_tokens_vanish_at_runtime(tmp_path):
     script = f"""
         import json, pathlib
         from fastapi.testclient import TestClient
-        from kalos.portal.app import app
+        from kalos.api.app import app
         c = TestClient(app)
         before = c.get("/api/latest", headers={{"Authorization": "Bearer tok"}}).status_code
         pathlib.Path({str(tokens_file)!r}).write_text("[]")
@@ -149,7 +149,7 @@ def test_production_probe_exemption_respects_root_path(tmp_path):
     script = f"""
         import json, pathlib
         from fastapi.testclient import TestClient
-        from kalos.portal.app import app
+        from kalos.api.app import app
         c = TestClient(app, root_path="/engine")
         pathlib.Path({str(tokens_file)!r}).write_text("[]")
         print(json.dumps([c.get("/engine/healthz").status_code,
@@ -162,7 +162,7 @@ def test_production_probe_exemption_respects_root_path(tmp_path):
 
 def test_main_entrypoint_refuses_production_without_tokens_even_on_loopback(tmp_path):
     script = """
-        import kalos.portal.__main__ as m
+        import kalos.api.__main__ as m
         m.main()
     """
     # The app module is not imported by __main__ before uvicorn runs, so this

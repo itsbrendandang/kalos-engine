@@ -4,9 +4,9 @@ One JSON document per (campaign, kind). Kinds:
 
 - ``setup``: the campaign's goal and operating boundaries (goal direction,
   user-entered bounds, linear constraints, target unit). Owned by
-  `kalos.portal.setup_api`.
+  `kalos.api.routers.setup`.
 - ``stages``: the campaign's editable scale-up stage definitions. Owned by
-  `kalos.portal.gates_api`.
+  `kalos.api.routers.gates`.
 
 Settings live OUTSIDE the campaign state blob, so editing them never mints a
 new campaign generation and never races a fold. Every statement carries

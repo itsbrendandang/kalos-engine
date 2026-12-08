@@ -2,7 +2,7 @@
 
 Schema definitions and connection helpers live in `kalos.storage.schema`; per-version
 migration steps live in `kalos.storage.migrations.v2` .. `v8`. Every public and test-imported
-symbol remains exported here (and aliased at `kalos.portal.migrate`).
+symbol remains exported here (and aliased at `kalos.storage.migrate`).
 """
 from __future__ import annotations
 
@@ -451,7 +451,7 @@ def _default_state_dir() -> Path:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        prog="python -m kalos.portal.migrate",
+        prog="python -m kalos.storage.migrate",
         description="Inspect, apply or roll back the kalos portal.db schema migrations (v1 .. v8).",
     )
     parser.add_argument("command", choices=["up", "down", "status"])

@@ -82,7 +82,7 @@ def test_openai_assistant_and_normalize_startup(monkeypatch):
     cfg = load_config()
     assert cfg.provider == "openai"
     assert cfg.enabled_live is True
-    from kalos.portal.config import check_env_settings, llm_provider_setting
+    from kalos.config.settings import check_env_settings, llm_provider_setting
 
     assert llm_provider_setting() == "openai"
     check_env_settings()

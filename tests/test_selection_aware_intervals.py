@@ -10,11 +10,12 @@ import math
 
 import numpy as np
 import pytest
-from kalos.portal.analysis_parts.coverage_evidence import (
+
+from kalos.analysis.parts.coverage_evidence import (
     BASIS_HELD_OUT,
     BASIS_SELECTION_AWARE,
 )
-from kalos.portal.analysis_parts.intervals import (
+from kalos.analysis.parts.intervals import (
     METHOD_SELECTION_AWARE,
     band_from_summary,
     calibrate_normalized,
@@ -138,7 +139,7 @@ def test_falls_back_to_the_plain_band_per_level_and_says_why():
 def test_analysis_ships_selection_aware_bands():
     import pandas as pd
 
-    from kalos.portal.analysis import _analyze
+    from kalos.analysis.run import _analyze
 
     rng = np.random.default_rng(0)
     m, ph = rng.uniform(0, 4, 40), rng.uniform(5, 7, 40)

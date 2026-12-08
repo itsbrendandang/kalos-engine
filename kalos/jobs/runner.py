@@ -10,7 +10,7 @@ One runner per engine process, started from the app lifespan
    `worker_exited`); a child whose job was cancelled is killed and the job is
    `cancelled`; a child past its wall-clock limit is killed and the job is
    `timed_out`. Each child holds one analysis slot until it exits.
-2. Admit: while a slot is free (kalos.portal.busy: a global cap plus a
+2. Admit: while a slot is free (kalos.runtime.busy: a global cap plus a
    per-tenant cap), claim the oldest queued job of the tenant that has been
    waiting longest, and start its worker.
 
@@ -23,7 +23,7 @@ Crash safety: a job left `running` by a previous engine process is failed
 still alive and is provably the job's worker (its command line names the job
 id). Input files of jobs that are no longer active are swept.
 
-`spawn` is injectable: production starts `python -m kalos.portal.job_worker`;
+`spawn` is injectable: production starts `python -m kalos.jobs.worker`;
 tests run the same worker code in a thread (`ThreadWorker`) with a stop flag.
 """
 from __future__ import annotations
@@ -171,7 +171,7 @@ class ProcessWorker:
         if deadline_s is not None:  # seconds from now: the worker exits itself past this
             env["KALOS_JOB_DEADLINE_S"] = repr(float(deadline_s))
         # `argv` replaces the worker command (tests only: a fake worker process).
-        command = argv if argv is not None else [sys.executable, "-m", "kalos.portal.job_worker", job_id]
+        command = argv if argv is not None else [sys.executable, "-m", "kalos.jobs.worker", job_id]
         self._proc = subprocess.Popen(  # noqa: S603 - fixed argv, no shell
             command, env=env, stdin=subprocess.DEVNULL, start_new_session=True,
         )

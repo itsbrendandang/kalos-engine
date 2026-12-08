@@ -20,7 +20,7 @@ from kalos.config.settings import (
     llm_provider_setting,
 )
 from kalos.jobs import queue as jobs
-from kalos.portal.job_worker import run_job
+from kalos.jobs.worker import run_job
 
 
 def test_wave2_settings_env_contracts(monkeypatch: pytest.MonkeyPatch) -> None:

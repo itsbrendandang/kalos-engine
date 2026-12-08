@@ -13,12 +13,12 @@ import pytest
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
+from kalos.api import app as portal_module
+from kalos.api.app import app
 from kalos.assist.index import AssistIndex
 from kalos.assist.llm import ModelUnavailable, get_chat_model
-from kalos.portal import app as portal_module
-from kalos.portal import campaign as campaign_module
-from kalos.portal.app import app
-from kalos.portal.campaign import CampaignStore, get_campaign_store
+from kalos.campaigns import campaign as campaign_module
+from kalos.campaigns.campaign import CampaignStore, get_campaign_store
 
 A_SECRET = "AcmeSecretZeus"
 B_SECRET = "GlobexSecretHera"

@@ -1,5 +1,5 @@
-"""The campaign setup is ENFORCED in proposal generation (kalos.portal.analysis
-`_analyze(setup=...)`, kalos.portal.setup_settings.plan_setup,
+"""The campaign setup is ENFORCED in proposal generation (kalos.analysis.run
+`_analyze(setup=...)`, kalos.analysis.setup_settings.plan_setup,
 kalos.core.optimize `maximize=False`).
 
 - no setup (and the default setup) leaves the proposals byte-identical;
@@ -20,8 +20,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from kalos.portal.analysis import _analyze
-from kalos.portal.setup_settings import analysis_setup, normalize_setup
+from kalos.analysis.run import _analyze
+from kalos.analysis.setup_settings import analysis_setup, normalize_setup
 
 
 def _monotone(n: int = 18, seed: int = 3) -> pd.DataFrame:
@@ -167,10 +167,10 @@ def test_upload_and_reanalyze_apply_the_stored_setup(tmp_path, monkeypatch):
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
-    from kalos.portal import app as portal_module
-    from kalos.portal import campaign as campaign_module
-    from kalos.portal.app import app
-    from kalos.portal.campaign import CampaignStore, get_campaign_store
+    from kalos.api import app as portal_module
+    from kalos.api.app import app
+    from kalos.campaigns import campaign as campaign_module
+    from kalos.campaigns.campaign import CampaignStore, get_campaign_store
 
     store = CampaignStore(tmp_path)
     monkeypatch.setattr(portal_module, "_STATE_DIR", tmp_path)

@@ -13,18 +13,18 @@ import pytest
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
-from kalos.portal import app as portal_module
-from kalos.portal import busy
-from kalos.portal import campaign as campaign_module
-from kalos.portal.app import app
-from kalos.portal.campaign import CampaignStore, get_campaign_store
-from kalos.portal.run_prediction import (
+from kalos.analysis.run_prediction import (
     NO_ANALYSIS_REASON,
     NO_BAND_REASON,
     NOT_A_PROPOSAL_REASON,
     recipes_match,
     residual_fields,
 )
+from kalos.api import app as portal_module
+from kalos.api.app import app
+from kalos.campaigns import campaign as campaign_module
+from kalos.campaigns.campaign import CampaignStore, get_campaign_store
+from kalos.runtime import busy
 
 TARGET = "lipase_titer"
 PROV = {"provenance_sha256": "a" * 64, "input_sha256": "b" * 64, "config_sha256": "c" * 64,

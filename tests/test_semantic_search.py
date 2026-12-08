@@ -15,7 +15,7 @@ import pytest
 from kalos.assist import ratelimit
 from kalos.assist import semantic as semantic_module
 from kalos.assist.semantic import EmbeddingCache, campaign_documents, search
-from kalos.portal.campaign import CampaignStore
+from kalos.campaigns.campaign import CampaignStore
 
 
 def _sha(t: str) -> str:
@@ -149,10 +149,10 @@ def test_search_route_scope_tenant_isolation_and_bounds(store, tmp_path, monkeyp
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
-    from kalos.portal import app as portal_module
-    from kalos.portal import campaign as campaign_module
-    from kalos.portal.app import app
-    from kalos.portal.campaign import get_campaign_store
+    from kalos.api import app as portal_module
+    from kalos.api.app import app
+    from kalos.campaigns import campaign as campaign_module
+    from kalos.campaigns.campaign import get_campaign_store
 
     monkeypatch.setenv("KALOS_AUTH_TOKENS", json.dumps(TOKENS))
     monkeypatch.delenv("KALOS_AUTH_TOKENS_FILE", raising=False)

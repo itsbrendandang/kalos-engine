@@ -18,7 +18,7 @@ is the campaign setup's goal (`campaign_settings` kind `setup`, `value.goal`):
 says so in `goal.source = "default"`. Analysis fields are copied as stored; an
 analysis computed before a field existed reads `null` for it. `target_unit` is the
 display unit of the card's `target` by the analysis rule (VIZ_SPEC R6,
-`kalos.portal.analysis_parts.units.target_unit_block`): the setup's
+`kalos.analysis.parts.units.target_unit_block`): the setup's
 `target_unit` as typed, else parsed from the raw target header, else null. A
 display label only; no value is converted.
 """

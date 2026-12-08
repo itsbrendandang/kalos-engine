@@ -1,5 +1,5 @@
 """`python -m kalos.portal` must not trust forwarded headers unless told which proxies to trust."""
-from kalos.portal import __main__ as entry
+from kalos.api import __main__ as entry
 
 
 def _run(monkeypatch, trusted):

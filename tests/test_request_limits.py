@@ -11,16 +11,16 @@ pytest.importorskip("fastapi")
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
-from kalos.portal import app as portal
-from kalos.portal import campaign as campaign_module
-from kalos.portal.app import app, get_campaign_store
-from kalos.portal.campaign import CampaignStore
-from kalos.portal.limits import (
+from kalos.api import app as portal
+from kalos.api.app import app, get_campaign_store
+from kalos.campaigns import campaign as campaign_module
+from kalos.campaigns.campaign import CampaignStore
+from kalos.ingest.uploads import MAX_UPLOAD_BYTES
+from kalos.runtime.limits import (
     DEFAULT_MAX_REQUEST_BYTES,
     RequestSizeLimitMiddleware,
     max_request_bytes,
 )
-from kalos.portal.uploads import MAX_UPLOAD_BYTES
 
 
 @pytest.fixture(autouse=True)
@@ -345,7 +345,7 @@ def test_leading_zero_content_length_under_cap_is_allowed():
 def test_upload_paths_match_with_root_path_stripped():
     mw = RequestSizeLimitMiddleware(lambda *a: None, default_cap=1, upload_cap=99,
                                     upload_paths={"/api/run"})
-    from kalos.portal.limits import route_path
+    from kalos.runtime.limits import route_path
 
     assert route_path({"path": "/engine/api/run", "root_path": "/engine"}) == "/api/run"
     assert route_path({"path": "/api/run/", "root_path": ""}) == "/api/run"
@@ -362,7 +362,7 @@ def test_upload_paths_match_with_root_path_stripped():
 def test_route_path_strips_root_path_only_on_a_segment_boundary(path, root, expected):
     from starlette._utils import get_route_path
 
-    from kalos.portal.limits import route_path
+    from kalos.runtime.limits import route_path
 
     assert route_path({"path": path, "root_path": root}) == expected
     # agrees with Starlette's own routing rule (modulo the trailing slash)
@@ -437,7 +437,7 @@ def test_a_trickled_upload_body_is_answered_408_at_the_read_deadline():
     import asyncio
     import time
 
-    from kalos.portal.limits import RequestSizeLimitMiddleware
+    from kalos.runtime.limits import RequestSizeLimitMiddleware
 
     async def inner(scope, receive, send):
         # Reads the whole body, as FastAPI's form parser does, then answers.
@@ -493,8 +493,8 @@ def test_a_trickled_upload_body_is_answered_408_at_the_read_deadline():
 @pytest.mark.parametrize("value", ["nan", "inf", "0.5", "soon"])
 def test_a_malformed_upload_read_timeout_fails_startup(monkeypatch, value):
     """Round 3, 3: KALOS_UPLOAD_READ_TIMEOUT_S is validated like the other settings."""
-    from kalos.portal import job_runner
-    from kalos.portal.limits import upload_read_timeout_s
+    from kalos.jobs import runner as job_runner
+    from kalos.runtime.limits import upload_read_timeout_s
 
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv("KALOS_UPLOAD_READ_TIMEOUT_S", value)

@@ -12,7 +12,7 @@ import pytest
 
 pytest.importorskip("botorch")
 
-from kalos.portal.analysis import _analyze
+from kalos.analysis.run import _analyze
 
 
 def _replicated_sheet(n_recipes: int = 10, reps: int = 3, noise_sd: float = 1.2, seed: int = 0):
@@ -90,7 +90,7 @@ def test_replicate_aware_analysis_is_deterministic():
 
 def _capture_shape_inputs(monkeypatch):
     """Record the (X, y) `_analyze` hands the shape report."""
-    import kalos.portal.analysis as analysis
+    import kalos.analysis.run as analysis
 
     seen: dict[str, np.ndarray] = {}
     real = analysis.gp_shape_report

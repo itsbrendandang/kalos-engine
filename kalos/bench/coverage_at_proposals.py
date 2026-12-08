@@ -8,7 +8,7 @@ predicts them high, so their errors are not exchangeable with past runs.
 Protocol, per (scenario, seed):
   1. draw a Latin-hypercube design of n runs from a known simulator, observe
      it with the simulator's noise;
-  2. run the production analysis (`kalos.portal.analysis._analyze`);
+  2. run the production analysis (`kalos.analysis.run._analyze`);
   3. MEASURE each returned proposal once with fresh noise and check whether
      the value lies inside the shipped `proposals[].intervals` [lo, hi];
   4. rebuild the same band at 300 uniform points in the design box (the

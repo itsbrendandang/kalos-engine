@@ -6,7 +6,7 @@
 
 One entry per (method, path): the endpoint function and the module that defines
 it, the scopes and auth mode its dependency tree enforces (the same values as
-docs/route-scopes.json, from kalos.portal.route_scopes.build_manifest), whether
+docs/route-scopes.json, from kalos.api.route_scopes.build_manifest), whether
 it is in the OpenAPI schema, its declared success status and response model.
 
 Reorg guard R04 (~/.kalos-dev/REORG_PLAN.md). A behaviour-preserving move

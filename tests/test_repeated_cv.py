@@ -236,7 +236,7 @@ def test_repeated_ci_is_at_least_as_wide_as_the_single_partition_ci():
 
 def test_analyze_surfaces_repeat_fields_and_stays_json_safe():
     pytest.importorskip("fastapi")
-    from kalos.portal.analysis import CV_N_REPEATS, _analyze
+    from kalos.analysis.run import CV_N_REPEATS, _analyze
 
     res = _analyze(_replicated_sheet(), "lipase_titer")
     assert res["cv_n_repeats"] == CV_N_REPEATS

@@ -13,7 +13,7 @@ What is computed, stated so nobody over-reads it:
 2. The GP is refit on the campaign's folded rows (`base_rows`), with the
    analysis's own feature list, categorical features and design box
    (`feature_ranges`). The rows are selected with the analysis's cell rules
-   (`kalos.portal.cells`); if the refit does not see exactly the analysis's `n`
+   (`kalos.ingest.cells`); if the refit does not see exactly the analysis's `n`
    rows and `best` (the max for a maximize goal, the min for minimize), the
    refit is refused (`refit_data_mismatch`) rather than describing a different
    dataset.

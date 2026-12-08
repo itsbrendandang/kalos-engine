@@ -9,7 +9,7 @@ import json
 
 import pytest
 
-from kalos.portal.auth import (
+from kalos.api.auth import (
     ADMIN,
     READ,
     WRITE,
@@ -151,8 +151,8 @@ def test_principal_scope_membership():
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
-from kalos.portal.app import app  # noqa: E402
-from kalos.portal.campaign import CampaignStore, get_campaign_store  # noqa: E402
+from kalos.api.app import app  # noqa: E402
+from kalos.campaigns.campaign import CampaignStore, get_campaign_store  # noqa: E402
 
 
 @pytest.fixture

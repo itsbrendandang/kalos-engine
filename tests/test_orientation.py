@@ -1,7 +1,7 @@
 """Tests for `kalos.normalize.orientation`: the tier-1 CSV/xlsx orientation
 pre-pass (standard vs. transposed vs. ambiguous detection, and normalizing a
 confidently-transposed sheet back to standard orientation), plus its wiring
-into `kalos.portal.uploads._parse_upload` via `_apply_orientation_prepass`.
+into `kalos.ingest.uploads._parse_upload` via `_apply_orientation_prepass`.
 
 No real experimental data is used anywhere in this file - every frame is
 hand-built/fabricated, mirroring the style of the ported adapter's own tests
@@ -13,8 +13,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from kalos.ingest.uploads import _apply_orientation_prepass, _parse_upload
 from kalos.normalize.orientation import OrientationReport, detect_orientation
-from kalos.portal.uploads import _apply_orientation_prepass, _parse_upload
 
 # --- fixtures ----------------------------------------------------------------- #
 

@@ -90,7 +90,7 @@ def test_condition_report_refuses_inf_and_nan():
 def test_analysis_result_carries_the_conditioning_fields():
     import pandas as pd
 
-    from kalos.portal.pipeline import compute_upload_analysis
+    from kalos.analysis.pipeline import compute_upload_analysis
 
     X, y = _spaced(24)
     raw = pd.DataFrame({"a": X[:, 0].round(4), "b": X[:, 1].round(4), "t": y.round(4)})

@@ -18,10 +18,11 @@ import pandas as pd
 import pytest
 
 from kalos import __version__ as ENGINE_VERSION
-from kalos.portal import app as portal_app
-from kalos.portal import busy, run_record
-from kalos.portal.campaign import CampaignStore
-from kalos.portal.pipeline import attach_reanalyze_run, compute_upload_analysis
+from kalos.analysis import run_record
+from kalos.analysis.pipeline import attach_reanalyze_run, compute_upload_analysis
+from kalos.api import app as portal_app
+from kalos.campaigns.campaign import CampaignStore
+from kalos.runtime import busy
 
 FILENAME = "plant.csv"
 _KEYS = {

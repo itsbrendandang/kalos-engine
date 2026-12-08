@@ -1,4 +1,4 @@
-"""Analysis-side glue for the campaign setup (`kalos.portal.setup_settings`):
+"""Analysis-side glue for the campaign setup (`kalos.analysis.setup_settings`):
 call `propose_batch` with the setup's box / constraints / goal, and build the
 empty batch returned when the setup cannot be applied. Torch is only touched
 inside the functions (via `kalos.core.optimize`), never at import time.

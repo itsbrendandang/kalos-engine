@@ -2,10 +2,10 @@
 "Re-analysis jobs").
 
 The same work as the sync `POST /api/campaigns/{id}/reanalyze`
-(kalos.portal.campaign_routes._reanalyze): plan the fold of every measured run
+(kalos.api.routers.campaign_routes._reanalyze): plan the fold of every measured run
 into the base dataset, run `_analyze` on the folded dataset, then commit the
 fold and the new analysis in ONE transaction with a compare-and-swap on the
-plan's generation. Here it runs in the job worker (kalos.portal.job_worker),
+plan's generation. Here it runs in the job worker (kalos.jobs.worker),
 with progress stages and cancel, and the commit also marks the job succeeded
 in the same transaction (`commit_fold(on_commit=...)`).
 

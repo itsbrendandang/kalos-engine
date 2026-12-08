@@ -2,12 +2,12 @@
 `POST /api/campaigns/{id}/jobs` (docs/JOBS.md).
 
 A job is one upload analysis, or one campaign re-analysis (`params.mode =
-"reanalyze"`, `POST /api/campaigns/{id}/reanalyze/jobs`, kalos.portal.reanalyze_job),
+"reanalyze"`, `POST /api/campaigns/{id}/reanalyze/jobs`, kalos.jobs.reanalyze),
 queued instead of run inside the request. This
 module owns the `jobs` table (schema v3, kalos/portal/migrate.py) and every
-state transition on it; the scheduler is `kalos.portal.job_runner`, the work
-itself is `kalos.portal.job_worker`, and the HTTP surface is
-`kalos.portal.jobs_api`.
+state transition on it; the scheduler is `kalos.jobs.runner`, the work
+itself is `kalos.jobs.worker`, and the HTTP surface is
+`kalos.api.routers.jobs`.
 
 Torch-free and FastAPI-free on purpose: the engine imports it on every
 request, and the worker process imports it before it does any fitting.
@@ -31,7 +31,7 @@ never returns job contents to a caller.
 
 Limits (per tenant, env, docs/JOBS.md "Limits"): queue depth (queued +
 running jobs), upload size, and the wall-clock time limit. Concurrency (how
-many run at once, globally and per tenant) lives in `kalos.portal.busy`.
+many run at once, globally and per tenant) lives in `kalos.runtime.busy`.
 """
 from __future__ import annotations
 

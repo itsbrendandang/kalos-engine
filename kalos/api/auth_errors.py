@@ -1,5 +1,5 @@
-"""Auth configuration errors, shared by `kalos.portal.auth` and
-`kalos.portal.jwt_auth` (kept separate so neither imports the other's
+"""Auth configuration errors, shared by `kalos.api.auth` and
+`kalos.api.jwt_auth` (kept separate so neither imports the other's
 internals)."""
 from __future__ import annotations
 

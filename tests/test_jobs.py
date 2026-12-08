@@ -20,10 +20,13 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from kalos.portal import busy, job_runner, job_worker, jobs
-from kalos.portal.campaign import CampaignConflict, CampaignStore
-from kalos.portal.job_runner import JobRunner, ThreadWorker
-from kalos.portal.uploads import MAX_UPLOAD_BYTES
+from kalos.campaigns.campaign import CampaignConflict, CampaignStore
+from kalos.ingest.uploads import MAX_UPLOAD_BYTES
+from kalos.jobs import queue as jobs
+from kalos.jobs import runner as job_runner
+from kalos.jobs import worker as job_worker
+from kalos.jobs.runner import JobRunner, ThreadWorker
+from kalos.runtime import busy
 
 
 def _df(n: int = 20, seed: int = 0) -> pd.DataFrame:
@@ -172,7 +175,7 @@ def test_queued_job_is_run_by_the_worker_and_publishes_atomically(store):
 
 def test_a_refusal_is_a_coded_failure_not_a_publish(store):
     def refuse(df, target, **kw):
-        from kalos.portal.uploads import UploadRejected
+        from kalos.ingest.uploads import UploadRejected
 
         raise UploadRejected("the sheet has too few rows to analyze", code="too_few_rows")
 
@@ -284,13 +287,13 @@ def test_upload_over_the_tenant_limit_is_refused_before_anything_is_written(stor
 
 def test_submission_to_a_foreign_or_archived_campaign_is_refused(store):
     globex_cid = _campaign(store, "globex")
-    from kalos.portal.campaign import CampaignNotFound
+    from kalos.campaigns.campaign import CampaignNotFound
 
     with pytest.raises(CampaignNotFound):
         _submit(store, tenant="acme", cid=globex_cid)
     cid = _campaign(store)
     store.archive_campaign(tenant="acme", campaign_id=cid)
-    from kalos.portal.campaign import CampaignArchived
+    from kalos.campaigns.campaign import CampaignArchived
 
     with pytest.raises(CampaignArchived):
         _submit(store, cid=cid)
@@ -880,7 +883,7 @@ def test_publish_without_a_job_still_refuses_a_stale_generation(store):
 
 
 def test_real_worker_process_publishes(tmp_path):
-    """`python -m kalos.portal.job_worker <id>` in its own process, against a real
+    """`python -m kalos.jobs.worker <id>` in its own process, against a real
     state directory, running the REAL analysis on a small linear sheet."""
     import os
 
@@ -891,7 +894,7 @@ def test_real_worker_process_publishes(tmp_path):
     store.close()
     env = {**os.environ, "KALOS_STATE_DIR": str(tmp_path), "KALOS_TORCH_THREADS": "0"}
     out = subprocess.run(
-        [sys.executable, "-m", "kalos.portal.job_worker", job["id"]],
+        [sys.executable, "-m", "kalos.jobs.worker", job["id"]],
         env=env, capture_output=True, text=True, timeout=300,
     )
     assert out.returncode == 0, out.stderr[-2000:]
@@ -949,8 +952,8 @@ def test_the_runner_module_imports_without_fcntl_and_refuses_only_when_enabled(t
     code = (
         "import os, sys\n"
         "sys.modules['fcntl'] = None  # what a non-POSIX platform looks like to the import\n"
-        "from kalos.portal import job_runner\n"
-        "from kalos.portal.campaign import CampaignStore\n"
+        "from kalos.jobs import runner as job_runner\n"
+        "from kalos.campaigns.campaign import CampaignStore\n"
         "store = CampaignStore(sys.argv[1])\n"
         "os.environ['KALOS_JOBS_ENABLED'] = '0'\n"
         "print('disabled:', job_runner.start_job_runner(store))\n"
@@ -1084,7 +1087,7 @@ def test_a_job_that_cannot_be_loaded_is_reported_without_a_traceback(store, monk
 def test_the_worker_reports_a_store_it_cannot_open_without_a_traceback(monkeypatch, caplog):
     """N8: `main` opens the store inside the process; a failure there exits 1 with
     the exception type logged, not a traceback that carries its message."""
-    from kalos.portal import campaign as campaign_module
+    from kalos.campaigns import campaign as campaign_module
 
     class Unopenable:
         def __init__(self, *_a, **_k):
@@ -1125,7 +1128,7 @@ def test_an_engine_less_worker_and_its_child_are_killed_together(tmp_path, monke
     pidfile = tmp_path / "child.pid"
     script = (
         "import pathlib, subprocess, sys, time\n"
-        "from kalos.portal.job_worker import start_lifetime_watchdog\n"
+        "from kalos.jobs.worker import start_lifetime_watchdog\n"
         f"child = subprocess.Popen([sys.executable, '-c', {_CHILD_IGNORING_TERM!r}])\n"
         f"pathlib.Path({str(pidfile)!r}).write_text(str(child.pid))\n"
         "start_lifetime_watchdog(600.0, parent_pid=-1, interval_s=0.05, kill_group=True)\n"
@@ -1160,7 +1163,7 @@ def test_recover_kills_a_live_worker_group_without_running_ps(store, tmp_path, m
         f"pathlib.Path({str(pidfile)!r}).write_text(str(child.pid))\n"
         "time.sleep(600)\n"
     )
-    # The argv names the job, as the real worker's does (`python -m kalos.portal.job_worker <id>`).
+    # The argv names the job, as the real worker's does (`python -m kalos.jobs.worker <id>`).
     worker = job_runner.ProcessWorker(job_id, tmp_path,
                                       argv=[sys.executable, "-c", script, "job_worker", job_id])
     jobs.attach_worker(store, tenant="acme", job_id=job_id, pid=int(worker.pid))
@@ -1210,7 +1213,7 @@ def test_the_worker_main_kills_its_group_when_its_deadline_passes(tmp_path, monk
     pidfile = tmp_path / "child.pid"
     script = (
         "import pathlib, subprocess, sys, time\n"
-        "from kalos.portal import job_worker\n"
+        "from kalos.jobs import worker as job_worker\n"
         f"child = subprocess.Popen([sys.executable, '-c', {_CHILD_IGNORING_TERM!r}])\n"
         f"pathlib.Path({str(pidfile)!r}).write_text(str(child.pid))\n"
         "job_worker.run_job = lambda *a, **k: time.sleep(600)\n"
@@ -1232,7 +1235,7 @@ def test_the_worker_main_kills_its_group_when_its_deadline_passes(tmp_path, monk
 
 _ORPHAN_WORKER = """
 import sys, time
-from kalos.portal import job_worker
+from kalos.jobs import worker as job_worker
 
 _real_run_job = job_worker.run_job
 
@@ -1260,7 +1263,7 @@ def test_an_orphaned_worker_never_publishes(store, tmp_path, monkeypatch):
     pidfile = tmp_path / "worker.pid"
     engine = (
         "import os, pathlib, sys, time\n"
-        "from kalos.portal.job_runner import ProcessWorker\n"
+        "from kalos.jobs.runner import ProcessWorker\n"
         f"w = ProcessWorker({job_id!r}, pathlib.Path({str(tmp_path)!r}), "
         f"argv=[sys.executable, '-c', {_ORPHAN_WORKER!r}, {job_id!r}], deadline_s=60)\n"
         f"pathlib.Path({str(pidfile)!r}).write_text(str(w.pid))\n"
@@ -1363,7 +1366,7 @@ def test_a_non_finite_job_setting_is_refused_not_ignored(monkeypatch, name, valu
 
 @pytest.mark.parametrize("name", ["KALOS_JOB_WORKERS", "KALOS_JOB_PER_TENANT"])
 def test_a_non_finite_limiter_setting_is_refused_at_startup(monkeypatch, name):
-    from kalos.portal import busy
+    from kalos.runtime import busy
 
     # Scoped: the autouse fixture resets the limiter from the environment on teardown.
     with pytest.MonkeyPatch.context() as mp:
@@ -1388,7 +1391,7 @@ def test_an_unrecognised_jobs_enabled_value_is_refused_at_startup(monkeypatch, v
     monkeypatch.setenv("KALOS_JOBS_ENABLED", value)
     with pytest.raises(ValueError, match="KALOS_JOBS_ENABLED"):
         jobs.job_settings()
-    from kalos.portal import job_runner
+    from kalos.jobs import runner as job_runner
 
     with pytest.raises(ValueError, match="KALOS_JOBS_ENABLED"):
         job_runner.check_startup_config()

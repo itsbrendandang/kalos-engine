@@ -7,8 +7,9 @@ import json
 import numpy as np
 import pandas as pd
 import pytest
-from kalos.portal.analysis_parts.anonymize import _anonymize_result
-from kalos.portal.analysis_parts.units import (
+
+from kalos.analysis.parts.anonymize import _anonymize_result
+from kalos.analysis.parts.units import (
     MAX_USER_UNIT_CHARS,
     parse_header_unit,
     target_unit_block,
@@ -129,7 +130,7 @@ def _sheet(target: str) -> pd.DataFrame:
 
 def test_analysis_carries_target_unit():
     pytest.importorskip("torch")
-    from kalos.portal.analysis import _analyze
+    from kalos.analysis.run import _analyze
 
     out = _analyze(_sheet("titer (g/L)"), target="titer (g/L)")
     assert out["target_unit"] == target_unit_block("titer (g/L)", None)

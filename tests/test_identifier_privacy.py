@@ -31,8 +31,8 @@ import pytest
 pytest.importorskip("fastapi")
 pytest.importorskip("torch")
 
+from kalos.analysis.run import _analyze, identifier_pattern
 from kalos.domains import BIOPROCESS_PROFILE
-from kalos.portal.analysis import _analyze, identifier_pattern
 
 # Compound identifier headers a real client sheet actually carries.
 _COMPOUND_IDS = [
@@ -103,14 +103,14 @@ def test_sample_quantities_are_not_identifiers(name):
     The glob is narrowed to sample ID/code/name forms; this test failed before."""
     assert not BIOPROCESS_PROFILE.id_hint.match(name)
     assert not identifier_pattern(BIOPROCESS_PROFILE.id_hint.pattern).match(name)
-    from kalos.portal.analysis import is_identifier_name
+    from kalos.analysis.run import is_identifier_name
 
     assert not is_identifier_name(name)
 
 
 @pytest.mark.parametrize("name", _SAMPLE_IDS)
 def test_sample_identifiers_are_still_identifiers(name):
-    from kalos.portal.analysis import is_identifier_name
+    from kalos.analysis.run import is_identifier_name
 
     assert is_identifier_name(name)
 
@@ -242,7 +242,7 @@ _ESCAPED_IDS = ["Tank ID", "Patient ID", "Customer Name", "TankID", "Sample ID 2
 
 @pytest.mark.parametrize("name", _ESCAPED_IDS)
 def test_leading_subject_words_do_not_hide_an_identifier(name):
-    from kalos.portal.analysis import is_identifier_name
+    from kalos.analysis.run import is_identifier_name
 
     assert is_identifier_name(name)
 
@@ -256,7 +256,7 @@ def test_the_anchored_pattern_alone_missed_these(name):
 
 @pytest.mark.parametrize("name", _REAL_COLUMNS)
 def test_word_rule_keeps_real_measurements_out(name):
-    from kalos.portal.analysis import is_identifier_name
+    from kalos.analysis.run import is_identifier_name
 
     assert not is_identifier_name(name)
 

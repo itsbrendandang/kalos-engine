@@ -25,7 +25,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from kalos.portal.cells import (
+from kalos.ingest.cells import (
     NON_NUMERIC,
     NUMERIC,
     cell_label,
@@ -33,7 +33,7 @@ from kalos.portal.cells import (
     parse_number,
     to_numbers,
 )
-from kalos.portal.uploads import parse_upload
+from kalos.ingest.uploads import parse_upload
 
 TRICKY = [
     "3.25", " 3.25 ", "3.25\u00a0", "\u20093.25", "-1e3", "+.5", "7.", "0", "001",
@@ -65,7 +65,7 @@ def test_whitespace_is_trimmed_but_nothing_else_is_cleaned():
 
 def test_a_number_with_an_invisible_space_is_fitted_as_itself_not_zero():
     pytest.importorskip("torch")
-    from kalos.portal.analysis import _analyze
+    from kalos.analysis.run import _analyze
 
     rng = np.random.default_rng(1)
     n = 16
@@ -126,8 +126,8 @@ def test_cell_label_shows_whole_number_codes_without_a_decimal():
 
 def test_numeric_category_codes_with_a_blank_are_shown_as_written():
     pytest.importorskip("torch")
+    from kalos.analysis.run import _analyze
     from kalos.domains import GENERIC_PROFILE, ColumnRoles
-    from kalos.portal.analysis import _analyze
 
     rng = np.random.default_rng(2)
     rows = ["run,medium_code,pH,titer_g_L"]
@@ -156,10 +156,10 @@ def client(tmp_path, monkeypatch):
     pytest.importorskip("torch")
     from fastapi.testclient import TestClient
 
-    from kalos.portal import app as portal_module
-    from kalos.portal import campaign as campaign_module
-    from kalos.portal.app import app
-    from kalos.portal.campaign import CampaignStore, get_campaign_store
+    from kalos.api import app as portal_module
+    from kalos.api.app import app
+    from kalos.campaigns import campaign as campaign_module
+    from kalos.campaigns.campaign import CampaignStore, get_campaign_store
 
     store = CampaignStore(tmp_path)
     monkeypatch.setenv("KALOS_AUTH_TOKENS", json.dumps([

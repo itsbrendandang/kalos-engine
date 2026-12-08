@@ -19,8 +19,8 @@ import textwrap
 import pandas as pd
 import pytest
 
-from kalos.portal import uploads
-from kalos.portal.uploads import UploadRejected, parse_upload
+from kalos.ingest import uploads
+from kalos.ingest.uploads import UploadRejected, parse_upload
 
 _HEADER = "run_id,temp_C,ph,titer_g_L\n"
 
@@ -99,7 +99,7 @@ def test_over_cap_csv_rss_growth_is_bounded():
     resident set by pandas-sized amounts before it is refused."""
     script = textwrap.dedent("""
         import json, resource, sys
-        from kalos.portal.uploads import UploadRejected, parse_upload
+        from kalos.ingest.uploads import UploadRejected, parse_upload
         rows = 4_200_000
         raw = b"a,b\\n" + b"1,2\\n" * rows
         assert len(raw) < 25 * 1024 * 1024

@@ -5,10 +5,10 @@ import json
 
 import numpy as np
 import pytest
-from kalos.portal.analysis_parts.noise_blocks import _alternative_scale_block
-from kalos.portal.analysis_parts.strain_block import choose_fixed_level
-from kalos.portal.analysis_parts.strain_roles import StrainPlan
 
+from kalos.analysis.parts.noise_blocks import _alternative_scale_block
+from kalos.analysis.parts.strain_block import choose_fixed_level
+from kalos.analysis.parts.strain_roles import StrainPlan
 from kalos.core.evaluation import group_mean_margin, grouped_cv_report
 from kalos.core.optimize import propose_batch
 from kalos.core.surrogate import Surrogate

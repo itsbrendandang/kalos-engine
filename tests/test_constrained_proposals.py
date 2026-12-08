@@ -8,7 +8,7 @@ into a `ModelListGP` and hand BoTorch's NATIVE `constraints=` argument on
 `qLogNoisyExpectedImprovement` a callable satisfied where
 `constraint_floor - constraint_value <= 0`.
 
-Policy: `kalos.portal.analysis._analyze`'s `constraint` parameter decides
+Policy: `kalos.analysis.run._analyze`'s `constraint` parameter decides
 WHETHER that mechanism gets used on a given upload - column present, enough
 rows, the constraint model actually fits - reported honestly and falling back
 to an unconstrained proposal (never crashing) when it cannot be applied.
@@ -24,9 +24,9 @@ import pytest
 pytest.importorskip("torch")
 pytest.importorskip("botorch")
 
+from kalos.analysis.run import CONSTRAINT_MIN_ROWS, _analyze
 from kalos.core.optimize import propose
 from kalos.core.surrogate import Surrogate
-from kalos.portal.analysis import CONSTRAINT_MIN_ROWS, _analyze
 
 
 def _anti_correlated_design(seed: int = 11, n: int = 60):

@@ -1,5 +1,5 @@
-"""`GET/PUT /api/campaigns/{id}/setup` (kalos.portal.setup_api) and the
-torch-free validation in kalos.portal.setup_settings.
+"""`GET/PUT /api/campaigns/{id}/setup` (kalos.api.routers.setup) and the
+torch-free validation in kalos.analysis.setup_settings.
 
 No GP is fit here: campaigns are seeded with a hand-written analysis blob that
 carries exactly the fields the setup validation reads (`target`, `features`,
@@ -17,12 +17,7 @@ import pytest
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
-from kalos.campaigns.setup import setup_for_analysis  # noqa: E402
-from kalos.portal import app as portal_module  # noqa: E402
-from kalos.portal import campaign as campaign_module  # noqa: E402
-from kalos.portal.app import app  # noqa: E402
-from kalos.portal.campaign import CampaignStore, get_campaign_store  # noqa: E402
-from kalos.portal.setup_settings import (  # noqa: E402
+from kalos.analysis.setup_settings import (  # noqa: E402
     DEFAULT_SETUP_HASH,
     SetupInvalid,
     SetupPlan,
@@ -32,6 +27,11 @@ from kalos.portal.setup_settings import (  # noqa: E402
     normalize_setup,
     setup_hash,
 )
+from kalos.api import app as portal_module  # noqa: E402
+from kalos.api.app import app  # noqa: E402
+from kalos.campaigns import campaign as campaign_module  # noqa: E402
+from kalos.campaigns.campaign import CampaignStore, get_campaign_store  # noqa: E402
+from kalos.campaigns.setup import setup_for_analysis  # noqa: E402
 
 SECRET_FEATURE = "ZEUS-secret-feature"
 
@@ -322,7 +322,7 @@ def test_campaign_summary_best_follows_the_goal(env):
 
 
 def test_minimize_history_recomputes_each_round(tmp_path):
-    from kalos.portal.campaign_settings import put_setting
+    from kalos.campaigns.campaign_settings import put_setting
 
     store = CampaignStore(tmp_path)
     cid = store.create_campaign(tenant="t", name="c", created_by="x")["id"]
@@ -342,7 +342,7 @@ def test_minimize_history_recomputes_each_round(tmp_path):
 
 
 def test_setup_for_analysis_mapping(tmp_path):
-    from kalos.portal.campaign_settings import put_setting
+    from kalos.campaigns.campaign_settings import put_setting
 
     store = CampaignStore(tmp_path)
     cid = store.create_campaign(tenant="t", name="c", created_by="x")["id"]
@@ -396,8 +396,8 @@ def test_anonymize_setup_block_aliases_feature_names():
 def test_with_campaign_setup_binds_only_when_a_setup_is_stored(tmp_path):
     import functools
 
+    from kalos.campaigns.campaign_settings import put_setting
     from kalos.campaigns.setup import with_campaign_setup
-    from kalos.portal.campaign_settings import put_setting
 
     store = CampaignStore(tmp_path)
     cid = store.create_campaign(tenant="t", name="c", created_by="x")["id"]

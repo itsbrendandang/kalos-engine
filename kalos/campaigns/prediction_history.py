@@ -33,7 +33,7 @@ no `seed_id` (NULL) until their next upload.
 
 Every statement carries `tenant = ?`. The functions taking a `conn` run inside
 the caller's transaction and never commit. Torch-free and FastAPI-free:
-`kalos.portal.migrate` imports `prediction_columns` for the v7 -> v8 backfill.
+`kalos.storage.migrate` imports `prediction_columns` for the v7 -> v8 backfill.
 """
 from __future__ import annotations
 
@@ -112,7 +112,7 @@ def prediction_columns(
 
     The per-proposal intervals are read from `proposal` (the matched published
     proposal) when given, else from the block's own size-capped copy
-    (`kalos.portal.run_prediction.COPIED_PROPOSAL_KEYS`). Only AVAILABLE
+    (`kalos.analysis.run_prediction.COPIED_PROPOSAL_KEYS`). Only AVAILABLE
     intervals with finite ends are stored; a level the engine refused stays NULL.
     Each stored interval keeps the caveat the engine served with it (`caveat`:
     code + message, copied verbatim). The global band keeps the published

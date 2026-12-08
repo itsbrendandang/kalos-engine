@@ -7,7 +7,7 @@ Two independent jobs live here:
      LLM is available or its output is being cross-checked. It reuses the
      SAME identity rules as the rest of the repo (imported, not copied - see
      `kalos.data.anonymizer`) and mirrors the SAME outcome/id/group regex
-     patterns `kalos.portal.analysis` uses for its (torch-requiring) online
+     patterns `kalos.analysis.run` uses for its (torch-requiring) online
      analysis path, so the offline plan and the live engine never disagree
      about what counts as an id, an outcome, or a group column.
 """
@@ -74,7 +74,7 @@ SYNONYMS: dict[str, tuple[str, ...]] = {
 
 # --- role guessing (deterministic offline fallback) ------------------------ #
 
-# Mirrored from `kalos.portal.analysis_parts.policy` (BIOPROCESS_PROFILE's
+# Mirrored from `kalos.analysis.parts.policy` (BIOPROCESS_PROFILE's
 # outcome_hint / target_pref / id_hint / group_hint). Not imported directly: those
 # names are module-private
 # (leading underscore, no `__all__` entry) in a module that transitively pulls
@@ -109,7 +109,7 @@ def guess_role(header: str, *, is_numeric: bool, parse_rate: float) -> Role:
 
     `parse_rate` is the fraction of non-blank cells that parse as a plain
     number (0.0-1.0), matching the >=0.8 numeric threshold convention used
-    elsewhere in the repo (`kalos.portal.analysis_parts.columns._numeric_cols`).
+    elsewhere in the repo (`kalos.analysis.parts.columns._numeric_cols`).
     """
     key = header.strip().lower()
     if key in DROP_EXACT or any(t in key for t in DROP_SUBSTR):
@@ -129,7 +129,7 @@ def preferred_target(candidates: Sequence[str]) -> str:
     """Deterministically pick one target from `candidates`: a non-empty
     sequence of headers `guess_role` called "target", in sheet order.
 
-    Mirrors `kalos.portal.analysis`'s inferred target: the first candidate
+    Mirrors `kalos.analysis.run`'s inferred target: the first candidate
     matching `_TARGET_PREF` (titer/titre/lipase/yield), else the first
     candidate. Same headers in the same order always give the same pick.
     """

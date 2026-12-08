@@ -187,7 +187,7 @@ class FeasibilityClassifier:
 
         A clean public accessor for the fallback/fitted distinction, so a caller
         deciding whether to trust or use this classifier (e.g. gating acquisition
-        on it - see `kalos.portal.analysis`'s GATE POLICY) never has to reach
+        on it - see `kalos.analysis.run`'s GATE POLICY) never has to reach
         into the private `_fallback` flag to ask the question.
         """
         return not self._fallback and (self._pipeline is not None or self._clf is not None)
@@ -209,7 +209,7 @@ class FeasibilityClassifier:
 
         Only valid when `fitted` is True (raises `AssertionError` otherwise, since
         there is no fitted pipeline to read parameters from) - callers are
-        expected to check `fitted` first, as `kalos.portal.analysis`'s GATE
+        expected to check `fitted` first, as `kalos.analysis.run`'s GATE
         POLICY does before ever calling this.
         """
         assert self.fitted and self._pipeline is not None, (

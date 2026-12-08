@@ -34,17 +34,17 @@ REGENERATE = "docs/routes.json is stale: run .venv/bin/python scripts/export_rou
 # Modules that define HTTP endpoints today. A move (Phase 2) adds the new module
 # path here in the same PR; R14 later collapses these into kalos.api.routers.*.
 ROUTER_MODULES = frozenset({
-    "kalos.portal.app",
-    "kalos.portal.campaign_routes",
-    "kalos.portal.campaigns_api",
-    "kalos.portal.clones_api",
-    "kalos.portal.exports_api",
-    "kalos.portal.gates_api",
-    "kalos.portal.jobs_api",
-    "kalos.portal.scale_routes",
-    "kalos.portal.setup_api",
-    "kalos.assist.routes",
-    "kalos.assist.sop_routes",
+    "kalos.api.app",
+    "kalos.api.routers.campaign_routes",
+    "kalos.api.routers.campaigns",
+    "kalos.api.routers.clones",
+    "kalos.api.routers.exports",
+    "kalos.api.routers.gates",
+    "kalos.api.routers.jobs",
+    "kalos.api.routers.scale",
+    "kalos.api.routers.setup",
+    "kalos.api.routers.assist",
+    "kalos.api.routers.sop",
 })
 ROUTER_PACKAGES = ("kalos.api.",)  # target home of every router (REORG_PLAN 2.1)
 # Router modules by naming convention, so a branch adding `kalos/portal/history_api.py`

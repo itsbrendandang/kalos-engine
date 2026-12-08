@@ -15,7 +15,7 @@ which are `write`; see docs in the route docstrings):
   read-only token must not spend engine CPU through either (the web mints
   `write` for every non-GET request, so it calls POST; docs/route-scopes.json).
 
-Security rules are those of `kalos.portal.campaigns_api`: scope is checked
+Security rules are those of `kalos.api.routers.campaigns`: scope is checked
 before the id is looked at; the tenant is always `principal.tenant`; malformed,
 missing and foreign ids give the byte-identical `campaign_not_found_response()`;
 every SQL statement carries `tenant = ?`; caller input is never echoed.
@@ -34,7 +34,7 @@ reason and every row is exported as `origin: "unknown"`. Nothing is guessed.
 ANONYMIZE: when the campaign's analysis was computed with `anonymize=True`
 (`analysis.run.anonymize`, carried forward by re-analysis), the stored rows
 still hold the uploader's raw column names and cells. The export then applies
-the analysis's OWN aliases (`kalos.portal.analysis_parts.anonymize`): an
+the analysis's OWN aliases (`kalos.analysis.parts.anonymize`): an
 identifier-type column name becomes `col_<hash8>`, every value of an
 identifier-type column becomes `level_<hash8>` (the analysis's categorical
 level alias, extended to every value of those columns), and every TEXT cell of
@@ -145,7 +145,7 @@ def _partition_rows(state: dict[str, Any]) -> dict[str, Any]:
 
 
 def _column_alias(name: str) -> str:
-    """`kalos.portal.analysis_parts.anonymize._anonymize_result`'s `alias`."""
+    """`kalos.analysis.parts.anonymize._anonymize_result`'s `alias`."""
     from kalos.analysis.parts.anonymize import _is_identifier_name
     from kalos.data.anonymizer import _hash
 

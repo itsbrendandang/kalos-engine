@@ -6,10 +6,10 @@ The guard that stops a crafted `.xlsx` (small real content, enormous DECLARED
 its refusal codes without torch (honest workbooks over monkeypatched caps), but
 the two crafted-bomb paths, the declared-`<dimension>` check and the
 real-extent scan for a sheet with no `<dimension>`, had no torch-free coverage:
-the tests that build those bombs import `kalos.portal.app`, which pulls in
+the tests that build those bombs import `kalos.api.app`, which pulls in
 gpytorch/torch.
 
-This module imports ONLY `kalos.portal.uploads` (no torch) and calls the guard
+This module imports ONLY `kalos.ingest.uploads` (no torch) and calls the guard
 directly, so it runs on a checkout without the `ml` extra. It is the regression net for issue #14 (declared-dimension bomb slipping
 past the guard under openpyxl 3.1.5): the declared shape is read straight from
 the sheet XML, independent of openpyxl's lazy `max_row` / `max_column`.
@@ -24,8 +24,8 @@ from collections.abc import Callable
 import pandas as pd
 import pytest
 
-from kalos.portal import uploads
-from kalos.portal.uploads import UploadRejected
+from kalos.ingest import uploads
+from kalos.ingest.uploads import UploadRejected
 
 
 def _xlsx(sheet_xml_transform: Callable[[str], str] | None = None) -> bytes:

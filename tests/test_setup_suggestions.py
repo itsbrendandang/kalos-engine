@@ -172,11 +172,11 @@ def test_route_reads_only_and_is_tenant_scoped(tmp_path, monkeypatch):
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
 
+    from kalos.api import app as portal_module
+    from kalos.api.app import app
     from kalos.assist.llm import get_chat_model
-    from kalos.portal import app as portal_module
-    from kalos.portal import campaign as campaign_module
-    from kalos.portal.app import app
-    from kalos.portal.campaign import CampaignStore, get_campaign_store
+    from kalos.campaigns import campaign as campaign_module
+    from kalos.campaigns.campaign import CampaignStore, get_campaign_store
 
     tokens = [
         {"token_sha256": _sha("a-read"), "subject": "carol@acme", "tenant": "acme", "scopes": ["read"]},

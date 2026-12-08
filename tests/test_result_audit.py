@@ -10,9 +10,9 @@ import json
 import pandas as pd
 import pytest
 
-from kalos.portal import app as portal_module
-from kalos.portal import campaign as campaign_module
-from kalos.portal.campaign import CampaignStore, get_campaign_store
+from kalos.api import app as portal_module
+from kalos.campaigns import campaign as campaign_module
+from kalos.campaigns.campaign import CampaignStore, get_campaign_store
 
 RECIPE = {"Methanol": 2.5, "pH": 6.5}
 

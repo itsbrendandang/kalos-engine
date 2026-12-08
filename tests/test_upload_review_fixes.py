@@ -14,8 +14,8 @@ import openpyxl
 import pandas as pd
 import pytest
 
-from kalos.portal import uploads
-from kalos.portal.uploads import (
+from kalos.ingest import uploads
+from kalos.ingest.uploads import (
     MAX_REFLECTED_CHARS,
     MAX_REFLECTED_NAMES,
     UploadRejected,
@@ -28,10 +28,10 @@ from kalos.validation.target import assess_target_variation
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
-from kalos.portal import app as portal_module
-from kalos.portal import campaign as campaign_module
-from kalos.portal.analysis import _analyze
-from kalos.portal.campaign import CampaignStore, get_campaign_store
+from kalos.analysis.run import _analyze
+from kalos.api import app as portal_module
+from kalos.campaigns import campaign as campaign_module
+from kalos.campaigns.campaign import CampaignStore, get_campaign_store
 
 
 @pytest.fixture
@@ -285,7 +285,7 @@ def test_sheet_parts_are_found_whatever_they_are_named():
 
 
 def test_rows_without_r_attributes_are_counted_like_openpyxl():
-    from kalos.portal.uploads import _SheetExtentScan
+    from kalos.ingest.uploads import _SheetExtentScan
 
     scan = _SheetExtentScan()
     scan.start("worksheet", {})
@@ -435,6 +435,6 @@ def test_unexpected_failure_logs_type_and_location_not_the_message(client, monke
 
 
 def test_scrubbed_failure_without_a_traceback():
-    from kalos.portal.uploads import scrubbed_failure
+    from kalos.ingest.uploads import scrubbed_failure
 
     assert scrubbed_failure(KeyError("secret column")) == "KeyError"

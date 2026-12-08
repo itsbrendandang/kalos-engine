@@ -14,8 +14,8 @@ pytest.importorskip("fastapi")
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from kalos.portal.app import app
-from kalos.portal.auth import Authenticator, require_principal
+from kalos.api.app import app
+from kalos.api.auth import Authenticator, require_principal
 
 
 @pytest.fixture(autouse=True)

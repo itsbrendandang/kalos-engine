@@ -25,9 +25,9 @@ import pytest
 pytest.importorskip("fastapi")
 pytest.importorskip("torch")
 
-from kalos.envconfig import ConfigError
-from kalos.portal.analysis import _analyze, validation_mode
-from kalos.portal.uploads import UploadRejected
+from kalos.analysis.run import _analyze, validation_mode
+from kalos.config.env import ConfigError
+from kalos.ingest.uploads import UploadRejected
 
 # Absolute zero in Celsius. Nothing below this is a temperature.
 _ABSOLUTE_ZERO_C = -273.15

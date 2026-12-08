@@ -39,7 +39,7 @@ def _annotate(
 
     `p_feasible`, when given, is a length-`len(batch)` array and every row gets a
     `p_feasible` key - `None` for a NaN entry, a rounded float otherwise. `None`
-    (the default, unchanged for the `kalos.portal.app` call site) omits the key
+    (the default, unchanged for the `kalos.api.app` call site) omits the key
     entirely rather than adding it with a placeholder value, so a caller that
     never computed a feasibility probability is not told one exists.
 

@@ -4,9 +4,10 @@ from __future__ import annotations
 from pathlib import Path
 
 from kalos.assist import hooks
-from kalos.portal import job_worker, jobs
-from kalos.portal.campaign import CampaignStore
-from kalos.portal.job_runner import JobRunner, ThreadWorker
+from kalos.campaigns.campaign import CampaignStore
+from kalos.jobs import queue as jobs
+from kalos.jobs import worker as job_worker
+from kalos.jobs.runner import JobRunner, ThreadWorker
 from kalos.providers.grounding import raw_number_tokens
 from kalos.providers.ollama_provider import generate, health_check
 

@@ -12,11 +12,11 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
-from kalos.portal.analysis_parts.columns import _resolve_columns, derived_output_columns
-from kalos.portal.analysis_parts.diagnostics import derived_output_findings
 
+from kalos.analysis.parts.columns import _resolve_columns, derived_output_columns
+from kalos.analysis.parts.diagnostics import derived_output_findings
+from kalos.analysis.validate import column_provenance
 from kalos.domains import BIOPROCESS_PROFILE, ColumnRoles
-from kalos.portal.validate import column_provenance
 from kalos.validation.checks import check_target_leak, target_leak_evidence
 
 BIO = Path(__file__).resolve().parents[1] / "examples" / "synthetic_bioprocess" / "synthetic_bioprocess.csv"
@@ -119,7 +119,7 @@ def test_provenance_reports_derived_columns_as_dropped_output() -> None:
 
 @pytest.mark.slow
 def test_analysis_never_fits_or_proposes_a_derived_column() -> None:
-    from kalos.portal.analysis import _analyze
+    from kalos.analysis.run import _analyze
 
     df = _with_grade("quality_band").sample(40, random_state=0).reset_index(drop=True)
     df.insert(1, "contamination", np.where(np.arange(len(df)) % 3 == 0, "Y", "N"))

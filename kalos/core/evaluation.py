@@ -529,7 +529,7 @@ def logo_report(
     it: one held-out group means one Surrogate GP fit, so this costs
     `n_groups` GP fits - the same per-fit cost as every fold in
     `grouped_cv_report`, just as many folds as there are groups instead of a
-    fixed `n_splits`. See `kalos.portal.analysis`'s `LOGO_MAX_GROUPS` for the
+    fixed `n_splits`. See `kalos.analysis.run`'s `LOGO_MAX_GROUPS` for the
     cap this motivates on the analysis path.
     """
     X_arr = np.asarray(X, float)

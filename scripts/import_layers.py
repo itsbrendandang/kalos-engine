@@ -63,77 +63,27 @@ LAYER_ORDER = (
 # Longest prefix wins. Today's paths first, then the REORG_PLAN 2.1 target paths.
 PLACEMENT: dict[str, str] = {
     "kalos": "compat",  # the root package __init__ (re-exports core + data)
-    "kalos._moved": "compat",  # internal move-helper for top-level compat shims
-    # util
     "kalos.util": "util",
-    "kalos.portal.tenancy": "util",
-    "kalos.portal.serialization": "util",
-    # data / config / core
     "kalos.data": "data",
-    "kalos.envconfig": "config",
-    "kalos.paid": "config",
     "kalos.config": "config",
-    "kalos.portal.config": "config",
     "kalos.core": "core",
     "kalos.features": "core",
     "kalos.versions": "core",
-    # libs
     "kalos.normalize": "libs",
     "kalos.domains": "libs",
     "kalos.validation": "libs",
     "kalos.scale": "libs",
     "kalos.providers": "libs",
-    # runtime
     "kalos.runtime": "runtime",
-    "kalos.portal.busy": "runtime",
-    "kalos.portal.limits": "runtime",
-    "kalos.portal.engine_lock": "runtime",
-    # ingest
     "kalos.ingest": "ingest",
-    "kalos.portal.uploads": "ingest",
-    "kalos.portal.cells": "ingest",
-    # storage
     "kalos.storage": "storage",
-    "kalos.portal.migrate": "storage",
-    # analysis
     "kalos.analysis": "analysis",
-    "kalos.portal.analysis": "analysis",
-    "kalos.portal.analysis_parts": "analysis",
-    "kalos.portal.recipe_values": "analysis",
-    "kalos.portal.validate": "analysis",
-    "kalos.portal.viz_utils": "analysis",
-    "kalos.portal.pipeline": "analysis",
-    "kalos.portal.run_prediction": "analysis",
-    "kalos.portal.run_record": "analysis",
-    "kalos.portal.setup_settings": "analysis",
-    "kalos.portal.operating_ranges": "analysis",
-    "kalos.portal.verdict": "analysis",
-    # campaigns
     "kalos.campaigns": "campaigns",
-    "kalos.portal.campaign": "campaigns",
-    "kalos.portal.campaign_list": "campaigns",
-    "kalos.portal.campaign_settings": "campaigns",
-    "kalos.portal.campaign_stage": "campaigns",
-    "kalos.portal.stages": "campaigns",
-    "kalos.portal.clone_registry": "campaigns",
-    "kalos.portal.prediction_history": "campaigns",  # arriving with feat/prediction-history
-    "kalos.portal.track_record": "campaigns",  # arriving with feat/prediction-history
-    "kalos.portal.result_referee": "campaigns",  # arriving with feat/data-checks
-    "kalos.records": "campaigns",  # projects, factors, lineage, outcomes (feat/voyager-records)
-    # jobs
+    "kalos.records": "campaigns",
     "kalos.jobs": "jobs",
-    "kalos.portal.jobs": "jobs",
-    "kalos.portal.job_runner": "jobs",
-    "kalos.portal.job_worker": "jobs",
-    "kalos.portal.reanalyze_job": "jobs",
-    # assist (its two routers are api)
     "kalos.assist": "assist",
-    "kalos.assist.routes": "api",
-    "kalos.assist.sop_routes": "api",
-    # api
     "kalos.api": "api",
-    "kalos.portal": "api",  # every other portal module: app, routers, auth, __main__
-    # bench / kit
+    "kalos.portal": "api",  # minimal `python -m kalos.portal` delegator to kalos.api.__main__
     "kalos.bench": "bench",
     "kalos.kit": "kit",
 }
@@ -237,9 +187,8 @@ def scan() -> dict[str, Any]:
         src_layer, dst_layer = layer_of(e["src"]), layer_of(e["dst"])
         if src_layer is None or dst_layer is None:
             continue
-        if e["dst"] in ("kalos", "kalos._moved"):
-            # The bare root (`from kalos import __version__`) and the stdlib-only
-            # `kalos._moved` helper used by compatibility shims add no layer coupling.
+        if e["dst"] == "kalos":
+            # The bare root (`from kalos import __version__`) adds no layer coupling.
             continue
         if dst_layer not in ALLOWED[src_layer]:
             violations.append({**e, "src_layer": src_layer, "dst_layer": dst_layer})

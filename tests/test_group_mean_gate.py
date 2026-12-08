@@ -70,7 +70,7 @@ def test_absent_key_keeps_library_behaviour():
 def test_analysis_carries_the_margin_and_the_raw_floor():
     import pandas as pd
 
-    from kalos.portal.pipeline import compute_upload_analysis
+    from kalos.analysis.pipeline import compute_upload_analysis
 
     rng = np.random.default_rng(3)
     rows = []

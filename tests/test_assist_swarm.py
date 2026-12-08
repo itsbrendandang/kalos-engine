@@ -144,7 +144,7 @@ def test_routes(env, monkeypatch):  # noqa: F811 - imported pytest fixture
 
     ratelimit.reset()
     client, _, fake = env
-    monkeypatch.setattr("kalos.assist.routes.AssistIndex.search", lambda *a, **kw: [
+    monkeypatch.setattr("kalos.api.routers.assist.AssistIndex.search", lambda *a, **kw: [
         Hit(Chunk("d", "doc", "doc", None, "Loop",
                   "Record a result for every started run."), 1.0)])
     roles = client.get("/api/assist/review/roles", headers=H("a-read"))
@@ -190,7 +190,7 @@ def test_review_reserves_three_rate_limit_units(env, monkeypatch):  # noqa: F811
 
     client, _, _ = env
     monkeypatch.setenv("KALOS_ASSIST_ASK_PER_MINUTE", "4")
-    monkeypatch.setattr("kalos.assist.routes.AssistIndex.search", lambda *a, **kw: [])
+    monkeypatch.setattr("kalos.api.routers.assist.AssistIndex.search", lambda *a, **kw: [])
     ratelimit.reset()
     try:
         assert client.post("/api/assist/review", headers=H("a-read"), json={}).status_code == 200
@@ -209,7 +209,7 @@ def test_review_with_small_rate_limit(env, monkeypatch, limit):  # noqa: F811
 
     client, _, _ = env
     monkeypatch.setenv("KALOS_ASSIST_ASK_PER_MINUTE", str(limit))
-    monkeypatch.setattr("kalos.assist.routes.AssistIndex.search", lambda *a, **kw: [])
+    monkeypatch.setattr("kalos.api.routers.assist.AssistIndex.search", lambda *a, **kw: [])
     clock = [0]
     monkeypatch.setattr(ratelimit.time, "monotonic", lambda: clock[0])
     ratelimit.reset()

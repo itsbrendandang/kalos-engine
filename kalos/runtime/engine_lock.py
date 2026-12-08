@@ -22,7 +22,7 @@ reported as `EngineLockUnsupported`, because "another engine holds it" would be
 a false and misleading message. `fcntl` is POSIX-only and is imported when the
 lock is taken, so importing this module never fails on another platform.
 
-Limits: the lock is per host. `uvicorn kalos.portal.app:app --workers N` starts
+Limits: the lock is per host. `uvicorn kalos.api.app:app --workers N` starts
 N processes that do not take it; start the engine with `python -m kalos.portal`
 (one process), or give each engine its own state directory.
 """

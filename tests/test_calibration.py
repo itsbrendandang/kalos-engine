@@ -167,7 +167,7 @@ def _replicated_sheet(n_recipes: int = 16, reps: int = 3, noise_sd: float = 1.0,
 
 def test_analysis_reports_calibration_and_stops_calling_it_unmodeled():
     pytest.importorskip("fastapi")
-    from kalos.portal.analysis import _analyze
+    from kalos.analysis.run import _analyze
 
     res = _analyze(_replicated_sheet(), "lipase_titer")
     cal = res["reliability"]["calibration"]
@@ -197,7 +197,7 @@ def test_measuring_calibration_did_not_move_any_existing_number():
     sized to catch a real regression (a band mix-up moves these numbers by far
     more) while absorbing platform drift."""
     pytest.importorskip("fastapi")
-    from kalos.portal.analysis import _analyze
+    from kalos.analysis.run import _analyze
 
     res = _analyze(_replicated_sheet(), "lipase_titer")
     assert res["cv_spearman"] == pytest.approx(0.783, abs=0.02)
@@ -209,7 +209,7 @@ def test_measuring_calibration_did_not_move_any_existing_number():
 def test_calibration_declines_on_a_sheet_too_small_to_measure_it():
     """And the `unmodeled` list picks the claim back up, with the reason."""
     pytest.importorskip("fastapi")
-    from kalos.portal.analysis import _analyze
+    from kalos.analysis.run import _analyze
 
     rng = np.random.default_rng(5)
     n = 8

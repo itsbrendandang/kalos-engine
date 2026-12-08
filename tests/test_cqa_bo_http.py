@@ -19,11 +19,11 @@ from kalos.analysis.setup_settings import (  # noqa: E402
     normalize_setup,
     setup_hash,
 )
+from kalos.api import app as portal_module  # noqa: E402
+from kalos.api.app import app  # noqa: E402
+from kalos.campaigns import campaign as campaign_module  # noqa: E402
+from kalos.campaigns.campaign import CampaignStore, get_campaign_store  # noqa: E402
 from kalos.campaigns.setup import setup_for_analysis  # noqa: E402
-from kalos.portal import app as portal_module  # noqa: E402
-from kalos.portal import campaign as campaign_module  # noqa: E402
-from kalos.portal.app import app  # noqa: E402
-from kalos.portal.campaign import CampaignStore, get_campaign_store  # noqa: E402
 
 
 def _sha(t: str) -> str:

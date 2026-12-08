@@ -1,8 +1,8 @@
 """Campaign setup: goal direction, operating boundaries and target unit.
 
 The setup document is stored per campaign in `campaign_settings` (kind
-``setup``, `kalos.portal.campaign_settings`) and edited over HTTP by
-`kalos.portal.setup_api`. This module holds everything that is not HTTP:
+``setup``, `kalos.campaigns.campaign_settings`) and edited over HTTP by
+`kalos.api.routers.setup`. This module holds everything that is not HTTP:
 
 - `normalize_setup`: structural validation of a document (types, caps, finite
   numbers, ``lo < hi``, no zero coefficients, the unit's characters). Also run on
@@ -687,7 +687,7 @@ def _validate_strain_against_dataset(doc: Mapping[str, Any], ctx: DatasetContext
 
 
 def analysis_setup(doc: Mapping[str, Any]) -> dict[str, Any]:
-    """The `setup=` mapping `kalos.portal.analysis._analyze` takes."""
+    """The `setup=` mapping `kalos.analysis.run._analyze` takes."""
     out: dict[str, Any] = {
         "goal": doc["goal"],
         "bounds": {k: dict(v) for k, v in doc["bounds"].items()},

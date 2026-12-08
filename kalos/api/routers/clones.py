@@ -8,7 +8,7 @@ Routes:
 - ``POST /api/campaigns/{id}/clones/{label}/titer-history``    (write) append one measured row
 - ``GET  /api/campaigns/{id}/clones/{label}/titer-history``    (read)  newest-first page
 
-Same security rules as `kalos.portal.gates_api`: the scope is checked before the
+Same security rules as `kalos.api.routers.gates`: the scope is checked before the
 id is looked at; the tenant is always `principal.tenant`; malformed, missing and
 foreign campaign ids get the byte-identical `campaign_not_found_response()`;
 errors never echo caller input (no label, key or value); archived campaigns

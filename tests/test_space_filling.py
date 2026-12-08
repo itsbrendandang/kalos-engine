@@ -8,16 +8,16 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from kalos.config.env import ConfigError
+from kalos.config.settings import (
+    check_env_settings,
+    cv_workers_setting,
+    space_filling_small_n_setting,
+)
 from kalos.core.space_filling import (
     ProposalBatch,
     proposal_separation,
     propose_space_filling,
-)
-from kalos.envconfig import ConfigError
-from kalos.portal.config import (
-    check_env_settings,
-    cv_workers_setting,
-    space_filling_small_n_setting,
 )
 
 
@@ -185,7 +185,7 @@ def test_analyze_small_n_space_filling_flag_on_and_off(monkeypatch):
     pytest.importorskip("botorch")
     import kalos.core.optimize as optimize_mod
     import kalos.core.space_filling as sf_mod
-    from kalos.portal.analysis import _analyze
+    from kalos.analysis.run import _analyze
 
     # 6 distinct recipes, d=4 continuous features -> 6 < 2*4=8, verdict is not reliable.
     rng = np.random.default_rng(11)

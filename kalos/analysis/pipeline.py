@@ -180,8 +180,8 @@ def compute_upload_analysis(
     calibration_mode: str | None = None,
 ) -> tuple[pd.DataFrame, dict]:
     """parse -> `_analyze` -> the response dict. Returns `(df, result)`; writes
-    nothing. `analyze` defaults to `kalos.portal.analysis._analyze` (the sync
-    route passes `kalos.portal.app._analyze` so its tests can stub it)."""
+    nothing. `analyze` defaults to `kalos.analysis.run._analyze` (the sync
+    route passes `kalos.api.app._analyze` so its tests can stub it)."""
     if analyze is None:
         from kalos.analysis.run import _analyze
 

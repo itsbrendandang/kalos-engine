@@ -3,8 +3,8 @@ can flag proposals sitting on the edge of what has been tried."""
 import numpy as np
 import pandas as pd
 
+from kalos.api import app as portal
 from kalos.domains import ColumnRoles
-from kalos.portal import app as portal
 
 
 def _frame(n=24):

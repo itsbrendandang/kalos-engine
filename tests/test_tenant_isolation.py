@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from kalos.portal.campaign import CampaignStore, get_campaign_store
+from kalos.campaigns.campaign import CampaignStore, get_campaign_store
 
 
 def _df(seed: int = 0) -> pd.DataFrame:
@@ -55,8 +55,8 @@ def test_reseeding_one_tenant_does_not_touch_another(tmp_path):
 # --- /api/latest per tenant ------------------------------------------------- #
 
 def test_latest_is_isolated_per_tenant(tmp_path, monkeypatch):
-    from kalos.portal import app as portal
-    from kalos.portal import campaign as campaign_module
+    from kalos.api import app as portal
+    from kalos.campaigns import campaign as campaign_module
 
     monkeypatch.setattr(portal, "_STATE_DIR", tmp_path)
     monkeypatch.setattr(portal, "_LATEST_DIR", tmp_path / "latest")
@@ -80,7 +80,7 @@ def test_latest_is_isolated_per_tenant(tmp_path, monkeypatch):
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
-from kalos.portal.app import app  # noqa: E402
+from kalos.api.app import app  # noqa: E402
 
 
 def _sha(t: str) -> str:

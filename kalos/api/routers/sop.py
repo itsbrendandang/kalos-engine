@@ -1,6 +1,6 @@
 """`/api/assist/sop*`: SOP drafts from campaign records (`kalos.assist.sop`).
 
-Same rules as `kalos.portal.campaigns_api`: scope is checked before any id
+Same rules as `kalos.api.routers.campaigns`: scope is checked before any id
 is looked at; the tenant is always `principal.tenant`; a malformed, missing
 or other tenant's campaign id gets `campaign_not_found_response()`; a
 malformed, missing or other tenant's draft id gets one byte-identical 404.

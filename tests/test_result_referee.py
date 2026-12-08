@@ -14,8 +14,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from kalos.portal import result_referee as rr
-from kalos.portal.campaign import CampaignStore
+from kalos.campaigns import result_referee as rr
+from kalos.campaigns.campaign import CampaignStore
 from kalos.validation import report_dict, validate_frame
 from kalos.validation.checks import check_result_duplicates, significant_digits
 

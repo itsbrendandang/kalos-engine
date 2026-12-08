@@ -1,4 +1,4 @@
-"""Tests for `kalos.portal.scale_routes` (`POST /api/scale/readout`), through
+"""Tests for `kalos.api.routers.scale` (`POST /api/scale/readout`), through
 FastAPI's `TestClient`. Follows the auth-setup pattern in
 `tests/test_auth.py`/`tests/test_tenant_isolation.py` (env-configured tokens
 for 401/403; open mode otherwise) and the store-override pattern in
@@ -17,10 +17,10 @@ import pytest
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
-from kalos.portal.app import app, get_campaign_store
-from kalos.portal.auth import READ, WRITE
-from kalos.portal.campaign import CampaignStore
-from kalos.portal.scale_routes import INTENDED_USE_STATEMENT
+from kalos.api.app import app, get_campaign_store
+from kalos.api.auth import READ, WRITE
+from kalos.api.routers.scale import INTENDED_USE_STATEMENT
+from kalos.campaigns.campaign import CampaignStore
 
 _DEMO_CSV = "examples/synthetic_scaleup/synthetic_scaleup.csv"
 
@@ -312,7 +312,7 @@ def test_plan_json_is_isolated_in_a_page_break_appendix():
     page (`.appendix { break-before: page }`). A real print render is a
     manual QA step (see docs/SCALE_READOUT.md); this pins the structure that
     makes it work, and runs everywhere."""
-    from kalos.portal.scale_routes import render_readout_html
+    from kalos.api.routers.scale import render_readout_html
     from kalos.scale.readout import TargetSpec, build_readout
 
     df = pd.read_csv(_DEMO_CSV)
@@ -337,7 +337,7 @@ def test_plan_json_is_isolated_in_a_page_break_appendix():
 
 def test_large_scales_never_render_in_scientific_notation():
     """A 40,000 L target must read "40,000 L", not "4e+04 L"."""
-    from kalos.portal.scale_routes import _fmt_sig4
+    from kalos.api.routers.scale import _fmt_sig4
 
     assert _fmt_sig4(40000.0) == "40,000"
     assert _fmt_sig4(125000.0) == "125,000"
@@ -371,7 +371,7 @@ def test_sparse_tech_transfer_sheet_returns_a_200_refusal_page(client):
 def test_scale_only_page_lists_unused_constants_without_values():
     """Scale-only mode must not print values for physics constants the model
     never saw; it names them once on a single line instead."""
-    from kalos.portal.scale_routes import render_readout_html
+    from kalos.api.routers.scale import render_readout_html
     from kalos.scale.readout import TargetSpec, build_readout
 
     df = pd.read_csv(_DEMO_CSV).drop(columns=["agitation_rpm", "airflow_L_per_min"])

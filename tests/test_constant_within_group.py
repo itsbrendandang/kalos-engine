@@ -9,7 +9,7 @@ is really just learning "which group," not the thing the column claims to
 measure. 4 of 6 candidate features there were campaign identity in disguise.
 
 All fixtures are hand-built (no RNG); the group column is detected the same
-way `kalos.portal.analysis` infers it - the first column name matching a
+way `kalos.analysis.run` infers it - the first column name matching a
 `DomainProfile.group_hint` regex.
 """
 from __future__ import annotations

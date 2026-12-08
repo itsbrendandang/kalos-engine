@@ -2,7 +2,7 @@
 
 `POST /api/campaign/start` bounds each recipe value's SHAPE (a finite JSON
 number, a string of at most 512 characters, or null; see
-`kalos.portal.campaign_routes`), but a recipe is folded back into the tenant's
+`kalos.api.routers.campaign_routes`), but a recipe is folded back into the tenant's
 persisted dataset as `{**recipe, target: result}`, so its values also have to
 fit the COLUMN they land in. The column's kind is read from the campaign's
 `base_rows` (the uploaded sheet) with THE ANALYSIS'S OWN TYPING, so a value the
@@ -11,7 +11,7 @@ engine itself proposed is never refused:
 - a column is **numeric** when the analysis would treat it as numeric:
   single-unit columns are converted first (`"34.6 C"` -> 34.6, exactly as
   `_analyze` does via `check_units_consistency` + `apply_unit_conversions`),
-  then `kalos.portal.uploads.numeric_columns` (at least 3 non-blank cells,
+  then `kalos.ingest.uploads.numeric_columns` (at least 3 non-blank cells,
   >= 80% of them numbers). A pH column with one `"ND"` cell is numeric. A
   column with fewer than 3 values is numeric when every value is a number.
 - every other column with values is **categorical**; a column with no value

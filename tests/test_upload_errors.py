@@ -21,10 +21,10 @@ import pytest
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
-from kalos.portal import app as portal_module
-from kalos.portal import campaign as campaign_module
-from kalos.portal.campaign import CampaignStore, get_campaign_store
-from kalos.portal.uploads import (
+from kalos.api import app as portal_module
+from kalos.campaigns import campaign as campaign_module
+from kalos.campaigns.campaign import CampaignStore, get_campaign_store
+from kalos.ingest.uploads import (
     MIN_FIT_ROWS,
     UploadRejected,
     parse_upload,

@@ -289,7 +289,7 @@ def test_resolve_cardinalities():
 # --- the portal response ---------------------------------------------------------- #
 
 pytest.importorskip("fastapi")
-from kalos.portal.analysis import _analyze  # noqa: E402
+from kalos.analysis.run import _analyze  # noqa: E402
 
 
 def test_analyze_box_edge_sheet_has_no_duplicate_recipes():

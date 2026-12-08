@@ -14,7 +14,7 @@ categorical) falls into exactly one kind:
   - ``non_numeric``  anything else that is not a number (``ERR``, ``pending``).
 
 Upload parsing reads the sheet with null tokens kept as text (see
-`kalos.portal.uploads`), so ``n/a`` and a truly blank cell are different kinds
+`kalos.ingest.uploads`), so ``n/a`` and a truly blank cell are different kinds
 here, and the analysis can report each drop by its real reason instead of
 folding them into one silent NaN.
 

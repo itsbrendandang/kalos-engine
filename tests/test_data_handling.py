@@ -31,13 +31,13 @@ pytest.importorskip("torch")
 
 from fastapi.testclient import TestClient
 
+from kalos.analysis.pipeline import compute_upload_analysis
+from kalos.analysis.run import _analyze
+from kalos.api import app as portal_module
+from kalos.campaigns import campaign as campaign_module
+from kalos.campaigns.campaign import CampaignStore, get_campaign_store
 from kalos.domains import GENERIC_PROFILE, ColumnRoles
-from kalos.portal import app as portal_module
-from kalos.portal import campaign as campaign_module
-from kalos.portal.analysis import _analyze
-from kalos.portal.campaign import CampaignStore, get_campaign_store
-from kalos.portal.pipeline import compute_upload_analysis
-from kalos.portal.uploads import UploadRejected, parse_upload
+from kalos.ingest.uploads import UploadRejected, parse_upload
 
 N = 24
 
@@ -359,7 +359,7 @@ def test_a_headerless_sheet_is_refused_with_its_detected_columns():
     """Blank first two rows: no header can be trusted, so refuse. The columns it
     did detect are listed, with no pandas `Unnamed` name in the message."""
     raw = _merged_xlsx(None, None, [[None, None, None, None]] + _body())
-    from kalos.portal.uploads import parse_upload as parse
+    from kalos.ingest.uploads import parse_upload as parse
 
     with pytest.raises(UploadRejected) as info:
         parse(raw, filename="runs.xlsx")
@@ -447,7 +447,7 @@ def test_text_column_with_numbers_keeps_its_labels_as_written():
 
 
 def test_campaign_column_kinds_treat_null_tokens_and_censored_as_not_text():
-    from kalos.portal.recipe_values import column_kinds
+    from kalos.analysis.recipe_values import column_kinds
 
     rows = [{"pH": 6.5}, {"pH": "n/a"}, {"pH": "<LOD"}, {"pH": 7.0}]
     kinds = column_kinds(rows, ["pH"])
@@ -456,7 +456,7 @@ def test_campaign_column_kinds_treat_null_tokens_and_censored_as_not_text():
 
 
 def test_campaign_column_kinds_still_treat_real_text_as_categorical():
-    from kalos.portal.recipe_values import column_kinds
+    from kalos.analysis.recipe_values import column_kinds
 
     kinds = column_kinds([{"Resin": "A"}, {"Resin": "n/a"}, {"Resin": "B"}], ["Resin"])
     assert kinds["Resin"].kind == "categorical"

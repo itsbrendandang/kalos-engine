@@ -197,7 +197,7 @@ def offline_plan(
     merely LOOKS like an outcome (`_OUTCOME_HINT` matches "product" inside
     "temp_production_C") is kept as a feature. When omitted and the header
     heuristic flags more than one outcome, exactly one is kept as the target,
-    picked the way `kalos.portal.analysis` infers one: the first flagged
+    picked the way `kalos.analysis.run` infers one: the first flagged
     header in sheet order matching titer/titre/lipase/yield, else the first
     flagged header (`synonyms.preferred_target`). Every other flagged column
     becomes `role="metadata"` with a note, never a feature, so an outcome is

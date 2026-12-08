@@ -32,8 +32,8 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (  # noqa: E402
 )
 from fastapi import HTTPException  # noqa: E402
 
-from kalos.portal import jwt_auth  # noqa: E402
-from kalos.portal.auth import (  # noqa: E402
+from kalos.api import jwt_auth  # noqa: E402
+from kalos.api.auth import (  # noqa: E402
     ADMIN,
     READ,
     WRITE,
@@ -41,13 +41,13 @@ from kalos.portal.auth import (  # noqa: E402
     Authenticator,
     require_principal,
 )
-from kalos.portal.auth_errors import JwtConfigError  # noqa: E402
-from kalos.portal.jwt_auth import (  # noqa: E402
+from kalos.api.auth_errors import JwtConfigError  # noqa: E402
+from kalos.api.jwt_auth import (  # noqa: E402
     REQUIRED_CLAIMS,
     SCOPE_MAP,
     parse_jwks,
 )
-from kalos.portal.tenancy import TENANT_ID_PATTERN  # noqa: E402
+from kalos.util.tenancy import TENANT_ID_PATTERN  # noqa: E402
 
 NOW = 1_800_000_000  # fixed verification clock for in-process tests
 _ENV_VARS = (
@@ -501,7 +501,7 @@ def test_jwks_file_is_reloaded_when_mtime_changes(keys):
 def test_jwks_file_is_not_reparsed_when_unchanged(keys, monkeypatch):
     assert _status(keys.auth, _sign(keys.k1)) == 200
     calls = []
-    import kalos.portal.jwt_auth as jwt_auth
+    import kalos.api.jwt_auth as jwt_auth
 
     real = jwt_auth.parse_jwks
     monkeypatch.setattr(jwt_auth, "parse_jwks", lambda text: calls.append(1) or real(text))
@@ -574,7 +574,7 @@ def _encode_point(x: int, y: int) -> bytes:
 
 
 def _scalar_mult(k: int, pt: tuple[int, int]) -> tuple[int, int]:
-    from kalos.portal.jwt_auth import _ed25519_add
+    from kalos.api.jwt_auth import _ed25519_add
 
     acc, base = (0, 1), pt
     while k:
@@ -586,7 +586,7 @@ def _scalar_mult(k: int, pt: tuple[int, int]) -> tuple[int, int]:
 
 
 def _try_decode(raw: bytes) -> tuple[int, int] | None:
-    from kalos.portal.jwt_auth import _ed25519_decode
+    from kalos.api.jwt_auth import _ed25519_decode
 
     try:
         return _ed25519_decode(raw)
@@ -609,7 +609,7 @@ def _torsion_points() -> list[tuple[int, int]]:
 
 
 def _small_order_encodings() -> list[bytes]:
-    from kalos.portal.jwt_auth import _P
+    from kalos.api.jwt_auth import _P
 
     torsion = _torsion_points()
     out = {_encode_point(x, y) for x, y in torsion}
@@ -680,7 +680,7 @@ def _forge_with_small_order_key(raw_key: bytes, claims: dict) -> str:
 def test_forged_token_with_a_small_order_key_is_never_accepted(keys, raw_key):
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-    from kalos.portal.jwt_auth import JwtSettings, verify_engine_token
+    from kalos.api.jwt_auth import JwtSettings, verify_engine_token
 
     forged = _forge_with_small_order_key(raw_key, _claims())
     # Why the JWKS guard exists: the crypto backend loads such a key, and current
@@ -864,8 +864,8 @@ def test_parseable_jws_with_a_bad_header_is_classified_and_never_falls_back(
 def test_malformed_or_deep_header_returns_generic_401(keys, caplog, header):
     from fastapi.testclient import TestClient
 
-    from kalos.portal.app import app
-    from kalos.portal.auth import get_authenticator
+    from kalos.api.app import app
+    from kalos.api.auth import get_authenticator
 
     token = _b64url(header) + ".e30.c2ln"
     assert len(token) < 8192
@@ -1001,7 +1001,7 @@ def _run(script: str, tmp_path, **env: str) -> subprocess.CompletedProcess:
 def test_production_refuses_to_start_with_an_empty_jwks(tmp_path):
     path = tmp_path / "jwks.json"
     path.write_text(json.dumps({"keys": []}))
-    r = _run("import kalos.portal.app", tmp_path, KALOS_ENV="production",
+    r = _run("import kalos.api.app", tmp_path, KALOS_ENV="production",
              KALOS_JWT_PUBLIC_KEYS_FILE=str(path))
     assert r.returncode != 0
     assert "requires authentication" in r.stderr
@@ -1010,7 +1010,7 @@ def test_production_refuses_to_start_with_an_empty_jwks(tmp_path):
 def test_production_refuses_to_start_with_a_malformed_jwks(tmp_path):
     path = tmp_path / "jwks.json"
     path.write_text("{broken")
-    r = _run("import kalos.portal.app", tmp_path, KALOS_ENV="production",
+    r = _run("import kalos.api.app", tmp_path, KALOS_ENV="production",
              KALOS_JWT_PUBLIC_KEYS_FILE=str(path))
     assert r.returncode != 0
     assert "ProductionConfigError" in r.stderr
@@ -1019,7 +1019,7 @@ def test_production_refuses_to_start_with_a_malformed_jwks(tmp_path):
 def test_production_refuses_to_start_with_an_out_of_range_ttl(tmp_path):
     path = tmp_path / "jwks.json"
     _write_jwks(path, {"k1": Ed25519PrivateKey.generate()})
-    r = _run("import kalos.portal.app", tmp_path, KALOS_ENV="production",
+    r = _run("import kalos.api.app", tmp_path, KALOS_ENV="production",
              KALOS_JWT_PUBLIC_KEYS_FILE=str(path), KALOS_JWT_MAX_TTL_S="600")
     assert r.returncode != 0
     assert "ProductionConfigError" in r.stderr
@@ -1028,7 +1028,7 @@ def test_production_refuses_to_start_with_an_out_of_range_ttl(tmp_path):
 def test_production_refuses_to_start_with_a_non_service_account_static_token(tmp_path):
     tokens = json.dumps([{"token_sha256": _sha("t"), "subject": "s", "tenant": "acme",
                           "scopes": [READ]}])
-    r = _run("import kalos.portal.app", tmp_path, KALOS_ENV="production",
+    r = _run("import kalos.api.app", tmp_path, KALOS_ENV="production",
              KALOS_AUTH_TOKENS=tokens)
     assert r.returncode != 0
     assert "ProductionConfigError" in r.stderr
@@ -1039,7 +1039,7 @@ def test_production_refuses_to_start_with_a_malformed_jwks_and_valid_static_toke
     path.write_text("{broken")
     tokens = json.dumps([{"token_sha256": _sha("t"), "subject": "s", "tenant": "acme",
                           "scopes": [READ], "service_account": True}])
-    r = _run("import kalos.portal.app", tmp_path, KALOS_ENV="production",
+    r = _run("import kalos.api.app", tmp_path, KALOS_ENV="production",
              KALOS_JWT_PUBLIC_KEYS_FILE=str(path), KALOS_AUTH_TOKENS=tokens)
     assert r.returncode != 0
     assert "ProductionConfigError" in r.stderr
@@ -1053,7 +1053,7 @@ def test_production_middleware_503s_on_a_jwks_broken_at_runtime_despite_static_t
     script = f"""
         import json, os, pathlib
         from fastapi.testclient import TestClient
-        from kalos.portal.app import app
+        from kalos.api.app import app
         c = TestClient(app)
         auth = {{"Authorization": "Bearer svc-tok"}}
         before = c.get("/api/latest", headers=auth).status_code
@@ -1074,7 +1074,7 @@ def test_production_middleware_503s_on_a_jwks_broken_at_runtime_despite_static_t
 def test_main_entrypoint_exits_2_on_a_malformed_jwks(tmp_path):
     path = tmp_path / "jwks.json"
     path.write_text("{broken")
-    r = _run("import kalos.portal.__main__ as m; m.main()", tmp_path, KALOS_ENV="production",
+    r = _run("import kalos.api.__main__ as m; m.main()", tmp_path, KALOS_ENV="production",
              KALOS_JWT_PUBLIC_KEYS_FILE=str(path))
     assert r.returncode == 2
     assert "authentication configuration is invalid" in r.stderr
@@ -1084,7 +1084,7 @@ def test_main_entrypoint_exits_2_on_a_malformed_jwks(tmp_path):
 def test_main_entrypoint_exits_2_on_an_empty_jwks_in_production(tmp_path):
     path = tmp_path / "jwks.json"
     path.write_text(json.dumps({"keys": []}))
-    r = _run("import kalos.portal.__main__ as m; m.main()", tmp_path, KALOS_ENV="production",
+    r = _run("import kalos.api.__main__ as m; m.main()", tmp_path, KALOS_ENV="production",
              KALOS_JWT_PUBLIC_KEYS_FILE=str(path))
     assert r.returncode == 2
     assert "requires authentication" in r.stderr
@@ -1100,7 +1100,7 @@ def test_production_starts_with_jwt_only_and_fails_closed_at_runtime(tmp_path):
     script = f"""
         import json, os, pathlib
         from fastapi.testclient import TestClient
-        from kalos.portal.app import app
+        from kalos.api.app import app
         c = TestClient(app)
         auth = {{"Authorization": "Bearer " + os.environ["TEST_ENGINE_TOKEN"]}}
         out = [c.get("/api/latest", headers=auth).status_code,
@@ -1129,9 +1129,9 @@ def test_tenant_from_the_jwt_is_what_the_store_sees(keys, tmp_path):
     import pandas as pd
     from fastapi.testclient import TestClient
 
-    from kalos.portal.app import app
-    from kalos.portal.auth import get_authenticator
-    from kalos.portal.campaign import CampaignStore, get_campaign_store
+    from kalos.api.app import app
+    from kalos.api.auth import get_authenticator
+    from kalos.campaigns.campaign import CampaignStore, get_campaign_store
 
     rng = np.random.default_rng(0)
     df = pd.DataFrame({"Methanol": rng.uniform(0, 4, 8).round(3),

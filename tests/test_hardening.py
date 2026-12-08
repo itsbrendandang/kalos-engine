@@ -17,16 +17,16 @@ pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 from starlette.datastructures import UploadFile
 
-from kalos.core.optimize import propose
-from kalos.core.surrogate import Surrogate, sanitize_bounds
-from kalos.portal import app as portal
-from kalos.portal.app import (
+from kalos.api import app as portal
+from kalos.api.app import (
     MAX_COLUMNS,
     MAX_CSV_ROWS,
     MAX_UPLOAD_BYTES,
     MAX_XLSX_CELLS,
     app,
 )
+from kalos.core.optimize import propose
+from kalos.core.surrogate import Surrogate, sanitize_bounds
 
 client = TestClient(app)
 
@@ -518,10 +518,10 @@ def test_sizing_env_knobs_treat_empty_string_as_unset():
     env = {**os.environ, "KALOS_MAX_UPLOAD_MB": "", "KALOS_MAX_FIT_ROWS": "",
            "KALOS_TORCH_THREADS": ""}
     code = (
-        "from kalos.portal import uploads;"
+        "from kalos.ingest import uploads;"
         "assert uploads._MAX_UPLOAD_MB == 25.0, uploads._MAX_UPLOAD_MB;"
         "assert uploads.MAX_FIT_ROWS == 2000, uploads.MAX_FIT_ROWS;"
-        "import kalos.portal.app as a;"
+        "import kalos.api.app as a;"
         "assert a._TORCH_THREADS >= 1;"
         "print('ok')"
     )
@@ -545,7 +545,7 @@ def test_torch_threads_zero_means_do_not_pin():
     env = {**os.environ, "KALOS_TORCH_THREADS": "0"}
     code = (
         "import torch; before = torch.get_num_threads();"
-        "import kalos.portal.app as a;"
+        "import kalos.api.app as a;"
         "assert a._TORCH_THREADS == 0, a._TORCH_THREADS;"
         "a._ensure_torch_threads();"
         "assert torch.get_num_threads() == before, (before, torch.get_num_threads());"

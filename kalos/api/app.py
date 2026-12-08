@@ -11,11 +11,11 @@ Needs the portal extra:  pip install -e ".[portal]"
 This module wires up the FastAPI app, CORS, and the legacy
 `/api/run|latest|single|multi` routes. The rest of the portal lives in
 sibling modules:
-  - `kalos.portal.uploads` - the untrusted-input boundary (`_parse_upload`,
+  - `kalos.ingest.uploads` - the untrusted-input boundary (`_parse_upload`,
     `UploadRejected`, the upload size/shape caps).
-  - `kalos.portal.analysis` - the science (`_analyze` and its helpers).
-  - `kalos.portal.serialization` - JSON-safe serialization helpers.
-Names historically imported `from kalos.portal.app import ...` are re-exported
+  - `kalos.analysis.run` - the science (`_analyze` and its helpers).
+  - `kalos.util.serialization` - JSON-safe serialization helpers.
+Names historically imported `from kalos.api.app import ...` are re-exported
 below so existing call sites and tests keep working unchanged.
 """
 from __future__ import annotations
@@ -151,7 +151,7 @@ UPLOAD_PATHS = frozenset({
 # the first real compose deployment. The 4-thread default is kept for bare
 # metal (where it was tuned and behaves); containers, which already isolate
 # CPU, should set 0 - deploy/compose.yaml now does.
-# The value and the pin live in `kalos.portal.pipeline` (shared with the
+# The value and the pin live in `kalos.analysis.pipeline` (shared with the
 # background-job worker process); re-exported under the historical names.
 from kalos.analysis.pipeline import TORCH_THREADS as _TORCH_THREADS  # noqa: E402,F401
 from kalos.analysis.pipeline import (  # noqa: E402
@@ -312,17 +312,17 @@ app = FastAPI(
 _PROBE_PATHS = frozenset({"/healthz", "/readyz"})
 
 # CORS policy: an explicit allowlist when `KALOS_CORS_ORIGINS` is set (production),
-# else the permissive localhost default (dev/pilot). See kalos.portal.config.
+# else the permissive localhost default (dev/pilot). See kalos.config.settings.
 # Refuse REMOTE callers while running unauthenticated.
 #
 # With no tokens provisioned every request resolves to an anonymous read+write
-# principal on the `default` tenant (kalos.portal.auth), so an open portal that is
+# principal on the `default` tenant (kalos.api.auth), so an open portal that is
 # reachable off-box publishes uploads, analyses and campaign mutation to anyone who
 # can route to it. Until now that was guarded by a startup warning only.
 #
 # This is enforced on the PEER ADDRESS rather than on the bind host on purpose. A
 # bind-time check lives in `kalos/portal/__main__.py`, but it can be sidestepped
-# entirely by launching `uvicorn kalos.portal.app:app --host 0.0.0.0`, which is
+# entirely by launching `uvicorn kalos.api.app:app --host 0.0.0.0`, which is
 # exactly what a real deployment does. The peer address is the actual threat model
 # and cannot be avoided by choosing a different entrypoint.
 #
@@ -898,7 +898,7 @@ async def run_uploaded(
 
     `sheet` (multipart form field, or `?sheet=` query parameter; the form field
     wins) picks a workbook sheet by name. Omitted, the first sheet in workbook
-    order that holds a usable table is analyzed (`kalos.portal.uploads.
+    order that holds a usable table is analyzed (`kalos.ingest.uploads.
     _parse_excel`). Ignored for CSV/TSV uploads. Excel responses, success or
     error, carry `sheets` and `sheet_used`.
 
@@ -1027,19 +1027,19 @@ def upload_error_response(error: BaseException) -> JSONResponse:
 
 # --- campaign loop: /api/campaign* (docs/CAMPAIGN_LOOP.md) - the closed
 # optimization loop: propose -> run -> log outcome -> re-propose. Routes live
-# in `kalos.portal.campaign_routes`; mounted here so they are served by this
+# in `kalos.api.routers.campaign_routes`; mounted here so they are served by this
 # app.
 app.include_router(_campaign_router)
-app.include_router(_campaigns_router)  # /api/campaigns* (kalos.portal.campaigns_api)
-app.include_router(_setup_router)  # /api/campaigns/{id}/setup (kalos.portal.setup_api)
-app.include_router(_exports_router)  # exports, result history, operating ranges (kalos.portal.exports_api)
-app.include_router(_jobs_router)  # background jobs (kalos.portal.jobs_api, docs/JOBS.md)
+app.include_router(_campaigns_router)  # /api/campaigns* (kalos.api.routers.campaigns)
+app.include_router(_setup_router)  # /api/campaigns/{id}/setup (kalos.api.routers.setup)
+app.include_router(_exports_router)  # exports, result history, operating ranges (kalos.api.routers.exports)
+app.include_router(_jobs_router)  # background jobs (kalos.api.routers.jobs, docs/JOBS.md)
 app.include_router(_assist_router)  # /api/assist/* (kalos.assist, docs/ASSISTANT.md)
 app.include_router(_assist_sop_router)  # /api/assist/sop* (kalos.assist.sop)
-app.include_router(_gates_router)  # /api/campaigns/{id}/stages|gates (kalos.portal.gates_api)
-app.include_router(_clones_router)  # /api/campaigns/{id}/clones* (kalos.portal.clones_api)
+app.include_router(_gates_router)  # /api/campaigns/{id}/stages|gates (kalos.api.routers.gates)
+app.include_router(_clones_router)  # /api/campaigns/{id}/clones* (kalos.api.routers.clones)
 app.include_router(_harmonize_router)  # /api/harmonize/* + /api/campaigns/{id}/harmonize
-app.include_router(_history_router)  # track record + prediction/analysis history (kalos.portal.history_api)
+app.include_router(_history_router)  # track record + prediction/analysis history (kalos.api.routers.history)
 
 
 _CAMPAIGN_BODY_FIELDS = frozenset(
@@ -1152,7 +1152,7 @@ async def _unhandled_error(request: Request, exc: Exception) -> JSONResponse:
 
 # --- Scale-Up Readout: /api/scale/readout (stateless, D6) - a one-page HTML
 # readout over an uploaded multi-scale run sheet. Routes live in
-# `kalos.portal.scale_routes`; mounted here, same pattern as the router
+# `kalos.api.routers.scale`; mounted here, same pattern as the router
 # above.
 app.include_router(_scale_router)
 

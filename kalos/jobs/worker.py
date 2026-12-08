@@ -1,16 +1,16 @@
 """Kalos portal - the background-job worker: runs ONE queued analysis, an
-upload or a campaign re-analysis (kalos.portal.reanalyze_job), (docs/JOBS.md,
+upload or a campaign re-analysis (kalos.jobs.reanalyze), (docs/JOBS.md,
 "The worker").
 
-The runner (kalos.portal.job_runner) starts this module in its own process
-(`python -m kalos.portal.job_worker <job_id>`), so a GP fit that runs for
+The runner (kalos.jobs.runner) starts this module in its own process
+(`python -m kalos.jobs.worker <job_id>`), so a GP fit that runs for
 minutes never holds the engine's interpreter, and a timed-out or cancelled
 job is stopped by killing the process. The work itself is the SAME code the
-sync `/api/run` route runs (kalos.portal.pipeline), and the publish is the
+sync `/api/run` route runs (kalos.analysis.pipeline), and the publish is the
 same store transaction with a compare-and-swap on the generation the job was
 submitted under, plus a commit hook that marks the job succeeded inside it.
 
-Outcomes, each written once by the first writer (kalos.portal.jobs.finish /
+Outcomes, each written once by the first writer (kalos.jobs.queue.finish /
 mark_succeeded are guarded):
 
 - succeeded: the analysis is published and the job says so, in one commit;
@@ -19,7 +19,7 @@ mark_succeeded are guarded):
 - cancelled: a cancel was requested before the publish committed;
 - timed_out / worker_exited / interrupted: written by the runner, not here.
 
-Torch-free at import (kalos.portal.pipeline is): torch loads only when the
+Torch-free at import (kalos.analysis.pipeline is): torch loads only when the
 analysis runs.
 """
 from __future__ import annotations
@@ -68,7 +68,7 @@ _ERR_FIT_TEXT = (
 
 def classify(exc: BaseException) -> tuple[str, str]:
     """(error_code, safe message) for a job that failed with `exc`. Mirrors
-    `kalos.portal.app.upload_error_response`, without importing FastAPI."""
+    `kalos.api.app.upload_error_response`, without importing FastAPI."""
     if isinstance(exc, CampaignConflict):
         return "campaign_changed", jobs.ERROR_MESSAGES["campaign_changed"]
     if isinstance(exc, jobs.CampaignHasRuns):
@@ -332,14 +332,14 @@ def _kill_own_group() -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Entry point of the worker process: `python -m kalos.portal.job_worker <job_id>`.
+    """Entry point of the worker process: `python -m kalos.jobs.worker <job_id>`.
     The state directory is `KALOS_STATE_DIR`, as for the engine. When the runner
     sets `KALOS_JOB_DEADLINE_S`, a watchdog ends the process once it passes, or
     if the engine is gone (see `start_lifetime_watchdog`)."""
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     args = sys.argv[1:] if argv is None else argv
     if len(args) != 1 or JOB_ID_PATTERN.fullmatch(args[0]) is None:
-        print("usage: python -m kalos.portal.job_worker <job_id>", file=sys.stderr)
+        print("usage: python -m kalos.jobs.worker <job_id>", file=sys.stderr)
         return 2
     if _engine_is_gone():
         log.error("job worker: the engine that started it is gone before it began; exiting")

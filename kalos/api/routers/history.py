@@ -22,7 +22,7 @@ BRE-32). Read-only routes, `read` scope:
   stored text is kept byte for byte; it is served parsed as JSON, and
   `snapshot.analysis_sha256` is the sha256 of the stored text).
 
-Same security rules as `kalos.portal.campaigns_api`: the scope is checked before
+Same security rules as `kalos.api.routers.campaigns`: the scope is checked before
 the id is looked at; the tenant is always `principal.tenant`; malformed, missing
 and foreign campaign ids get the byte-identical `campaign_not_found_response()`;
 every SQL statement carries `tenant = ?`; caller input is never echoed. Every

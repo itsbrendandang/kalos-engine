@@ -25,15 +25,15 @@ import pytest
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
+from kalos.api import app as portal_module
+from kalos.api.app import app
+from kalos.api.route_scopes import _walk
+from kalos.api.routers.sop import router
 from kalos.assist import sop
 from kalos.assist.llm import ModelUnavailable, get_chat_model
-from kalos.assist.sop_routes import router
 from kalos.assist.words import BANNED, banned_in, claims_in
-from kalos.portal import app as portal_module
-from kalos.portal import campaign as campaign_module
-from kalos.portal.app import app
-from kalos.portal.campaign import CampaignStore, get_campaign_store
-from kalos.portal.route_scopes import _walk
+from kalos.campaigns import campaign as campaign_module
+from kalos.campaigns.campaign import CampaignStore, get_campaign_store
 
 
 def _sha(t: str) -> str:
@@ -644,7 +644,7 @@ def test_fill_refuses_pipes_and_control_characters(env, bad):
 def test_docx_handles_an_empty_quote_line():
     """sec-assist nit: a bare '> ' line (e.g. left by a revise) must not crash the export."""
     pytest.importorskip("docx")
-    from kalos.assist.sop_routes import _to_docx
+    from kalos.api.routers.sop import _to_docx
 
     data = _to_docx("> \n>\n> Draft line\n# T\n")
     assert data[:2] == b"PK"

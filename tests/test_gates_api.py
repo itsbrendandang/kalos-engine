@@ -17,11 +17,11 @@ import pytest
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
-from kalos.portal import app as portal_module
-from kalos.portal import campaign as campaign_module
-from kalos.portal.app import app
-from kalos.portal.campaign import CampaignStore, get_campaign_store
-from kalos.portal.stages import (
+from kalos.api import app as portal_module
+from kalos.api.app import app
+from kalos.campaigns import campaign as campaign_module
+from kalos.campaigns.campaign import CampaignStore, get_campaign_store
+from kalos.campaigns.stages import (
     DEFAULT_STAGES,
     GATE_HISTORY_PREVIEW,
     MAX_DECISIONS_PER_CAMPAIGN,
@@ -465,7 +465,7 @@ def test_decisions_are_tenant_scoped_in_sql(env):
 def test_decision_limit(env, monkeypatch):
     tc, store = env
     cid = _cid(store)
-    import kalos.portal.stages as stages_module
+    import kalos.campaigns.stages as stages_module
     monkeypatch.setattr(stages_module, "MAX_DECISIONS_PER_CAMPAIGN", 2)
     assert _decide(tc, cid).status_code == 200
     assert _decide(tc, cid).status_code == 200
@@ -573,7 +573,7 @@ def test_orphaned_gates_listing_is_capped(env, monkeypatch):
     cid = _cid(store)
     for k in ("S4", "S5", "S6"):
         assert _decide(tc, cid, k).status_code == 200
-    import kalos.portal.stages as stages_module
+    import kalos.campaigns.stages as stages_module
     monkeypatch.setattr(stages_module, "MAX_ORPHANED_GATES_LISTED", 2)
     tc.put(f"/api/campaigns/{cid}/stages", headers=H("a-write"), json=_stages_body())
     for path in ("stages", "gates"):

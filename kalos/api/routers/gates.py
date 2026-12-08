@@ -1,6 +1,6 @@
 """Kalos portal - per-campaign scale-up stage track and go/no-go gates.
 
-Routes (API reference: the module docstring of `kalos.portal.stages` and the
+Routes (API reference: the module docstring of `kalos.campaigns.stages` and the
 contract in the web-redesign API doc):
 
 - ``GET  /api/campaigns/{id}/stages``        (read)  stage definitions + gate status
@@ -16,7 +16,7 @@ No response embeds an unbounded number of decisions: counts come from
 ``GROUP BY gate`` in SQL and at most `GATE_HISTORY_PREVIEW` rows per listed gate
 (and at most `MAX_ORPHANED_GATES_LISTED` orphaned gates) are loaded.
 
-Same security rules as `kalos.portal.campaigns_api`: scope checked before the
+Same security rules as `kalos.api.routers.campaigns`: scope checked before the
 id is looked at; tenant is always `principal.tenant`; malformed, missing and
 foreign campaign ids get the byte-identical `campaign_not_found_response()`;
 caller input is never echoed in an error; archived campaigns answer 409 on
@@ -261,7 +261,7 @@ def _resolve_for_audit(
     """Resolve the campaign BEFORE anything is audited under its id: a refusal
     for a missing or foreign campaign is audited with `campaign_id=None`, so
     probe input never lands in this tenant's audit log (the
-    `kalos.portal.campaigns_api._audit` rule). Returns the error response, or
+    `kalos.api.routers.campaigns._audit` rule). Returns the error response, or
     None when the id is one of the caller's campaigns."""
     try:
         store.campaign_info(tenant=principal.tenant, campaign_id=campaign_id)

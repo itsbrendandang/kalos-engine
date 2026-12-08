@@ -19,11 +19,11 @@ import pytest
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
-from kalos.portal import app as portal_module
-from kalos.portal import campaign as campaign_module
-from kalos.portal import clone_registry
-from kalos.portal.app import app
-from kalos.portal.campaign import CampaignNotFound, CampaignStore, get_campaign_store
+from kalos.api import app as portal_module
+from kalos.api.app import app
+from kalos.campaigns import campaign as campaign_module
+from kalos.campaigns import clone_registry
+from kalos.campaigns.campaign import CampaignNotFound, CampaignStore, get_campaign_store
 
 
 def _sha(t: str) -> str:

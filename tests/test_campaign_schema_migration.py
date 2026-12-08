@@ -18,7 +18,7 @@ import sqlite3
 import pandas as pd
 import pytest
 
-from kalos.portal.campaign import CampaignStore, _campaigns_table_is_compatible
+from kalos.campaigns.campaign import CampaignStore, _campaigns_table_is_compatible
 
 # The exact shape found in the wild: the multi-campaign schema from an unmerged
 # branch, whose composite key cannot satisfy ON CONFLICT(tenant).
@@ -179,7 +179,7 @@ def test_repeated_migration_does_not_clobber_an_earlier_backup(tmp_path):
     # Since schema v2 the store refuses (SchemaError) to run on a v2-stamped
     # database whose tables were swapped out by hand, so the downgrade goes
     # through the supported path first: `migrate down` back to the v1 shape.
-    from kalos.portal.migrate import migrate_down
+    from kalos.storage.migrate import migrate_down
 
     migrate_down(db, target=1)
     conn = sqlite3.connect(str(db))

@@ -13,7 +13,7 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from kalos.portal.campaign import CampaignStore
+from kalos.campaigns.campaign import CampaignStore
 
 TENANT = "acme"
 OLD_ANALYSIS = {"target": "old_target", "marker": "OLD"}

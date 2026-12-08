@@ -538,7 +538,7 @@ RECOVERY_TEXT = (
     "leave this file as it is):\n"
     "  1. repair a COPY: copy the file with `sqlite3 <db> \".backup <scratch>/portal.db\"` "
     "(or copy portal.db with its -wal/-shm files), repair the copy by hand, check it with "
-    "`python -m kalos.portal.migrate status --db <scratch>/portal.db`, and only then put "
+    "`python -m kalos.storage.migrate status --db <scratch>/portal.db`, and only then put "
     "it in place with the engine stopped; or\n"
     "  2. start from a FRESH state directory (set KALOS_STATE_DIR to a new empty "
     "directory) and import the campaign data into it. There is no import command yet: "

@@ -77,11 +77,11 @@ def test_zero_centred_target_varies():
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
-from kalos.portal import app as portal_module  # noqa: E402
-from kalos.portal import campaign as campaign_module  # noqa: E402
-from kalos.portal.analysis import _analyze  # noqa: E402
-from kalos.portal.campaign import CampaignStore, get_campaign_store  # noqa: E402
-from kalos.portal.uploads import UploadRejected  # noqa: E402
+from kalos.analysis.run import _analyze  # noqa: E402
+from kalos.api import app as portal_module  # noqa: E402
+from kalos.campaigns import campaign as campaign_module  # noqa: E402
+from kalos.campaigns.campaign import CampaignStore, get_campaign_store  # noqa: E402
+from kalos.ingest.uploads import UploadRejected  # noqa: E402
 
 
 def _sheet(target: np.ndarray | list, n: int = 20, seed: int = 0) -> pd.DataFrame:

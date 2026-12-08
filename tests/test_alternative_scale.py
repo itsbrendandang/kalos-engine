@@ -36,7 +36,7 @@ import pytest
 pytest.importorskip("fastapi")
 pytest.importorskip("torch")
 
-from kalos.portal.analysis import _alternative_scale_block, _analyze
+from kalos.analysis.run import _alternative_scale_block, _analyze
 
 # --- fixtures ----------------------------------------------------------------- #
 
@@ -211,7 +211,7 @@ def test_block_is_purely_additive():
     not the proposals, not the CV numbers, not the driver panel. Forces the
     block off via monkeypatch and diffs the rest of the response against a
     normal run on the identical (deterministic-seed) sheet."""
-    import kalos.portal.analysis as analysis_mod
+    import kalos.analysis.run as analysis_mod
 
     sheet = _hetero_sheet()
     with_block = _analyze(sheet, target="Lipase_g_L")
@@ -256,7 +256,7 @@ def test_added_runtime_is_bounded_relative_to_baseline(monkeypatch):
     off, on the same machine back to back, and bound the DELTA. Locally the
     delta measured ~0.12s; 3s is the spec's own budget with generous margin
     for scheduler noise in the two-run comparison."""
-    import kalos.portal.analysis as analysis
+    import kalos.analysis.run as analysis
 
     sheet = _hetero_sheet()
 

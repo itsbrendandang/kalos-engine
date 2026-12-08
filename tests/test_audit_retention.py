@@ -14,11 +14,11 @@ import time
 
 import pytest
 
-from kalos.envconfig import ConfigError
-from kalos.portal import app as portal
-from kalos.portal import campaign as campaign_module
-from kalos.portal.campaign import CampaignStore
-from kalos.portal.config import audit_retention_days
+from kalos.api import app as portal
+from kalos.campaigns import campaign as campaign_module
+from kalos.campaigns.campaign import CampaignStore
+from kalos.config.env import ConfigError
+from kalos.config.settings import audit_retention_days
 
 DAY = 86_400.0
 

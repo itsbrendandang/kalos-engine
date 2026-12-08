@@ -64,8 +64,8 @@ def main(out: Path) -> None:
     os.environ.setdefault("KALOS_TORCH_THREADS", "1")
     from fastapi.testclient import TestClient
 
-    from kalos.portal import migrate
-    from kalos.portal.app import app
+    from kalos.api.app import app
+    from kalos.storage import migrate
 
     assert migrate.SCHEMA_VERSION == 7, "run this against the v7 engine"
     tc = TestClient(app)

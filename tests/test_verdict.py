@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from kalos.portal.verdict import (
+from kalos.analysis.verdict import (
     MIN_GROUPS_FOR_RELIABLE,
     MIN_RUNS_FOR_RELIABLE,
     model_verdict,
@@ -74,11 +74,11 @@ def test_range_width_mirrors_the_web():
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient  # noqa: E402
 
-from kalos.portal import app as portal_module  # noqa: E402
-from kalos.portal import campaign as campaign_module  # noqa: E402
-from kalos.portal.analysis import _analyze  # noqa: E402
-from kalos.portal.app import app  # noqa: E402
-from kalos.portal.campaign import CampaignStore, get_campaign_store  # noqa: E402
+from kalos.analysis.run import _analyze  # noqa: E402
+from kalos.api import app as portal_module  # noqa: E402
+from kalos.api.app import app  # noqa: E402
+from kalos.campaigns import campaign as campaign_module  # noqa: E402
+from kalos.campaigns.campaign import CampaignStore, get_campaign_store  # noqa: E402
 
 
 def _sheet13() -> pd.DataFrame:
@@ -173,7 +173,7 @@ def test_refused_sheet_has_no_proposals_and_nothing_500s(client):
 
 def test_reliable_headline_does_not_claim_certainty():
     """Security review nit: 'enough runs to be sure' overclaims."""
-    from kalos.portal.verdict import HEADLINES
+    from kalos.analysis.verdict import HEADLINES
 
     assert "to be sure" not in HEADLINES["reliable"]
     assert "enough runs to check the ranking" in HEADLINES["reliable"]

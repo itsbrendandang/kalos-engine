@@ -1,6 +1,6 @@
 """Kalos portal - `/api/campaigns*`: several named campaigns per tenant (E4).
 
-The schema v2 store (`kalos.portal.campaign`, docs/MIGRATIONS.md) holds any
+The schema v2 store (`kalos.campaigns.campaign`, docs/MIGRATIONS.md) holds any
 number of campaigns per tenant; this router exposes them over HTTP. The legacy
 single-campaign routes (`/api/run`, `/api/latest`, `/api/campaign/*`) are
 unchanged and keep acting on the caller's DEFAULT campaign. API reference:
@@ -24,7 +24,7 @@ Security rules, enforced here for every route:
 - Mutations write a best-effort `audit_log` row (subject, auth method, action,
   campaign id, outcome). Never a token, a body, a filename, or uploaded data.
 
-Uploads reuse the legacy `/api/run` pipeline (`kalos.portal.app._run_uploaded`)
+Uploads reuse the legacy `/api/run` pipeline (`kalos.api.app._run_uploaded`)
 synchronously, with the same size caps, single analysis slot, sheet parameter
 and error-code contract. Background jobs are a later slice.
 """
@@ -91,7 +91,7 @@ _RUN_NOT_FOUND_BODY = {"error": "run not found", "code": "not_found"}
 class CampaignUploadSizeLimit(RequestSizeLimitMiddleware):
     """`RequestSizeLimitMiddleware` that also gives `POST
     /api/campaigns/{id}/upload` the upload cap. Kept here (not in
-    `kalos.portal.limits`) so the generic middleware stays path-agnostic."""
+    `kalos.runtime.limits`) so the generic middleware stays path-agnostic."""
 
     def cap_for(self, path: str) -> int:
         if CAMPAIGN_UPLOAD_PATH.fullmatch(path) is not None:
@@ -230,7 +230,7 @@ def list_campaigns(
 
     `summary=true` adds the per-campaign card fields and paginates
     (`limit` 1..200, default 50; `cursor` = the previous page's `next_cursor`);
-    see `kalos.portal.campaign_list` and docs/CAMPAIGNS_API.md. Without it the
+    see `kalos.campaigns.campaign_list` and docs/CAMPAIGNS_API.md. Without it the
     response is the unpaginated info list, unchanged; `limit`/`cursor` without
     `summary=true` are refused (400 `invalid_query`) rather than ignored."""
     if summary:

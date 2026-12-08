@@ -1,9 +1,9 @@
 """Kalos portal — `/api/campaign*`: the closed optimization loop (M3,
-docs/CAMPAIGN_LOOP.md). Thin wrappers over `kalos.portal.campaign.CampaignStore`,
+docs/CAMPAIGN_LOOP.md). Thin wrappers over `kalos.campaigns.campaign.CampaignStore`,
 mirroring the router pattern in `kalos.portal.experiments`.
 
 Auth posture: the mutating endpoints (`start`, `result`, `reanalyze`) require
-the `write` scope via `kalos.portal.auth` (docs/HARDENING.md, Phase 1). In open
+the `write` scope via `kalos.api.auth` (docs/HARDENING.md, Phase 1). In open
 mode (no tokens configured) the anonymous principal holds read+write, so the
 local dev/pilot loop is unchanged; once tokens are provisioned these endpoints
 enforce them. `GET /api/campaign` stays open for now (read gating is a
@@ -91,7 +91,7 @@ def campaign_not_found_response() -> JSONResponse:
     """THE 404 for a campaign id the caller may not see: malformed, missing,
     and another tenant's all get this byte-identical response (status, body,
     headers), so existence can never be probed. Used by
-    `kalos.portal.campaigns_api` and by `_reanalyze` below."""
+    `kalos.api.routers.campaigns` and by `_reanalyze` below."""
     return JSONResponse(_NOT_FOUND_BODY, status_code=404)
 
 
@@ -271,7 +271,7 @@ async def reanalyze_campaign(
     both untouched and returns a retry (409). This closes the sub-millisecond
     window the separate `/api/latest` file cache used to leave open.
 
-    `_analyze` is imported from `kalos.portal.app` INSIDE this function, not at
+    `_analyze` is imported from `kalos.api.app` INSIDE this function, not at
     module load: `app.py` imports and mounts this router, so a module-level
     import here would be circular. `_analyze` is CPU-bound (a GP fit +
     acquisition optimization), so it runs via `run_in_threadpool`, matching how
@@ -297,7 +297,7 @@ async def _reanalyze(
     # run the (slow, thread-offloaded) analysis, and only THEN commit. All store
     # access is scoped to this tenant and to `campaign_id` (None = the tenant's
     # default campaign, the legacy route; an explicit id comes from
-    # `kalos.portal.campaigns_api`).
+    # `kalos.api.routers.campaigns`).
     try:
         df, target, generation = store.plan_fold(tenant=tenant, campaign_id=campaign_id)
     except CampaignNotFound:

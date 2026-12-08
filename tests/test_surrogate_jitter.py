@@ -118,7 +118,7 @@ def test_recorded_additions_are_counted(monkeypatch):
 def test_analysis_result_exposes_the_jitter_record():
     import pandas as pd
 
-    from kalos.portal.pipeline import compute_upload_analysis
+    from kalos.analysis.pipeline import compute_upload_analysis
 
     X, y = _design(24)
     raw = pd.DataFrame({"a": X[:, 0].round(4), "b": X[:, 1].round(4), "t": y.round(4)})

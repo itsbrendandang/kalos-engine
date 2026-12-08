@@ -38,7 +38,7 @@ from kalos.core.replicates import (
 pytest.importorskip("fastapi")
 pytest.importorskip("torch")
 
-from kalos.portal.analysis import _analyze
+from kalos.analysis.run import _analyze
 
 # --- producer-only ranking --------------------------------------------------- #
 

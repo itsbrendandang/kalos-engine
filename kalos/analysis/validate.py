@@ -6,7 +6,7 @@ measured outputs, constants, sparse columns). That silent drop is a
 product-readiness hole: the client cannot see what the model actually used.
 
 `column_provenance` reproduces the exact feature-selection decisions made in
-`kalos.portal.app._analyze` and returns a typed, per-column report so the UI can
+`kalos.api.app._analyze` and returns a typed, per-column report so the UI can
 show, for every column, whether it was kept, why it was dropped, and how many of
 its cells had to be coerced from non-numeric text (units like "34.6 C", "88 %").
 

@@ -2,7 +2,7 @@
 
 `build_manifest(app)` walks every FastAPI route and reports which scope(s) its
 dependency tree enforces, read back from the marker `require_scope` puts on its
-dependency (`kalos.portal.auth.scope_of`). It never guesses from the HTTP
+dependency (`kalos.api.auth.scope_of`). It never guesses from the HTTP
 method. A route is `auth: "required"` when its tree contains
 `require_principal` (directly or through `require_scope`), else `"public"`.
 

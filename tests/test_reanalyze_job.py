@@ -19,13 +19,15 @@ import pytest
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
-from kalos.portal import app as portal_module
-from kalos.portal import busy, job_worker, jobs
-from kalos.portal import campaign as campaign_module
-from kalos.portal.app import app
-from kalos.portal.campaign import CampaignStore, get_campaign_store
-from kalos.portal.job_runner import JobRunner, ThreadWorker
-from kalos.portal.reanalyze_job import reanalyze_analysis_kwargs
+from kalos.api import app as portal_module
+from kalos.api.app import app
+from kalos.campaigns import campaign as campaign_module
+from kalos.campaigns.campaign import CampaignStore, get_campaign_store
+from kalos.jobs import queue as jobs
+from kalos.jobs import worker as job_worker
+from kalos.jobs.reanalyze import reanalyze_analysis_kwargs
+from kalos.jobs.runner import JobRunner, ThreadWorker
+from kalos.runtime import busy
 
 
 def _sha(t: str) -> str:

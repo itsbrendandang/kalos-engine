@@ -1,6 +1,6 @@
 """Units stated in a column HEADER (`titer_g_L`, `DO (%)`, `glucose mM`).
 
-Moved here from `kalos.portal.analysis_parts.units` (which re-exports
+Moved here from `kalos.analysis.parts.units` (which re-exports
 `parse_header_unit`) so the torch-free validation layer can read a header's unit
 for its physical bounds without importing the portal.
 

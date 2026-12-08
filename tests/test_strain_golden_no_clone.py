@@ -71,7 +71,7 @@ def _mixed_medium() -> tuple[pd.DataFrame, str, dict]:
 
 
 def _setup_constrained() -> tuple[pd.DataFrame, str, dict]:
-    from kalos.portal.setup_settings import analysis_setup, normalize_setup
+    from kalos.analysis.setup_settings import analysis_setup, normalize_setup
 
     rng = np.random.default_rng(2)
     n = 24
@@ -126,7 +126,7 @@ def _environment() -> dict:
 
 
 def _run(name: str) -> dict:
-    from kalos.portal.analysis import _analyze
+    from kalos.analysis.run import _analyze
     df, target, kwargs = DATASETS[name]()
     out = json.loads(json.dumps(_analyze(df, target, **kwargs), default=str))
     out.pop("timestamp", None)
