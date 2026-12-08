@@ -63,7 +63,7 @@ claim that scale-dependent ranking is unlearnable in general.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pandas as pd
@@ -71,11 +71,10 @@ from numpy.typing import NDArray
 from scipy.stats import spearmanr
 from sklearn.metrics import mean_absolute_error
 
-from kalos.core.evaluation import logo_report
 from kalos.core.replicates import noise_report
-from kalos.core.surrogate import Surrogate
 
-from .candidates import ScaleCandidateModel
+if TYPE_CHECKING:
+    from .candidates import ScaleCandidateModel
 from .transfer import (
     DEFAULT_SCALE_FEATURE_CONFIG,
     ScaleFeatureConfig,
@@ -249,6 +248,9 @@ def leave_one_scale_out_report(
         candidate if (model_factory is None and candidate != "v0" and model_label == "v0_surrogate")
         else model_label
     )
+
+    from kalos.core.evaluation import logo_report
+    from kalos.core.surrogate import Surrogate
 
     pooled_logo: dict | None = (
         logo_report(X, y, scale, bounds=box, cat_dims=cat_dims or None)

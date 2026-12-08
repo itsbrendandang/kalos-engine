@@ -71,6 +71,7 @@ from fastapi import APIRouter, Depends, Query
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic import Strict as _Strict
+from starlette.concurrency import run_in_threadpool
 
 from kalos.api.auth import READ, WRITE, Principal, require_scope
 from kalos.api.routers.campaign_routes import campaign_not_found_response
@@ -909,63 +910,38 @@ def _collect_stages_and_gates(
     }
 
 
-@router.post("/api/campaigns/{campaign_id}/export/cmc-package")
-async def export_cmc_package(
-    campaign_id: str,
-    body: _CmcPackageBody | None = None,
-    principal: Principal = Depends(require_scope(WRITE)),
-    store: CampaignStore = Depends(get_campaign_store),
-) -> JSONResponse:
-    """Assemble and immutably persist a Stage-6 ICH Q8/Q9/Q11 CMC transfer dossier."""
-    from kalos import __version__ as engine_version
+def _load_cmc_inputs(
+    store: CampaignStore, tenant: str, campaign_id: str
+) -> tuple[dict[str, Any], dict[str, Any] | None, dict[str, Any] | None, Any]:
     from kalos.campaigns.campaign_settings import get_setting
+
+    info = store.campaign_info(tenant=tenant, campaign_id=campaign_id)
+    state, analysis = _load(store, tenant, campaign_id)
+    setup = get_setting(store, tenant=tenant, campaign_id=campaign_id, kind="setup")
+    return info, state, analysis, setup
+
+
+def _assemble_and_persist_cmc_package(
+    *,
+    store: CampaignStore,
+    principal: Principal,
+    campaign_id: str,
+    req: _CmcPackageBody,
+    info: dict[str, Any],
+    state: dict[str, Any] | None,
+    analysis: dict[str, Any] | None,
+    setup: Any,
+    harmonize_section: Any,
+    caller_harmonize_section: Any,
+    operating_ranges_section: dict[str, Any],
+) -> JSONResponse:
+    from kalos import __version__ as engine_version
     from kalos.campaigns.prediction_history import track_rows
     from kalos.campaigns.track_record import build_track_record
     from kalos.storage.blob_store import BlobIntegrityError
     from kalos.storage.campaign_repo import verify_tenant_audit_chain_details
 
-    if not _valid_campaign_id(campaign_id):
-        return campaign_not_found_response()
-
-    req = body or _CmcPackageBody()
     tenant = principal.tenant
-    try:
-        info = store.campaign_info(tenant=tenant, campaign_id=campaign_id)
-        state, analysis = _load(store, tenant, campaign_id)
-        setup = get_setting(store, tenant=tenant, campaign_id=campaign_id, kind="setup")
-    except CampaignNotFound:
-        return campaign_not_found_response()
-
-    try:
-        harmonize_section, caller_harmonize_section = _resolve_harmonize_spec(analysis, req.harmonize_spec)
-    except (json.JSONDecodeError, KeyError, TypeError, ValueError):
-        _audit(store, principal, "campaign.export_cmc_package", 400, campaign_id, detail="code=invalid_harmonize_spec")
-        return _error(400, "invalid_harmonize_spec", "harmonize_spec is not a valid HarmonizeSpec")
-
-    if req.threshold is not None:
-        rng_body = _RangesBody(
-            threshold=req.threshold,
-            probability=req.probability,
-            nor_probability=req.nor_probability,
-            cqa_constraints=req.cqa_constraints,
-            scale_column=req.scale_column,
-            calibrate_uncertainty=req.calibrate_uncertainty,
-        )
-        operating_ranges_section, or_status = await _compute_operating_ranges_payload(
-            campaign_id, rng_body, principal, store, state, analysis, setup
-        )
-        if or_status == 503:
-            _audit(store, principal, "campaign.export_cmc_package", 503, campaign_id)
-            return JSONResponse(
-                operating_ranges_section, status_code=503, headers={"Retry-After": str(RETRY_AFTER_SECONDS)}
-            )
-    else:
-        operating_ranges_section = {
-            "status": "not_computed",
-            "reason_code": "threshold_missing",
-            "reason": "no threshold was provided for operating range computation",
-        }
-
     anonymized = bool(_anonymize_flag(analysis))
     if anonymized:
         # Spec and setup are keyed by raw column names, which an anonymized analysis withholds.
@@ -1107,6 +1083,74 @@ async def export_cmc_package(
         "audit_verification": audit_verification,
         "download_path": f"/api/campaigns/{campaign_id}/export/cmc-package/{bundle_id}?format={req.format}",
     })
+
+
+@router.post("/api/campaigns/{campaign_id}/export/cmc-package")
+async def export_cmc_package(
+    campaign_id: str,
+    body: _CmcPackageBody | None = None,
+    principal: Principal = Depends(require_scope(WRITE)),
+    store: CampaignStore = Depends(get_campaign_store),
+) -> JSONResponse:
+    """Assemble and immutably persist a Stage-6 ICH Q8/Q9/Q11 CMC transfer dossier."""
+    if not _valid_campaign_id(campaign_id):
+        return campaign_not_found_response()
+
+    req = body or _CmcPackageBody()
+    tenant = principal.tenant
+    try:
+        info, state, analysis, setup = await run_in_threadpool(
+            _load_cmc_inputs, store, tenant, campaign_id
+        )
+    except CampaignNotFound:
+        return campaign_not_found_response()
+
+    try:
+        harmonize_section, caller_harmonize_section = _resolve_harmonize_spec(analysis, req.harmonize_spec)
+    except (json.JSONDecodeError, KeyError, TypeError, ValueError):
+        await run_in_threadpool(
+            _audit, store, principal, "campaign.export_cmc_package", 400, campaign_id, detail="code=invalid_harmonize_spec"
+        )
+        return _error(400, "invalid_harmonize_spec", "harmonize_spec is not a valid HarmonizeSpec")
+
+    if req.threshold is not None:
+        rng_body = _RangesBody(
+            threshold=req.threshold,
+            probability=req.probability,
+            nor_probability=req.nor_probability,
+            cqa_constraints=req.cqa_constraints,
+            scale_column=req.scale_column,
+            calibrate_uncertainty=req.calibrate_uncertainty,
+        )
+        operating_ranges_section, or_status = await _compute_operating_ranges_payload(
+            campaign_id, rng_body, principal, store, state, analysis, setup
+        )
+        if or_status == 503:
+            await run_in_threadpool(_audit, store, principal, "campaign.export_cmc_package", 503, campaign_id)
+            return JSONResponse(
+                operating_ranges_section, status_code=503, headers={"Retry-After": str(RETRY_AFTER_SECONDS)}
+            )
+    else:
+        operating_ranges_section = {
+            "status": "not_computed",
+            "reason_code": "threshold_missing",
+            "reason": "no threshold was provided for operating range computation",
+        }
+
+    return await run_in_threadpool(
+        _assemble_and_persist_cmc_package,
+        store=store,
+        principal=principal,
+        campaign_id=campaign_id,
+        req=req,
+        info=info,
+        state=state,
+        analysis=analysis,
+        setup=setup,
+        harmonize_section=harmonize_section,
+        caller_harmonize_section=caller_harmonize_section,
+        operating_ranges_section=operating_ranges_section,
+    )
 
 
 @router.get("/api/campaigns/{campaign_id}/export/cmc-package/{bundle_id}")

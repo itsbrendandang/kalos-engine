@@ -20,36 +20,79 @@ tests for usage). Three modules:
 """
 from __future__ import annotations
 
-from .candidates import (
-    DEFAULT_FIDELITY_FEATURE,
-    DEFAULT_PHYSICS_MEAN_FEATURES,
-    MultiFidelitySurrogate,
-    PhysicsMeanSurrogate,
-    ScaleCandidateModel,
-)
-from .evaluation import leave_one_scale_out_report
-from .features import (
-    DEFAULT_GEOMETRY,
-    DEFAULT_POWER_NUMBER,
-    DEFAULT_VANT_RIET,
-    PHYSICS_FEATURE_COLUMNS,
-    GeometryAssumptions,
-    PowerNumberAssumption,
-    VantRietParams,
-    compute_scale_features,
-    hydrostatic_pressure_proxy,
-    kla_proxy,
-    log_volume_ratio,
-    specific_power_proxy,
-    superficial_gas_velocity_proxy,
-    tank_geometry_proxy,
-)
-from .transfer import (
-    DEFAULT_SCALE_FEATURE_CONFIG,
-    ScaleFeatureConfig,
-    ScaleUpTransferModel,
-    build_feature_matrix,
-)
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from .candidates import (
+        DEFAULT_FIDELITY_FEATURE,
+        DEFAULT_PHYSICS_MEAN_FEATURES,
+        MultiFidelitySurrogate,
+        PhysicsMeanSurrogate,
+        ScaleCandidateModel,
+    )
+    from .evaluation import leave_one_scale_out_report
+    from .features import (
+        DEFAULT_GEOMETRY,
+        DEFAULT_POWER_NUMBER,
+        DEFAULT_VANT_RIET,
+        PHYSICS_FEATURE_COLUMNS,
+        GeometryAssumptions,
+        PowerNumberAssumption,
+        VantRietParams,
+        compute_scale_features,
+        hydrostatic_pressure_proxy,
+        kla_proxy,
+        log_volume_ratio,
+        specific_power_proxy,
+        superficial_gas_velocity_proxy,
+        tank_geometry_proxy,
+    )
+    from .transfer import (
+        DEFAULT_SCALE_FEATURE_CONFIG,
+        ScaleFeatureConfig,
+        ScaleUpTransferModel,
+        build_feature_matrix,
+    )
+
+_EXPORTS: dict[str, tuple[str, str]] = {
+    "DEFAULT_FIDELITY_FEATURE": (".candidates", "DEFAULT_FIDELITY_FEATURE"),
+    "DEFAULT_PHYSICS_MEAN_FEATURES": (".candidates", "DEFAULT_PHYSICS_MEAN_FEATURES"),
+    "MultiFidelitySurrogate": (".candidates", "MultiFidelitySurrogate"),
+    "PhysicsMeanSurrogate": (".candidates", "PhysicsMeanSurrogate"),
+    "ScaleCandidateModel": (".candidates", "ScaleCandidateModel"),
+    "leave_one_scale_out_report": (".evaluation", "leave_one_scale_out_report"),
+    "DEFAULT_GEOMETRY": (".features", "DEFAULT_GEOMETRY"),
+    "DEFAULT_POWER_NUMBER": (".features", "DEFAULT_POWER_NUMBER"),
+    "DEFAULT_VANT_RIET": (".features", "DEFAULT_VANT_RIET"),
+    "PHYSICS_FEATURE_COLUMNS": (".features", "PHYSICS_FEATURE_COLUMNS"),
+    "GeometryAssumptions": (".features", "GeometryAssumptions"),
+    "PowerNumberAssumption": (".features", "PowerNumberAssumption"),
+    "VantRietParams": (".features", "VantRietParams"),
+    "compute_scale_features": (".features", "compute_scale_features"),
+    "hydrostatic_pressure_proxy": (".features", "hydrostatic_pressure_proxy"),
+    "kla_proxy": (".features", "kla_proxy"),
+    "log_volume_ratio": (".features", "log_volume_ratio"),
+    "specific_power_proxy": (".features", "specific_power_proxy"),
+    "superficial_gas_velocity_proxy": (".features", "superficial_gas_velocity_proxy"),
+    "tank_geometry_proxy": (".features", "tank_geometry_proxy"),
+    "DEFAULT_SCALE_FEATURE_CONFIG": (".transfer", "DEFAULT_SCALE_FEATURE_CONFIG"),
+    "ScaleFeatureConfig": (".transfer", "ScaleFeatureConfig"),
+    "ScaleUpTransferModel": (".transfer", "ScaleUpTransferModel"),
+    "build_feature_matrix": (".transfer", "build_feature_matrix"),
+}
+
+
+def __getattr__(name: str) -> Any:
+    target = _EXPORTS.get(name)
+    if target is None:
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    mod_name, attr_name = target
+    from importlib import import_module
+
+    mod = import_module(mod_name, __name__)
+    val = getattr(mod, attr_name)
+    globals()[name] = val
+    return val
 
 __all__ = [
     "DEFAULT_FIDELITY_FEATURE",

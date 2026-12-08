@@ -70,20 +70,18 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 import pandas as pd
 from numpy.typing import ArrayLike, NDArray
 
 from kalos.core.frontier.hierarchical_gp import MultiScaleTransferGP
-from kalos.core.surrogate import Surrogate
 
-from .candidates import (
-    MultiFidelitySurrogate,
-    PhysicsMeanSurrogate,
-    ScaleCandidateModel,
-)
+if TYPE_CHECKING:
+    from kalos.core.surrogate import Surrogate
+
+    from .candidates import ScaleCandidateModel
 from .features import (
     DEFAULT_GEOMETRY,
     DEFAULT_POWER_NUMBER,
@@ -536,14 +534,6 @@ class MultiScaleTransferGPSurrogate:
         return self._tgp.transfer_correlation_matrix()
 
 
-_CANDIDATE_FACTORIES: dict[str, Callable[[list[str]], ScaleCandidateModel] | None] = {
-    "v0": None,  # unchanged: `Surrogate()` directly, no `kalos.scale.candidates` involved.
-    "physics_mean": lambda names: PhysicsMeanSurrogate(names),
-    "multi_fidelity": lambda names: MultiFidelitySurrogate(names),
-    "multi_scale_gp": lambda names: MultiScaleTransferGPSurrogate(names),
-}
-
-
 def make_scale_candidate(
     candidate: str,
     feature_names: list[str],
@@ -551,17 +541,21 @@ def make_scale_candidate(
     cat_dims: Sequence[int] | None = None,
 ) -> ScaleCandidateModel:
     """Instantiate a `ScaleCandidateModel` by candidate name (excluding `"v0"`)."""
-    if candidate not in _CANDIDATE_FACTORIES:
+    from .candidates import MultiFidelitySurrogate, PhysicsMeanSurrogate
+
+    factories: dict[str, Callable[[list[str]], ScaleCandidateModel]] = {
+        "physics_mean": lambda names: PhysicsMeanSurrogate(names),
+        "multi_fidelity": lambda names: MultiFidelitySurrogate(names),
+    }
+    if candidate not in {"v0", *factories, "multi_scale_gp"}:
         raise ValueError(
-            f"candidate must be one of {sorted(_CANDIDATE_FACTORIES)}, got {candidate!r}"
+            f"candidate must be one of {sorted(['v0', *factories, 'multi_scale_gp'])}, got {candidate!r}"
         )
     if candidate == "v0":
         raise ValueError("use Surrogate() directly for candidate 'v0'")
     if candidate == "multi_scale_gp":
         return MultiScaleTransferGPSurrogate(feature_names, cat_dims=cat_dims)
-    factory = _CANDIDATE_FACTORIES[candidate]
-    assert factory is not None
-    return factory(feature_names)
+    return factories[candidate](feature_names)
 
 
 class ScaleUpTransferModel:
@@ -591,9 +585,10 @@ class ScaleUpTransferModel:
 
         Raises `ValueError` for any other value, naming the valid choices.
         """
-        if candidate not in _CANDIDATE_FACTORIES:
+        valid_candidates = ("v0", "physics_mean", "multi_fidelity", "multi_scale_gp")
+        if candidate not in valid_candidates:
             raise ValueError(
-                f"candidate must be one of {sorted(_CANDIDATE_FACTORIES)}, got {candidate!r}"
+                f"candidate must be one of {sorted(valid_candidates)}, got {candidate!r}"
             )
         self.process_columns = list(process_columns)
         self.target_column = target_column
@@ -644,6 +639,8 @@ class ScaleUpTransferModel:
             box = np.asarray(bounds, dtype=float)
 
         if self.candidate == "v0":
+            from kalos.core.surrogate import Surrogate
+
             surrogate = Surrogate()
             self._surrogate = surrogate.fit(
                 X_clean,

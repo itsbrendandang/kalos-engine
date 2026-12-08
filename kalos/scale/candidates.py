@@ -67,23 +67,15 @@ passed, exactly as before this file existed.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Protocol, runtime_checkable
 
-import gpytorch
 import numpy as np
-import torch
-from botorch.models import SingleTaskGP
-from botorch.models.gp_regression_fidelity import SingleTaskMultiFidelityGP
-from botorch.models.transforms.input import Normalize
-from botorch.models.transforms.outcome import Standardize
-from gpytorch.mlls import ExactMarginalLogLikelihood
 from numpy.typing import ArrayLike, NDArray
 
-# Imported, not reimplemented - see the module docstring's "WHY THIS FILE
-# EXISTS" section for why reusing these exactly (rather than hand-copying
-# the retry ladder or the bounds-sanitization rule) matters for the
-# apples-to-apples comparison.
-from kalos.core.surrogate import DEVICE, DTYPE, _fit_mll_with_retry, sanitize_bounds
+if TYPE_CHECKING:
+    import torch
+    from botorch.models import SingleTaskGP
+    from botorch.models.gp_regression_fidelity import SingleTaskMultiFidelityGP
 
 
 @runtime_checkable
@@ -107,6 +99,10 @@ def _prep_fit_inputs(X: ArrayLike, y: ArrayLike, bounds: ArrayLike):
     `Surrogate.fit`'s own checks exactly (same error messages, same
     `sanitize_bounds` call) so a bad input fails the same way under any of
     the three candidates."""
+    import torch
+
+    from kalos.core.surrogate import DEVICE, DTYPE, sanitize_bounds
+
     Xa = np.asarray(X, float)
     ya = np.asarray(y, float).reshape(-1)
     if Xa.ndim != 2 or Xa.shape[0] == 0:
@@ -125,6 +121,10 @@ def _prep_fit_inputs(X: ArrayLike, y: ArrayLike, bounds: ArrayLike):
 def _prep_noise(noise: ArrayLike | float | None, n: int) -> torch.Tensor | None:
     if noise is None:
         return None
+    import torch
+
+    from kalos.core.surrogate import DEVICE, DTYPE
+
     noise_arr = np.broadcast_to(np.asarray(noise, float), (n,)).astype(float)
     if not np.isfinite(noise_arr).all() or (noise_arr < 0).any():
         raise ValueError("noise must be finite and non-negative")
@@ -132,6 +132,10 @@ def _prep_noise(noise: ArrayLike | float | None, n: int) -> torch.Tensor | None:
 
 
 def _posterior(model, X: ArrayLike, observation_noise: bool):
+    import torch
+
+    from kalos.core.surrogate import DEVICE, DTYPE
+
     assert model is not None, "fit() first"
     Xt = torch.as_tensor(np.asarray(X, float), dtype=DTYPE, device=DEVICE)
     model.eval()
@@ -142,36 +146,27 @@ def _posterior(model, X: ArrayLike, observation_noise: bool):
     return mean, std
 
 
-class _SubsetLinearMean(gpytorch.means.Mean):
-    """`gpytorch.means.LinearMean`, restricted to a SUBSET of input dims.
+def _build_subset_linear_mean(feature_indices: Sequence[int]):
+    """Build a zero-initialized `gpytorch.means.Mean` linear over `feature_indices`."""
+    import gpytorch
+    import torch
 
-    Mirrors `LinearMean.forward` exactly (`x.matmul(weights).squeeze(-1) +
-    bias`) except `x` is first indexed down to `feature_indices` - the
-    physics scale features - rather than using every column, since a plain
-    `LinearMean` would also put process-feature slopes into the trend term,
-    defeating the point (the kernel should see ALL the recipe variation,
-    not just what a linear scale-mean leaves over).
+    from kalos.core.surrogate import DTYPE
 
-    Weights and bias are ZERO-initialized (not `LinearMean`'s
-    `torch.randn` default): an all-zero start is a no-op mean (equivalent to
-    `ConstantMean` at 0) that `fit_gpytorch_mll`'s optimizer then moves via
-    gradient ascent on the marginal likelihood, exactly like every other
-    gpytorch parameter in this module's fits. This is a deliberate
-    determinism choice - see `PhysicsMeanSurrogate`'s docstring "DETERMINISM"
-    note.
-    """
+    class _SubsetLinearMean(gpytorch.means.Mean):
+        def __init__(self, indices: Sequence[int]) -> None:
+            super().__init__()
+            self.feature_indices = [int(i) for i in indices]
+            n = len(self.feature_indices)
+            self.register_parameter(name="weights", parameter=torch.nn.Parameter(torch.zeros(n, 1, dtype=DTYPE)))
+            self.register_parameter(name="bias", parameter=torch.nn.Parameter(torch.zeros(1, dtype=DTYPE)))
 
-    def __init__(self, feature_indices: Sequence[int]) -> None:
-        super().__init__()
-        self.feature_indices = [int(i) for i in feature_indices]
-        n = len(self.feature_indices)
-        self.register_parameter(name="weights", parameter=torch.nn.Parameter(torch.zeros(n, 1, dtype=DTYPE)))
-        self.register_parameter(name="bias", parameter=torch.nn.Parameter(torch.zeros(1, dtype=DTYPE)))
+        def forward(self, x: torch.Tensor) -> torch.Tensor:
+            idx = torch.tensor(self.feature_indices, dtype=torch.long, device=x.device)
+            x_sub = x.index_select(-1, idx)
+            return x_sub.matmul(self.weights).squeeze(-1) + self.bias
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        idx = torch.tensor(self.feature_indices, dtype=torch.long, device=x.device)
-        x_sub = x.index_select(-1, idx)
-        return x_sub.matmul(self.weights).squeeze(-1) + self.bias
+    return _SubsetLinearMean(feature_indices)
 
 
 # The three physics features the mean function trends on: log volume (the
@@ -230,6 +225,13 @@ class PhysicsMeanSurrogate:
     def fit(
         self, X: ArrayLike, y: ArrayLike, *, bounds: ArrayLike, noise: ArrayLike | float | None = None
     ) -> PhysicsMeanSurrogate:
+        from botorch.models import SingleTaskGP
+        from botorch.models.transforms.input import Normalize
+        from botorch.models.transforms.outcome import Standardize
+        from gpytorch.mlls import ExactMarginalLogLikelihood
+
+        from kalos.core.surrogate import _fit_mll_with_retry
+
         Xa, ya, Xt, yt, box = _prep_fit_inputs(X, y, bounds)
         if Xa.shape[1] != len(self.feature_names):
             raise ValueError(
@@ -237,7 +239,7 @@ class PhysicsMeanSurrogate:
             )
         yvar = _prep_noise(noise, Xa.shape[0])
         normalize = Normalize(d=Xt.shape[-1], bounds=box)
-        mean_module = _SubsetLinearMean(self._mean_indices)
+        mean_module = _build_subset_linear_mean(self._mean_indices)
         kwargs: dict = {
             "mean_module": mean_module,
             "input_transform": normalize,
@@ -321,6 +323,13 @@ class MultiFidelitySurrogate:
     def fit(
         self, X: ArrayLike, y: ArrayLike, *, bounds: ArrayLike, noise: ArrayLike | float | None = None
     ) -> MultiFidelitySurrogate:
+        from botorch.models.gp_regression_fidelity import SingleTaskMultiFidelityGP
+        from botorch.models.transforms.input import Normalize
+        from botorch.models.transforms.outcome import Standardize
+        from gpytorch.mlls import ExactMarginalLogLikelihood
+
+        from kalos.core.surrogate import _fit_mll_with_retry
+
         Xa, ya, Xt, yt, box = _prep_fit_inputs(X, y, bounds)
         if Xa.shape[1] != len(self.feature_names):
             raise ValueError(

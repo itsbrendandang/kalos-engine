@@ -31,14 +31,14 @@ def job_kind_from_params(params_text: Any) -> str:
 def latest_job_refusal(store: Any, *, tenant: str, campaign_id: str) -> dict[str, Any] | None:
     """Return `{code, context, at}` if the newest job for `(tenant, campaign_id)` failed."""
     try:
-        with store._connect() as conn:
+        with store._txn(write=False) as conn:
             row = conn.execute(
                 "SELECT state, error_code, finished_at FROM jobs "
                 "WHERE tenant = ? AND campaign_id = ? "
                 "ORDER BY created_at DESC, id DESC LIMIT 1",
                 (tenant, campaign_id),
             ).fetchone()
-    except (sqlite3.Error, AttributeError):
+    except sqlite3.Error:
         return None
     if not row:
         return None
