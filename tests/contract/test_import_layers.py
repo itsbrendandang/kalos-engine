@@ -77,6 +77,7 @@ def test_rules_are_layered(layers: ModuleType) -> None:
     ("kalos.campaigns.service", "campaigns"),
     ("kalos.storage.migrate", "storage"),
     ("kalos.storage.migrations.v8", "storage"),
+    ("kalos.storage.migrations.v9", "storage"),
     ("kalos.jobs.queue", "jobs"),
     ("kalos.api.app", "api"),
     ("kalos.api.optional_assist", "api"),

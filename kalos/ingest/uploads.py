@@ -914,7 +914,9 @@ def _match_sheet(requested: str, names: list[str]) -> str | None:
     return hits[0] if len(hits) == 1 else None
 
 
-def _parse_excel(raw: bytes, sheet: str | None) -> ParsedUpload:
+def _parse_excel(
+    raw: bytes, sheet: str | None, *, _part_sizes: dict[str, int] | None = None
+) -> ParsedUpload:
     """Parse one sheet of an xlsx workbook.
 
     SHEET RULE. `sheet` given: that sheet (exact name, else a unique
@@ -929,7 +931,7 @@ def _parse_excel(raw: bytes, sheet: str | None) -> ParsedUpload:
     # xlsx/xls: enforce the cell-count ceiling BEFORE pd.read_excel fully
     # materializes the frame, so a zip-bomb whose DECLARED sheet dimensions are
     # enormous is rejected without the memory spike of building the DataFrame.
-    part_sizes = _reject_oversized_xlsx(raw)
+    part_sizes = _part_sizes if _part_sizes is not None else _reject_oversized_xlsx(raw)
     try:
         book = pd.ExcelFile(io.BytesIO(raw))
         names = [str(n) for n in book.sheet_names]
@@ -1252,7 +1254,11 @@ def _parse_text(raw: bytes, *, filename: str | None = None) -> ParsedUpload:
 
 
 def parse_upload(
-    raw: bytes, *, filename: str | None = None, sheet: str | None = None
+    raw: bytes,
+    *,
+    filename: str | None = None,
+    sheet: str | None = None,
+    _part_sizes: dict[str, int] | None = None,
 ) -> ParsedUpload:
     """Turn raw upload bytes into a bounded dataframe (plus sheet metadata), or
     raise `UploadRejected` with a specific, safe message and `code`.
@@ -1278,7 +1284,7 @@ def parse_upload(
     if len(raw) == 0 or raw.strip(b" \t\r\n\x00\xef\xbb\xbf\xff\xfe") == b"":
         raise UploadRejected(_ERR_EMPTY, code="empty_file")
     if raw[:4] == _ZIP_MAGIC:
-        parsed = _parse_excel(raw, sheet)
+        parsed = _parse_excel(raw, sheet, _part_sizes=_part_sizes)
     else:
         _reject_non_tabular(raw, filename)
         parsed = _parse_text(raw, filename=filename)

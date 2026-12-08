@@ -24,6 +24,7 @@ from kalos.analysis.run import (
 from kalos.domains import ColumnRoles
 
 N = 24
+pytestmark = pytest.mark.xdist_group("blank_cells_ph")
 
 
 def _ph_sheet() -> pd.DataFrame:
@@ -37,18 +38,18 @@ def _ph_sheet() -> pd.DataFrame:
     return df
 
 
-def test_blank_ph_never_yields_a_proposal_outside_the_observed_range():
+def test_blank_ph_never_yields_a_proposal_outside_the_observed_range(shared_analysis):
     df = _ph_sheet()
     observed = df["pH"].dropna()
-    out = _analyze(df, target="titer")
+    out = shared_analysis(df, target="titer")
     proposed = [p["recipe"]["pH"] for p in out["proposals"]]
     assert proposed, "expected a proposed batch"
     assert all(observed.min() <= v <= observed.max() for v in proposed), proposed
     assert all(v > 0.5 for v in proposed), proposed  # the old defect proposed 0.0
 
 
-def test_blank_ph_run_is_dropped_and_reported_as_missing():
-    out = _analyze(_ph_sheet(), target="titer")
+def test_blank_ph_run_is_dropped_and_reported_as_missing(shared_analysis):
+    out = shared_analysis(_ph_sheet(), target="titer")
     assert out["n"] == N - 3
     assert out["n_dropped_incomplete"] == 3
     assert out["data_drops"]["cells_by_column"]["pH"] == {"missing": 3}

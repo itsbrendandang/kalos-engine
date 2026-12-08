@@ -80,6 +80,11 @@ from kalos.storage.migrations.v8 import (
     _v8_recipe_json,
     _v8_str,
 )
+from kalos.storage.migrations.v9 import (
+    _apply_v9_in_txn,
+    _down_v9_in_txn,
+    _render_down_v9,
+)
 from kalos.storage.schema import (
     _V1_CONFLICT_COLUMN,
     _V1_REQUIRED_COLUMNS,
@@ -107,6 +112,10 @@ from kalos.storage.schema import (
     _V8_INDEXES,
     _V8_TABLES,
     _V8_TRIGGERS,
+    _V9_DDL,
+    _V9_INDEXES,
+    _V9_TABLES,
+    _V9_TRIGGERS,
     BUSY_TIMEOUT_MS,
     CAMPAIGN_ID_PATTERN,
     DB_FILENAME,
@@ -133,6 +142,8 @@ from kalos.storage.schema import (
     V7_NAME,
     V8,
     V8_NAME,
+    V9,
+    V9_NAME,
     MigrationError,
     SchemaError,
     StuckShapeError,
@@ -268,6 +279,8 @@ def migrate_up(
                 _apply_v7_in_txn(conn)
             if now_version < V8:
                 warnings += _apply_v8_in_txn(conn)
+            if now_version < V9:
+                _apply_v9_in_txn(conn)
             conn.execute("COMMIT")
         except BaseException:
             if conn.in_transaction:
@@ -307,6 +320,8 @@ def _down_goal(version: int, target: int | None) -> int | None:
 
 
 def _render_down_step(db_path: Path, conn: sqlite3.Connection, step_from: int) -> str:
+    if step_from == V9:
+        return _render_down_v9(db_path, conn)
     if step_from == V8:
         return _render_down_v8(db_path, conn)
     if step_from == V7:
@@ -363,7 +378,10 @@ def migrate_down(
         conn.execute("BEGIN IMMEDIATE")
         try:
             for step in range(version, goal, -1):
-                if step == V8:
+                if step == V9:
+                    parts.append(_render_down_v9(db, conn))
+                    _down_v9_in_txn(conn)
+                elif step == V8:
                     parts.append(_render_down_v8(db, conn))
                     _down_v8_in_txn(conn)
                 elif step == V7:
@@ -520,6 +538,8 @@ __all__ = [
     "V7_NAME",
     "V8",
     "V8_NAME",
+    "V9",
+    "V9_NAME",
     "_V1_CONFLICT_COLUMN",
     "_V1_REQUIRED_COLUMNS",
     "_V2_CAMPAIGN_COLUMNS",
@@ -552,6 +572,10 @@ __all__ = [
     "_V8_TABLES",
     "_V8_TRIGGERS",
     "_V8_UNKNOWN_REASON",
+    "_V9_DDL",
+    "_V9_INDEXES",
+    "_V9_TABLES",
+    "_V9_TRIGGERS",
     "DownPlan",
     "LatestImport",
     "LatestSkip",

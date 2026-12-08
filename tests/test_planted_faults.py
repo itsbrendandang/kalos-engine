@@ -374,20 +374,29 @@ def test_fast_tier_regression_gate(suite: Path) -> None:
 
 
 @pytest.mark.slow
-def test_full_tier_smoke_matches_recorded_baseline(suite: Path) -> None:
-    """Runs the full (torch) tier on four small cases and checks each outcome
-    against the recorded full baseline scorecard. The complete full run is the
-    CLI (`python -m kalos.bench.faults all --tier full`), about 30 minutes."""
+@pytest.mark.parametrize(
+    "fault_id",
+    sorted({"pure_noise_target_s1", "too_few_rows_8", "constant_target", "result_x1000"}),
+)
+def test_full_tier_smoke_matches_recorded_baseline(
+    suite: Path, tmp_path: Path, fault_id: str
+) -> None:
+    """Runs the full (torch) tier on four small cases (parametrized for parallel
+    xdist execution) and checks each outcome against the recorded full baseline."""
     from kalos.bench.faults.runner import run_suite
 
     # The latest recorded full scorecard (feat/data-checks); the earlier ones are
     # kept unchanged as scorecard_full.json and scorecard_full_baseline.json.
     recorded = json.loads((PKG / "results" / "scorecard_full_data_checks.json").read_text(encoding="utf-8"))
     want = {f["id"]: f["outcome"] for f in recorded["faults"]}
-    pick = {"pure_noise_target_s1", "too_few_rows_8", "constant_target", "result_x1000"}
     numbers = case_numbers()
-    cases = [numbers[i] for i in sorted(pick)] + [numbers["clean_bioprocess30"], numbers["clean_results_plain"]]
-    run_suite(suite, "full", only=cases)
-    card = score.score_suite(suite, "full")
-    got = {f["id"]: f["outcome"] for f in card["faults"] if f["id"] in pick}
-    assert got == {i: want[i] for i in pick}
+    parent_id = cat.fault_by_id(fault_id).parent
+    case_suite = tmp_path / fault_id
+    case_suite.mkdir()
+    (case_suite / CASES_DIR).symlink_to(suite / CASES_DIR, target_is_directory=True)
+    (case_suite / TRUTH_DIR).symlink_to(suite / TRUTH_DIR, target_is_directory=True)
+    cases = [numbers[fault_id], numbers[parent_id]]
+    run_suite(case_suite, "full", only=cases)
+    card = score.score_suite(case_suite, "full")
+    got = next(f["outcome"] for f in card["faults"] if f["id"] == fault_id)
+    assert got == want[fault_id]

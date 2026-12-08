@@ -211,3 +211,53 @@ def test_setup_and_stages_mutations_record_append_only_audit_deltas(env) -> None
     # Chain integrity holds over every delta entry
     ver = tc.get("/api/audit/verify", headers=_hdr("a-read"))
     assert ver.status_code == 200 and ver.json()["valid"] is True
+
+
+def test_audit_verify_streams_single_pass_without_fetchall(tmp_path, monkeypatch) -> None:
+    """verify_tenant_audit_chain_details streams rows in one SQL query without fetchall()."""
+    from kalos.storage import campaign_repo
+    from kalos.storage.campaign_repo import verify_tenant_audit_chain_details
+
+    store = CampaignStore(tmp_path)
+    cid = store.create_campaign(tenant="acme", name="stream-test")["id"]
+    for i in range(5):
+        store.record_audit(tenant="acme", action=f"op.{i}", outcome="ok", campaign_id=cid)
+
+    class _StreamingProxy:
+        def __init__(self, inner) -> None:
+            self._inner = inner
+            self.queries = 0
+
+        def execute(self, sql: str, params: tuple = ()):
+            self.queries += 1
+            cur = self._inner.execute(sql, params)
+
+            class _CursorProxy:
+                def __iter__(self_cur):
+                    return iter(cur)
+
+                def close(self_cur) -> None:
+                    cur.close()
+
+                def fetchall(self_cur):  # pragma: no cover - must never be called
+                    raise AssertionError("verify_tenant_audit_chain_details must stream, not fetchall()")
+
+            return _CursorProxy()
+
+    orig_is_sqlite = campaign_repo._is_sqlite_conn
+    monkeypatch.setattr(
+        campaign_repo,
+        "_is_sqlite_conn",
+        lambda conn: isinstance(conn, _StreamingProxy) or orig_is_sqlite(conn),
+    )
+
+    with store._txn(write=False) as conn:
+        proxy = _StreamingProxy(conn)
+        res = verify_tenant_audit_chain_details(proxy, "acme", campaign_id=cid)
+    assert proxy.queries == 1
+    assert res["valid"] is True
+    assert res["total_rows"] >= 5
+    assert res["checked"] == res["total_rows"]
+    assert res["campaign_audit_count"] >= 5
+    assert res["campaign_broken"] is False
+    store.close()

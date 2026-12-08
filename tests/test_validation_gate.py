@@ -26,11 +26,15 @@ pytest.importorskip("fastapi")
 pytest.importorskip("torch")
 
 from kalos.analysis.run import _analyze, validation_mode
+from kalos.analysis.stages.prepare import prepare_analysis
 from kalos.config.env import ConfigError
+from kalos.domains import BIOPROCESS_PROFILE
 from kalos.ingest.uploads import UploadRejected
+from kalos.validation import report_dict
 
 # Absolute zero in Celsius. Nothing below this is a temperature.
 _ABSOLUTE_ZERO_C = -273.15
+pytestmark = pytest.mark.xdist_group("validation_gate_corrupt")
 
 
 def _corrupt_sheet() -> pd.DataFrame:
@@ -70,9 +74,27 @@ def _clean_sheet(n: int = 24) -> pd.DataFrame:
 # --- the regression -------------------------------------------------------- #
 
 
-def test_sensor_sentinel_cannot_produce_impossible_recipe():
+def _prepare(df: pd.DataFrame, target: str = "titer_g_L", *, preflight_only: bool = False):
+    return prepare_analysis(
+        df,
+        target,
+        roles=None,
+        profile=BIOPROCESS_PROFILE,
+        constraint=None,
+        preflight_only=preflight_only,
+        setup=None,
+    )
+
+
+def _prepare_validation(df: pd.DataFrame, target: str = "titer_g_L") -> tuple[dict, list]:
+    prep = _prepare(df, target=target)
+    assert prep is not None
+    return report_dict(prep.validation), list(prep.box_exclusions)
+
+
+def test_sensor_sentinel_cannot_produce_impossible_recipe(shared_analysis):
     """One -999 sentinel must not widen the search space to impossible recipes."""
-    out = _analyze(_corrupt_sheet(), target="titer_g_L")
+    out = shared_analysis(_corrupt_sheet(), target="titer_g_L")
 
     recipes = [p["recipe"] for p in out["proposals"]]
     assert recipes, "expected at least one proposal to inspect"
@@ -88,8 +110,7 @@ def test_sensor_sentinel_cannot_produce_impossible_recipe():
 
 def test_impossible_values_are_reported_as_errors_not_swallowed():
     """Fixing the proposals is not enough - the client must be told why."""
-    out = _analyze(_corrupt_sheet(), target="titer_g_L")
-    v = out["validation"]
+    v, _ = _prepare_validation(_corrupt_sheet(), target="titer_g_L")
 
     assert v["status"] == "fail"
     assert v["counts"]["error"] >= 3
@@ -107,10 +128,10 @@ def test_impossible_values_are_reported_as_errors_not_swallowed():
     assert 8 in by_col["feed_mL_h"]["rows"]
 
 
-def test_design_box_narrowing_is_reported_never_silent():
+def test_design_box_narrowing_is_reported_never_silent(shared_analysis):
     """Narrowing the search space is a real change to what was optimized, so it
     has to appear in the response rather than happening behind the client."""
-    out = _analyze(_corrupt_sheet(), target="titer_g_L")
+    out = shared_analysis(_corrupt_sheet(), target="titer_g_L")
     exclusions = {e["column"]: e for e in out["design_box_exclusions"]}
 
     assert {"temp_C", "pH", "feed_mL_h"} <= set(exclusions)
@@ -124,7 +145,7 @@ def test_missing_provenance_is_flagged():
     """A sheet with no run id / date / operator cannot be traced to a physical
     run, which is a traceability failure worth naming even when the numbers are
     all plausible."""
-    v = _analyze(_corrupt_sheet(), target="titer_g_L")["validation"]
+    v, _ = _prepare_validation(_corrupt_sheet(), target="titer_g_L")
     missing = {
         f["detail"].get("missing")
         for f in v["findings"]
@@ -136,10 +157,10 @@ def test_missing_provenance_is_flagged():
 # --- mode policy ----------------------------------------------------------- #
 
 
-def test_default_mode_is_warn_and_does_not_reject():
+def test_default_mode_is_warn_and_does_not_reject(shared_analysis):
     """Adding the gate must not change what the API accepts by default."""
     assert validation_mode() == "warn"
-    out = _analyze(_corrupt_sheet(), target="titer_g_L")  # must not raise
+    out = shared_analysis(_corrupt_sheet(), target="titer_g_L")  # must not raise
     assert out["validation"]["mode"] == "warn"
     assert out["validation"]["status"] == "fail"
 
@@ -148,15 +169,15 @@ def test_strict_mode_rejects_a_failing_sheet(monkeypatch):
     monkeypatch.setenv("KALOS_VALIDATION_MODE", "strict")
     assert validation_mode() == "strict"
     with pytest.raises(UploadRejected):
-        _analyze(_corrupt_sheet(), target="titer_g_L")
+        _prepare(_corrupt_sheet(), target="titer_g_L", preflight_only=True)
 
 
 def test_strict_mode_accepts_a_clean_sheet(monkeypatch):
     """Strict must reject only on error-severity findings; warnings pass."""
     monkeypatch.setenv("KALOS_VALIDATION_MODE", "strict")
-    out = _analyze(_clean_sheet(), target="titer_g_L")
-    assert out["validation"]["counts"]["error"] == 0
-    assert out["validation"]["status"] in {"pass", "pass_with_warnings"}
+    v, _ = _prepare_validation(_clean_sheet(), target="titer_g_L")
+    assert v["counts"]["error"] == 0
+    assert v["status"] in {"pass", "pass_with_warnings"}
 
 
 def test_unrecognized_mode_raises_instead_of_falling_back(monkeypatch):
@@ -192,7 +213,7 @@ def test_fahrenheit_and_celsius_in_one_column_is_an_error():
         f"{v:.1f} C" if i % 2 else f"{v * 9 / 5 + 32:.1f} F"
         for i, v in enumerate(df["temp_C"])
     ]
-    v = _analyze(df, target="titer_g_L")["validation"]
+    v, _ = _prepare_validation(df, target="titer_g_L")
     unit_errors = [
         f for f in v["findings"] if f["check"] == "units_consistency" and f["severity"] == "error"
     ]
@@ -206,7 +227,7 @@ def test_unrecognized_unit_is_not_silently_converted():
     column must be left alone and the client told."""
     df = _clean_sheet()
     df["vessel"] = ["5L" if i % 2 else "500L" for i in range(len(df))]
-    v = _analyze(df, target="titer_g_L")["validation"]
+    v, _ = _prepare_validation(df, target="titer_g_L")
 
     assert "vessel" not in {c["column"] for c in v["conversions"]}
     warned = [
@@ -221,14 +242,14 @@ def test_unrecognized_unit_is_not_silently_converted():
 
 
 def test_clean_sheet_reports_no_errors_and_no_narrowing():
-    out = _analyze(_clean_sheet(), target="titer_g_L")
-    assert out["validation"]["counts"]["error"] == 0
-    assert out["design_box_exclusions"] == []
+    v, exclusions = _prepare_validation(_clean_sheet(), target="titer_g_L")
+    assert v["counts"]["error"] == 0
+    assert exclusions == []
 
 
-def test_validation_block_is_json_serializable():
+def test_validation_block_is_json_serializable(shared_analysis):
     """The report is serialized into an HTTP response, so no numpy scalars."""
-    out = _analyze(_corrupt_sheet(), target="titer_g_L")
+    out = shared_analysis(_corrupt_sheet(), target="titer_g_L")
     encoded = json.dumps(out["validation"])
     assert '"schema_version": 1' in encoded
     for finding in out["validation"]["findings"]:
@@ -248,7 +269,7 @@ def test_row_lists_are_capped_but_the_true_total_is_kept():
             "titer_g_L": [1.0 + 0.1 * i for i in range(n)],
         }
     )
-    v = _analyze(df, target="titer_g_L")["validation"]
+    v, _ = _prepare_validation(df, target="titer_g_L")
     ph_error = next(
         f
         for f in v["findings"]

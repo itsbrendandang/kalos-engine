@@ -284,9 +284,10 @@ def grouped_cv_report(
 
         uniq = np.unique(grp)
         if len(uniq) >= 3 and len(pred) >= 3:
+            pos = {g: np.where(grp == g)[0] for g in uniq}
             for _ in range(int(n_boot)):
                 take = rng.choice(uniq, size=len(uniq), replace=True)
-                mask = np.concatenate([np.where(grp == g)[0] for g in take])
+                mask = np.concatenate([pos[g] for g in take])
                 rr = _spearman(pred[mask], actual[mask])
                 if rr == rr:
                     boot.append(rr)
@@ -484,6 +485,7 @@ def interval_calibration(
 
 def logo_report(
     X, y, groups, *, bounds=None, cat_dims=None,
+    n_workers: int = 1,
     surrogate_factory: Callable[[], Any] | None = None,
 ) -> dict:
     """Leave-one-group-out CV: every fold holds out exactly one group.
@@ -539,7 +541,7 @@ def logo_report(
         return {"spearman": float("nan"), "n_groups": n_groups, "n_oof": 0}
     pred, _sd, actual, _grp, _n_folds = _oof(
         X_arr, y, g_arr, n_groups, bounds, cat_dims=cat_dims,
-        surrogate_factory=surrogate_factory,
+        n_workers=n_workers, surrogate_factory=surrogate_factory,
     )
     return {
         "spearman": _spearman(pred, actual),

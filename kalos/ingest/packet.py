@@ -82,7 +82,7 @@ def load_packet_bytes(files: Mapping[str, bytes]) -> LoadedPacket:
         stem = Path(filename).stem
 
         if raw[:4] == _ZIP_MAGIC:
-            _reject_oversized_xlsx(raw)
+            part_sizes = _reject_oversized_xlsx(raw)
             try:
                 with pd.ExcelFile(io.BytesIO(raw)) as book:
                     sheet_names = [str(n) for n in book.sheet_names]
@@ -101,7 +101,9 @@ def load_packet_bytes(files: Mapping[str, bytes]) -> LoadedPacket:
             single_sheet = len(sheet_names) == 1
             for sheet_name in sheet_names[:MAX_SHEETS_SCANNED]:
                 try:
-                    parsed = parse_upload(raw, filename=filename, sheet=sheet_name)
+                    parsed = parse_upload(
+                        raw, filename=filename, sheet=sheet_name, _part_sizes=part_sizes
+                    )
                 except UploadRejected as rej:
                     if not single_sheet and rej.code == "empty_file":
                         warnings.append(f"{filename} [{sheet_name}]: skipped empty sheet")

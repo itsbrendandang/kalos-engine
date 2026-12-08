@@ -131,7 +131,7 @@ def test_fresh_database_is_created_at_v2_without_a_backup(tmp_path):
     # top of v2 in the same transaction
     assert _q(db, "SELECT version, name FROM schema_migrations ORDER BY version") == [
         (2, migrate.V2_NAME), (3, migrate.V3_NAME), (4, migrate.V4_NAME), (5, migrate.V5_NAME),
-        (6, migrate.V6_NAME), (7, migrate.V7_NAME), (8, migrate.V8_NAME)]
+        (6, migrate.V6_NAME), (7, migrate.V7_NAME), (8, migrate.V8_NAME), (9, migrate.V9_NAME)]
     assert not list(tmp_path.glob("portal.db.pre-*"))
     assert store.get(tenant="acme") is None
     assert store.summary(tenant="acme") == {"has_campaign": False}
@@ -355,7 +355,9 @@ def test_migration_is_idempotent(tmp_path):
     CampaignStore(tmp_path)
     CampaignStore(tmp_path)
     assert _q(db, "SELECT id FROM campaigns ORDER BY id") == ids
-    assert _q(db, "SELECT version FROM schema_migrations ORDER BY version") == [(2,), (3,), (4,), (5,), (6,), (7,), (8,)]
+    assert _q(db, "SELECT version FROM schema_migrations ORDER BY version") == [
+        (v,) for v in range(2, migrate.SCHEMA_VERSION + 1)
+    ]
     assert len(list(tmp_path.glob("portal.db.pre-v2-*"))) == 1
     assert migrate.migrate_up(db, dry_run=True).plan_text.endswith("nothing to do")
 
@@ -441,7 +443,7 @@ def test_cli_up_down_status(tmp_path, capsys):
     assert migrate.main(["up", "--state-dir", str(tmp_path)]) == 0
     assert "result: migrated" in capsys.readouterr().out
     assert migrate.main(["status", "--state-dir", str(tmp_path)]) == 0
-    assert "schema version: v8" in capsys.readouterr().out
+    assert f"schema version: v{migrate.SCHEMA_VERSION}" in capsys.readouterr().out
     assert migrate.main(["down", "--to", "1", "--state-dir", str(tmp_path)]) == 0
     assert "result: rolled_back" in capsys.readouterr().out
 
@@ -793,5 +795,7 @@ def test_startup_migrates_and_a_failed_backup_stops_the_app(tmp_path, monkeypatc
 
     with TestClient(portal_module.app) as tc:
         assert tc.get("/readyz").json() == {"status": "ok"}
-    assert _q(db, "SELECT version FROM schema_migrations ORDER BY version") == [(2,), (3,), (4,), (5,), (6,), (7,), (8,)]
+    assert _q(db, "SELECT version FROM schema_migrations ORDER BY version") == [
+        (v,) for v in range(2, migrate.SCHEMA_VERSION + 1)
+    ]
     assert campaign_module._STORE.get(tenant="acme") == json.loads(blobs["acme"])

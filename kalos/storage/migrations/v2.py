@@ -151,6 +151,8 @@ class UpPlan:
                     "in-flight run's recorded prediction -> run_predictions (read only; no existing "
                     "row changes; runs folded before v8 have no recorded prediction to copy)"
                 )
+            if self.from_version < 9:
+                lines.append("  create: audit_log_tenant_id_idx index on audit_log (tenant, id) (schema v9)")
             return "\n".join(lines)
         lines = [f"{self.db_path}: schema v{self.from_version} -> v{V2}"]
         if self.from_version > 0:
@@ -174,7 +176,7 @@ class UpPlan:
         lines.append(
             f"  then: schema v{V2} -> v{SCHEMA_VERSION} (create the jobs table; add the audit_log triggers; "
             "create run_results; create campaign_settings and gate_decisions; create campaign_clones and "
-            "clone_titer_history; create analysis_snapshots, run_predictions and run_folds)"
+            "clone_titer_history; create analysis_snapshots, run_predictions and run_folds; add audit_log (tenant, id) index)"
         )
         return "\n".join(lines)
 

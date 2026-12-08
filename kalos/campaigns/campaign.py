@@ -195,32 +195,69 @@ class CampaignStore:
         ensure_schema(self._path, latest_dir=self._dir / "latest")
         self._lock = threading.Lock()
         self._conn = connect(self._path, check_same_thread=False)
+        self._read_local = threading.local()
+        self._read_conns: list[sqlite3.Connection] = []
+        self._read_conns_lock = threading.Lock()
 
     @property
     def state_dir(self) -> Path:
         return self._dir
 
+    def _read_conn(self) -> sqlite3.Connection:
+        conn = getattr(self._read_local, "conn", None)
+        if conn is not None:
+            return conn
+        conn = connect(self._path, check_same_thread=False)
+        conn.execute("PRAGMA query_only = ON")
+        with self._read_conns_lock:
+            self._read_conns.append(conn)
+        self._read_local.conn = conn
+        return conn
+
     def close(self) -> None:
         with self._lock:
             self._conn.close()
+        with self._read_conns_lock:
+            read_conns = list(self._read_conns)
+            self._read_conns.clear()
+        self._read_local = threading.local()
+        for conn in read_conns:
+            conn.close()
 
     @contextmanager
     def _txn(self, *, write: bool) -> Iterator[sqlite3.Connection]:
-        with self._lock:
-            conn = self._conn
-            conn.execute("BEGIN IMMEDIATE" if write else "BEGIN")
-            try:
-                yield conn
-            except BaseException:
-                if conn.in_transaction:
-                    conn.execute("ROLLBACK")
-                raise
-            try:
-                conn.execute("COMMIT")
-            except BaseException:
-                if conn.in_transaction:
-                    conn.execute("ROLLBACK")
-                raise
+        if write:
+            with self._lock:
+                conn = self._conn
+                conn.execute("BEGIN IMMEDIATE")
+                try:
+                    yield conn
+                except BaseException:
+                    if conn.in_transaction:
+                        conn.execute("ROLLBACK")
+                    raise
+                try:
+                    conn.execute("COMMIT")
+                except BaseException:
+                    if conn.in_transaction:
+                        conn.execute("ROLLBACK")
+                    raise
+            return
+
+        conn = self._read_conn()
+        conn.execute("BEGIN")
+        try:
+            yield conn
+        except BaseException:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK")
+            raise
+        try:
+            conn.execute("COMMIT")
+        except BaseException:
+            if conn.in_transaction:
+                conn.execute("ROLLBACK")
+            raise
 
     @staticmethod
     def _default_id(conn: sqlite3.Connection, tenant: str) -> str | None:

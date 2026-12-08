@@ -199,3 +199,42 @@ def test_read_only_token_is_forbidden_from_writing(monkeypatch, client):
     ])
     r = client.post("/api/campaign/start", json=_BODY, headers={"Authorization": "Bearer rtok"})
     assert r.status_code == 403
+
+
+def test_tokens_file_is_cached_by_stat_and_invalidates_on_change(monkeypatch, tmp_path):
+    from pathlib import Path
+
+    from kalos.api import auth as auth_mod
+
+    tok_file = tmp_path / "tokens.json"
+    tok_file.write_text(
+        json.dumps([{"token_sha256": _sha("tok-1"), "subject": "u1", "tenant": "acme", "scopes": [READ]}])
+    )
+    monkeypatch.delenv("KALOS_AUTH_TOKENS", raising=False)
+    monkeypatch.setenv("KALOS_AUTH_TOKENS_FILE", str(tok_file))
+    with auth_mod._TOKENS_FILE_CACHE_LOCK:
+        auth_mod._TOKENS_FILE_CACHE.clear()
+
+    reads = 0
+    orig_read_text = Path.read_text
+
+    def _counting_read_text(self: Path, *args, **kwargs) -> str:
+        nonlocal reads
+        if self.resolve() == tok_file.resolve():
+            reads += 1
+        return orig_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", _counting_read_text)
+    auth = Authenticator()
+    for _ in range(3):
+        assert auth.principal_for("Bearer tok-1").subject == "u1"
+    assert reads == 1
+
+    # Updating the file changes size/mtime_ns -> invalidates cache immediately
+    tok_file.write_text(
+        json.dumps([{"token_sha256": _sha("tok-2"), "subject": "u2-updated", "tenant": "acme", "scopes": [WRITE]}])
+    )
+    assert auth.principal_for("Bearer tok-2").subject == "u2-updated"
+    assert reads == 2
+    assert auth.principal_for("Bearer tok-2").subject == "u2-updated"
+    assert reads == 2

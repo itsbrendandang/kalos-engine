@@ -740,6 +740,15 @@ def evaluate_trust(
                     f"of {LOGO_MAX_GROUPS} groups (one GP fit per held-out group)"
                 ),
             }
+        elif 2 <= n_logo_groups <= 5 and int(rep.get("n_groups", -1)) == n_logo_groups:
+            # grouped_cv_report already used n_splits=min(5, n_groups) on the same groups,
+            # so repeat-0 OOF is the exact leave-one-group-out partition.
+            cv_logo = {
+                "spearman": None if rho != rho else round(float(rho), 3),
+                "n_groups": n_logo_groups,
+                "n_oof": len(oof_p),
+                "reason": None,
+            }
         else:
             logo_factory: Callable[[], Any] | None = None
             if cache is not None:
@@ -748,7 +757,7 @@ def evaluate_trust(
                 logo_factory = _cached_logo_factory
             logo = logo_report(
                 X, y, groups, bounds=bounds, cat_dims=cat_dims,
-                surrogate_factory=logo_factory,
+                n_workers=cv_workers, surrogate_factory=logo_factory,
             )
             logo_rho = logo["spearman"]
             cv_logo = {

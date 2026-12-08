@@ -45,6 +45,7 @@ import hmac
 import json
 import logging
 import os
+import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -93,6 +94,9 @@ DENY_VAR = "KALOS_AUTH_DENY_SUBJECTS"
 
 # The one body every bad/expired/revoked token gets: no hint of which check failed.
 _INVALID_TOKEN_DETAIL = "invalid or expired token"  # noqa: S105 - response detail text, not a credential
+
+_TOKENS_FILE_CACHE_LOCK = threading.Lock()
+_TOKENS_FILE_CACHE: dict[str, tuple[tuple[int, int, int], list[Any]]] = {}
 
 
 @dataclass(frozen=True)
@@ -252,14 +256,36 @@ class Authenticator:
         or None when auth is not configured (open mode). Read at request time."""
         path = os.environ.get("KALOS_AUTH_TOKENS_FILE", "").strip()
         if path:
+            resolved = str(Path(path).expanduser().resolve())
             try:
-                text = Path(path).expanduser().read_text()
+                st = os.stat(resolved)
+                sig = (st.st_mtime_ns, st.st_size, st.st_ino)
+                with _TOKENS_FILE_CACHE_LOCK:
+                    cached = _TOKENS_FILE_CACHE.get(resolved)
+                    if cached is not None and cached[0] == sig:
+                        return cached[1]
+                text = Path(resolved).read_text()
             except OSError as exc:
+                with _TOKENS_FILE_CACHE_LOCK:
+                    _TOKENS_FILE_CACHE.pop(resolved, None)
                 raise AuthConfigError(f"cannot read KALOS_AUTH_TOKENS_FILE: {exc}") from exc
-        else:
-            text = os.environ.get("KALOS_AUTH_TOKENS", "").strip()
-            if not text:
-                return None
+            try:
+                data = json.loads(text)
+            except ValueError as exc:
+                with _TOKENS_FILE_CACHE_LOCK:
+                    _TOKENS_FILE_CACHE.pop(resolved, None)
+                raise AuthConfigError(f"auth token config is not valid JSON: {exc}") from exc
+            if not isinstance(data, list):
+                with _TOKENS_FILE_CACHE_LOCK:
+                    _TOKENS_FILE_CACHE.pop(resolved, None)
+                raise AuthConfigError("auth token config must be a JSON array")
+            with _TOKENS_FILE_CACHE_LOCK:
+                _TOKENS_FILE_CACHE[resolved] = (sig, data)
+            return data
+
+        text = os.environ.get("KALOS_AUTH_TOKENS", "").strip()
+        if not text:
+            return None
         try:
             data = json.loads(text)
         except ValueError as exc:

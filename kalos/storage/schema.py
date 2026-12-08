@@ -11,7 +11,7 @@ from typing import Any
 
 log = logging.getLogger("kalos.portal")
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 V2 = 2  # the multi-campaign schema; v1 <-> v2 code below is keyed on it
 V3 = 3  # the background-job queue
 V4 = 4  # the append-only audit log
@@ -19,6 +19,7 @@ V5 = 5  # the append-only result history
 V6 = 6  # campaign settings + scale-up stage gate decisions
 V7 = 7  # label-only clone registry + append-only clone titer history
 V8 = 8  # prediction history: analysis snapshots, run predictions, run folds (BRE-32)
+V9 = 9  # audit_log (tenant, id) covering index
 V2_NAME = "multi-campaign storage"
 V3_NAME = "background jobs"
 V4_NAME = "append-only audit log"
@@ -26,6 +27,7 @@ V5_NAME = "append-only result history"
 V6_NAME = "campaign settings and stage gate decisions"
 V7_NAME = "clone registry and clone titer history"
 V8_NAME = "prediction history: analysis snapshots, run predictions and run folds"
+V9_NAME = "audit log (tenant, id) index"
 BUSY_TIMEOUT_MS = 5000
 DB_FILENAME = "portal.db"
 
@@ -426,6 +428,13 @@ _V8_DDL: tuple[str, ...] = (
     *_append_only_triggers("run_folds"),
 )
 
+_V9_TABLES: tuple[str, ...] = ()
+_V9_TRIGGERS: tuple[str, ...] = ()
+_V9_INDEXES = ("audit_log_tenant_id_idx",)
+_V9_DDL: tuple[str, ...] = (
+    "CREATE INDEX IF NOT EXISTS audit_log_tenant_id_idx ON audit_log (tenant, id)",
+)
+
 
 class MigrationError(RuntimeError):
     """The migration could not run safely and changed nothing (or rolled back)."""
@@ -611,6 +620,11 @@ def _assert_v2_shape(conn: sqlite3.Connection, version: int | None = None) -> No
     if v >= V8:
         missing += [t for t in _V8_TABLES if t not in tables]
         missing += [f"trigger {t}" for t in _V8_TRIGGERS if t not in triggers]
+    if v >= V9:
+        indexes = {
+            str(r[0]) for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index'")
+        }
+        missing += [f"index {idx}" for idx in _V9_INDEXES if idx not in indexes]
     cols = {str(r[1]) for r in _columns(conn, "campaigns")}
     missing_cols = sorted(_V2_CAMPAIGN_COLUMNS - cols)
     if missing or missing_cols:

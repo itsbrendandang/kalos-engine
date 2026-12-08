@@ -517,6 +517,76 @@ def _query_fetchall(conn: Any, sqlite_sql: str, params: tuple[Any, ...] = ()) ->
             close_cur()
 
 
+def _iter_query(conn: Any, sqlite_sql: str, params: tuple[Any, ...] = ()):
+    """Stream query rows lazily from sqlite3 or a DBAPI-2 connection without buffering all rows."""
+    if _is_sqlite_conn(conn):
+        cur = conn.execute(sqlite_sql, params)
+        try:
+            yield from cur
+        finally:
+            cur.close()
+        return
+    pg_sql = sqlite_sql.replace("?", "%s")
+    cur = conn.cursor()
+    try:
+        cur.execute(pg_sql, params)
+        yield from cur
+    finally:
+        close_cur = getattr(cur, "close", None)
+        if callable(close_cur):
+            close_cur()
+
+
+def _verify_audit_row(
+    i: int,
+    row: tuple[Any, ...],
+    expected_prev: str,
+) -> tuple[bool, str, str]:
+    """Verify one `(id, ts, tenant, subject, auth_method, action, campaign_id, job_id, outcome, request_id, detail)` row."""
+    (
+        _row_id,
+        ts,
+        row_tenant,
+        subject,
+        auth_method,
+        action,
+        campaign_id,
+        job_id,
+        outcome,
+        request_id,
+        stored_detail,
+    ) = row
+    raw_detail, chain = _decode_chained_detail(stored_detail)
+    if (
+        chain is None
+        or not isinstance(chain.get("prev_hash"), str)
+        or not chain["prev_hash"]
+        or not isinstance(chain.get("entry_hash"), str)
+        or not chain["entry_hash"]
+    ):
+        return False, expected_prev, f"missing or malformed _chain metadata at index {i}"
+    prev_hash = chain["prev_hash"]
+    entry_hash = chain["entry_hash"]
+    if not hmac.compare_digest(prev_hash, expected_prev):
+        return False, expected_prev, f"prev_hash mismatch at index {i}"
+    payload = _audit_hash_payload(
+        ts=ts,
+        tenant=row_tenant,
+        subject=subject,
+        auth_method=auth_method,
+        action=action,
+        campaign_id=campaign_id,
+        job_id=job_id,
+        outcome=outcome,
+        request_id=request_id,
+        detail=raw_detail,
+    )
+    expected_hash = compute_entry_hash(payload, prev_hash)
+    if not hmac.compare_digest(entry_hash, expected_hash):
+        return False, expected_prev, f"entry_hash mismatch at index {i}"
+    return True, entry_hash, ""
+
+
 def verify_tenant_audit_chain(
     conn: Any,
     tenant: str,
@@ -524,71 +594,26 @@ def verify_tenant_audit_chain(
     genesis_hash: str = GENESIS_HASH,
 ) -> AuditVerificationResult:
     """Verify the live SHA-256 hash chain over all `audit_log` rows for `tenant`."""
-    rows = _query_fetchall(
-        conn,
-        f"SELECT {_AUDIT_COLUMNS} FROM audit_log WHERE tenant = ? ORDER BY id ASC",  # noqa: S608
-        (tenant,),
-    )
     expected_prev = genesis_hash
-    for i, row in enumerate(rows):
-        (
-            _row_id,
-            ts,
-            row_tenant,
-            subject,
-            auth_method,
-            action,
-            campaign_id,
-            job_id,
-            outcome,
-            request_id,
-            stored_detail,
-        ) = row
-        raw_detail, chain = _decode_chained_detail(stored_detail)
-        if (
-            chain is None
-            or not isinstance(chain.get("prev_hash"), str)
-            or not chain["prev_hash"]
-            or not isinstance(chain.get("entry_hash"), str)
-            or not chain["entry_hash"]
-        ):
-            return AuditVerificationResult(
-                valid=False,
-                checked=i,
-                failed_index=i,
-                reason=f"missing or malformed _chain metadata at index {i}",
-            )
-        prev_hash = chain["prev_hash"]
-        entry_hash = chain["entry_hash"]
-        if not hmac.compare_digest(prev_hash, expected_prev):
-            return AuditVerificationResult(
-                valid=False,
-                checked=i,
-                failed_index=i,
-                reason=f"prev_hash mismatch at index {i}",
-            )
-        payload = _audit_hash_payload(
-            ts=ts,
-            tenant=row_tenant,
-            subject=subject,
-            auth_method=auth_method,
-            action=action,
-            campaign_id=campaign_id,
-            job_id=job_id,
-            outcome=outcome,
-            request_id=request_id,
-            detail=raw_detail,
+    count = 0
+    for i, row in enumerate(
+        _iter_query(
+            conn,
+            f"SELECT {_AUDIT_COLUMNS} FROM audit_log WHERE tenant = ? ORDER BY id ASC",  # noqa: S608
+            (tenant,),
         )
-        expected_hash = compute_entry_hash(payload, prev_hash)
-        if not hmac.compare_digest(entry_hash, expected_hash):
+    ):
+        ok, next_hash, reason = _verify_audit_row(i, row, expected_prev)
+        if not ok:
             return AuditVerificationResult(
                 valid=False,
                 checked=i,
                 failed_index=i,
-                reason=f"entry_hash mismatch at index {i}",
+                reason=reason,
             )
-        expected_prev = entry_hash
-    return AuditVerificationResult(valid=True, checked=len(rows))
+        expected_prev = next_hash
+        count += 1
+    return AuditVerificationResult(valid=True, checked=count)
 
 
 def verify_tenant_audit_chain_details(
@@ -598,39 +623,59 @@ def verify_tenant_audit_chain_details(
     campaign_id: str | None = None,
     genesis_hash: str = GENESIS_HASH,
 ) -> dict[str, Any]:
-    """Verify `tenant`'s `audit_log` hash chain and return full verification metadata."""
-    result = verify_tenant_audit_chain(conn, tenant, genesis_hash=genesis_hash)
-    rows = _query_fetchall(
-        conn,
-        "SELECT id, campaign_id, detail FROM audit_log WHERE tenant = ? ORDER BY id ASC",
-        (tenant,),
-    )
+    """Verify `tenant`'s `audit_log` hash chain in a single streaming pass."""
+    expected_prev = genesis_hash
     head_hash = genesis_hash
-    last_valid_count = result.checked if result.valid else (result.failed_index or 0)
-    if last_valid_count > 0 and last_valid_count <= len(rows):
-        head_hash = _extract_chain_hash(rows[last_valid_count - 1][2])
+    valid = True
+    checked = 0
+    total_rows = 0
+    failed_index: int | None = None
     broken_sequence_id: int | None = None
     broken_campaign_id: str | None = None
-    if not result.valid and result.failed_index is not None and 0 <= result.failed_index < len(rows):
-        broken_sequence_id = int(rows[result.failed_index][0])
-        raw_cid = rows[result.failed_index][1]
-        broken_campaign_id = str(raw_cid) if raw_cid is not None else None
+    reason: str | None = None
+    campaign_audit_count = 0
+
+    for i, row in enumerate(
+        _iter_query(
+            conn,
+            f"SELECT {_AUDIT_COLUMNS} FROM audit_log WHERE tenant = ? ORDER BY id ASC",  # noqa: S608
+            (tenant,),
+        )
+    ):
+        total_rows += 1
+        row_id = row[0]
+        row_cid = row[6]
+        if campaign_id is not None and row_cid == campaign_id:
+            campaign_audit_count += 1
+        if valid:
+            ok, next_hash, err = _verify_audit_row(i, row, expected_prev)
+            if ok:
+                expected_prev = next_hash
+                head_hash = next_hash
+                checked += 1
+            else:
+                valid = False
+                failed_index = i
+                broken_sequence_id = int(row_id)
+                broken_campaign_id = str(row_cid) if row_cid is not None else None
+                reason = err
+
     out: dict[str, Any] = {
         "tenant": tenant,
-        "valid": result.valid,
-        "checked": result.checked,
-        "total_rows": len(rows),
+        "valid": valid,
+        "checked": checked,
+        "total_rows": total_rows,
         "head_hash": head_hash,
         "genesis_hash": genesis_hash,
-        "failed_index": result.failed_index,
+        "failed_index": failed_index,
         "broken_sequence_id": broken_sequence_id,
         "broken_campaign_id": broken_campaign_id,
-        "reason": result.reason,
+        "reason": reason,
     }
     if campaign_id is not None:
         out["campaign_id"] = campaign_id
-        out["campaign_audit_count"] = sum(1 for r in rows if r[1] == campaign_id)
-        out["campaign_broken"] = bool(not result.valid and broken_campaign_id == campaign_id)
+        out["campaign_audit_count"] = campaign_audit_count
+        out["campaign_broken"] = bool(not valid and broken_campaign_id == campaign_id)
     return out
 
 
