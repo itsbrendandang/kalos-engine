@@ -4,8 +4,8 @@ import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
+from kalos_assist.llm import OpenAICompatChat, get_chat_model, model_info
 
-from kalos.assist.llm import OpenAICompatChat, get_chat_model, model_info
 from kalos.normalize.config import load_config
 from kalos.normalize.llm import _extract_json_object
 from kalos.providers import ollama_provider as ollama

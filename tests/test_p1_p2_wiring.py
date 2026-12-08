@@ -128,10 +128,10 @@ def _sha(token: str) -> str:
 def test_external_llm_denied_returns_403_on_assist_routes(tmp_path, monkeypatch):
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
+    from kalos_assist.llm import get_chat_model
 
     from kalos.api import app as portal_module
     from kalos.api.app import app
-    from kalos.assist.llm import get_chat_model
     from kalos.campaigns import campaign as campaign_module
     from kalos.campaigns.campaign import CampaignStore, get_campaign_store
 

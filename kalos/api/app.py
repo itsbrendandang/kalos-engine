@@ -54,7 +54,9 @@ from kalos.api.auth import (
 from kalos.api.auth_errors import JwtConfigError
 from kalos.api.governance import QuotaExceededError, TenantGovernance
 from kalos.api.jwt_auth import log_config_error_once
-from kalos.api.routers.assist import router as _assist_router
+from kalos.api.optional_assist import after_job as _assist_after_job
+from kalos.api.optional_assist import after_write as _assist_after_write
+from kalos.api.optional_assist import mount_assist_routers
 from kalos.api.routers.campaign_routes import audit as _audit
 from kalos.api.routers.campaign_routes import campaign_error_response
 from kalos.api.routers.campaign_routes import router as _campaign_router
@@ -68,9 +70,6 @@ from kalos.api.routers.jobs import JobUploadAuthPrecheck, JobUploadSizeLimit
 from kalos.api.routers.jobs import router as _jobs_router
 from kalos.api.routers.scale import router as _scale_router
 from kalos.api.routers.setup import router as _setup_router
-from kalos.api.routers.sop import router as _assist_sop_router
-from kalos.assist.hooks import after_job as _assist_after_job
-from kalos.assist.hooks import after_write as _assist_after_write
 from kalos.campaigns.campaign import CampaignError, CampaignStore, get_campaign_store
 from kalos.campaigns.publish import publish_upload_analysis
 from kalos.campaigns.setup import setup_for_analysis
@@ -1034,8 +1033,7 @@ app.include_router(_campaigns_router)  # /api/campaigns* (kalos.api.routers.camp
 app.include_router(_setup_router)  # /api/campaigns/{id}/setup (kalos.api.routers.setup)
 app.include_router(_exports_router)  # exports, result history, operating ranges (kalos.api.routers.exports)
 app.include_router(_jobs_router)  # background jobs (kalos.api.routers.jobs, docs/JOBS.md)
-app.include_router(_assist_router)  # /api/assist/* (kalos.assist, docs/ASSISTANT.md)
-app.include_router(_assist_sop_router)  # /api/assist/sop* (kalos.assist.sop)
+mount_assist_routers(app)  # optional /api/assist/* + /api/assist/sop* (kalos-assist)
 app.include_router(_gates_router)  # /api/campaigns/{id}/stages|gates (kalos.api.routers.gates)
 app.include_router(_clones_router)  # /api/campaigns/{id}/clones* (kalos.api.routers.clones)
 app.include_router(_harmonize_router)  # /api/harmonize/* + /api/campaigns/{id}/harmonize

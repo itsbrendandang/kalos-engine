@@ -48,10 +48,10 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi.testclient import TestClient
+from kalos_assist.index import AssistIndex
+from kalos_assist.llm import get_chat_model
 
 from kalos.api.app import app
-from kalos.assist.index import AssistIndex
-from kalos.assist.llm import get_chat_model
 from kalos.campaigns.campaign import CampaignStore, get_campaign_store
 
 REPO_ROOT = Path(__file__).resolve().parents[1]

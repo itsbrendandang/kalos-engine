@@ -43,13 +43,13 @@ ROUTER_MODULES = frozenset({
     "kalos.api.routers.jobs",
     "kalos.api.routers.scale",
     "kalos.api.routers.setup",
-    "kalos.api.routers.assist",
-    "kalos.api.routers.sop",
+    "kalos_assist.routers.assist",
+    "kalos_assist.routers.sop",
 })
-ROUTER_PACKAGES = ("kalos.api.",)  # target home of every router (REORG_PLAN 2.1)
+ROUTER_PACKAGES = ("kalos.api.", "kalos_assist.routers.")  # target home of every router (REORG_PLAN 2.1)
 # Router modules by naming convention, so a branch adding `kalos/portal/history_api.py`
-# needs no edit here: kalos.portal.*_api / *_routes and kalos.assist.*routes.
-ROUTER_PATTERN = re.compile(r"kalos\.portal\.\w+_(api|routes)|kalos\.assist\.\w*routes")
+# needs no edit here: kalos.portal.*_api / *_routes and kalos_assist.routers.*.
+ROUTER_PATTERN = re.compile(r"kalos\.portal\.\w+_(api|routes)|kalos_assist\.routers\.\w+")
 
 
 def _script() -> ModuleType:

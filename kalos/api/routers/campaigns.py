@@ -51,6 +51,7 @@ from kalos.api.auth import (
     require_scope,
 )
 from kalos.api.governance import QuotaExceededError, TenantGovernance
+from kalos.api.optional_assist import after_write as _assist_after_write
 from kalos.api.routers.campaign_routes import (
     _reanalyze,
     _StartBody,
@@ -58,7 +59,6 @@ from kalos.api.routers.campaign_routes import (
     campaign_not_found_response,
     campaign_view,
 )
-from kalos.assist.hooks import after_write as _assist_after_write
 from kalos.campaigns.campaign import (
     CampaignError,
     CampaignNotFound,

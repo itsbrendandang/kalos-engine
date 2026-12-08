@@ -2,7 +2,7 @@
   {
     "method": "POST",
     "path": "/api/assist/ask",
-    "module": "kalos.api.routers.assist",
+    "module": "kalos_assist.routers.assist",
     "endpoint": "assist_ask",
     "scopes": [
       "read"
@@ -15,7 +15,7 @@
   {
     "method": "POST",
     "path": "/api/assist/index/rebuild",
-    "module": "kalos.api.routers.assist",
+    "module": "kalos_assist.routers.assist",
     "endpoint": "assist_index_rebuild",
     "scopes": [
       "write"
@@ -28,7 +28,7 @@
   {
     "method": "GET",
     "path": "/api/assist/index/status",
-    "module": "kalos.api.routers.assist",
+    "module": "kalos_assist.routers.assist",
     "endpoint": "assist_index_status",
     "scopes": [
       "read"
@@ -41,7 +41,7 @@
   {
     "method": "GET",
     "path": "/api/assist/next",
-    "module": "kalos.api.routers.assist",
+    "module": "kalos_assist.routers.assist",
     "endpoint": "assist_next",
     "scopes": [
       "read"
@@ -54,7 +54,7 @@
   {
     "method": "POST",
     "path": "/api/assist/review",
-    "module": "kalos.api.routers.assist",
+    "module": "kalos_assist.routers.assist",
     "endpoint": "assist_review",
     "scopes": [
       "read"
@@ -67,7 +67,7 @@
   {
     "method": "GET",
     "path": "/api/assist/review/roles",
-    "module": "kalos.api.routers.assist",
+    "module": "kalos_assist.routers.assist",
     "endpoint": "assist_review_roles",
     "scopes": [
       "read"
@@ -80,7 +80,7 @@
   {
     "method": "GET",
     "path": "/api/assist/sop",
-    "module": "kalos.api.routers.sop",
+    "module": "kalos_assist.routers.sop",
     "endpoint": "list_sops",
     "scopes": [
       "read"
@@ -93,7 +93,7 @@
   {
     "method": "POST",
     "path": "/api/assist/sop/draft",
-    "module": "kalos.api.routers.sop",
+    "module": "kalos_assist.routers.sop",
     "endpoint": "draft_sop",
     "scopes": [
       "write"
@@ -106,7 +106,7 @@
   {
     "method": "GET",
     "path": "/api/assist/sop/{draft_id}",
-    "module": "kalos.api.routers.sop",
+    "module": "kalos_assist.routers.sop",
     "endpoint": "get_sop",
     "scopes": [
       "read"
@@ -119,7 +119,7 @@
   {
     "method": "GET",
     "path": "/api/assist/sop/{draft_id}/export",
-    "module": "kalos.api.routers.sop",
+    "module": "kalos_assist.routers.sop",
     "endpoint": "export_sop",
     "scopes": [
       "read"
@@ -132,7 +132,7 @@
   {
     "method": "POST",
     "path": "/api/assist/sop/{draft_id}/fill",
-    "module": "kalos.api.routers.sop",
+    "module": "kalos_assist.routers.sop",
     "endpoint": "fill_sop",
     "scopes": [
       "write"
@@ -145,7 +145,7 @@
   {
     "method": "POST",
     "path": "/api/assist/sop/{draft_id}/revise",
-    "module": "kalos.api.routers.sop",
+    "module": "kalos_assist.routers.sop",
     "endpoint": "revise_sop",
     "scopes": [
       "write"
@@ -606,7 +606,7 @@
   {
     "method": "GET",
     "path": "/api/campaigns/{campaign_id}/search",
-    "module": "kalos.api.routers.assist",
+    "module": "kalos_assist.routers.assist",
     "endpoint": "campaign_search",
     "scopes": [
       "read"
@@ -645,7 +645,7 @@
   {
     "method": "POST",
     "path": "/api/campaigns/{campaign_id}/setup/suggestions",
-    "module": "kalos.api.routers.assist",
+    "module": "kalos_assist.routers.assist",
     "endpoint": "setup_suggestions",
     "scopes": [
       "read"

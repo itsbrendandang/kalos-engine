@@ -11,11 +11,11 @@ from typing import Any
 
 import pandas as pd
 import pytest
+from kalos_assist.chat import ask, build_prompt, check_answer
+from kalos_assist.index import Chunk, Hit
+from kalos_assist.llm import ModelUnavailable, OllamaChat, cascade_for
+from kalos_assist.tasks import classify_intent, plain_wording, short_label
 
-from kalos.assist.chat import ask, build_prompt, check_answer
-from kalos.assist.index import Chunk, Hit
-from kalos.assist.llm import ModelUnavailable, OllamaChat, cascade_for
-from kalos.assist.tasks import classify_intent, plain_wording, short_label
 from kalos.providers import cascade as cascade_module
 from kalos.providers.cascade import (
     DEFAULT_FAST_MODEL,
@@ -231,7 +231,7 @@ def test_ask_reports_the_provider_path_and_the_checks():
 def test_ask_never_shows_a_failed_answer_and_says_it_fell_back():
     quality = Fake("q", "The titer will be 9.9 [S1].")
     out = ask("what went with titer?", _hits(), GUIDE, Cascade(None, quality))
-    from kalos.assist.guide import guide_text
+    from kalos_assist.guide import guide_text
 
     assert out["abstained"] is True and out["answer"] == guide_text(GUIDE)
     assert out["provider_path"] == "quality>offline" and out["offline_fallback"] is True
@@ -246,10 +246,10 @@ def test_ask_raises_when_no_model_answered_at_all():
 def test_ask_route_returns_provider_path(tmp_path, monkeypatch):
     pytest.importorskip("fastapi")
     from fastapi.testclient import TestClient
+    from kalos_assist.llm import get_chat_model
 
     from kalos.api import app as portal_module
     from kalos.api.app import app
-    from kalos.assist.llm import get_chat_model
     from kalos.campaigns import campaign as campaign_module
     from kalos.campaigns.campaign import CampaignStore, get_campaign_store
 

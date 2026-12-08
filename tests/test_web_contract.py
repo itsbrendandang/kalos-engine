@@ -308,7 +308,7 @@ def test_clone_fields_and_routes_the_web_renders() -> None:
 def test_review_contract(assist_env, monkeypatch):  # noqa: F811 - imported pytest fixture
     client, _, _ = assist_env
     monkeypatch.setenv("KALOS_ASSIST_ASK_PER_MINUTE", "0")
-    monkeypatch.setattr("kalos.api.routers.assist.AssistIndex.search", lambda *a, **kw: [])
+    monkeypatch.setattr("kalos_assist.routers.assist.AssistIndex.search", lambda *a, **kw: [])
     response = client.post("/api/assist/review", headers=H("a-read"), json={})
     assert response.status_code == 200
     body = response.json()

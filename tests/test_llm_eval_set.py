@@ -27,7 +27,7 @@ def test_every_expected_answer_is_in_the_fixture_records():
 
 
 def test_sheets_score_only_real_columns_with_known_roles():
-    from kalos.assist.setup_suggest import ROLES
+    from kalos_assist.setup_suggest import ROLES
 
     norm_roles = {"target", "feature", "group", "identity", "freetext", "metadata"}
     names = set()

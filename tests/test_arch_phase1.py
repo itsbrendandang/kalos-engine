@@ -3,7 +3,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from kalos.assist import hooks
+from kalos_assist import hooks
+
 from kalos.campaigns.campaign import CampaignStore
 from kalos.jobs import queue as jobs
 from kalos.jobs import worker as job_worker
@@ -73,7 +74,7 @@ def test_job_runner_invokes_on_job_done_callback(tmp_path: Path) -> None:
 
 
 def test_after_job_clears_refusal_on_succeeded_analysis(tmp_path: Path) -> None:
-    from kalos.assist.state import latest_refusal, record_refusal
+    from kalos_assist.state import latest_refusal, record_refusal
 
     store = CampaignStore(tmp_path)
     cid = store.create_campaign(tenant="acme", name="c", created_by="tester")["id"]

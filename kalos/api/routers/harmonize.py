@@ -24,12 +24,12 @@ from kalos.analysis.pipeline import compute_upload_analysis, preflight_upload
 from kalos.analysis.setup_settings import SetupInvalid
 from kalos.api.auth import WRITE, Principal, require_scope
 from kalos.api.governance import QuotaExceededError, TenantGovernance
+from kalos.api.optional_assist import after_write as _assist_after_write
 from kalos.api.routers.campaign_routes import (
     campaign_error_response,
     campaign_not_found_response,
 )
 from kalos.api.routers.campaigns import _audit, _auth_method, _valid_campaign_id
-from kalos.assist.hooks import after_write as _assist_after_write
 from kalos.campaigns.campaign import CampaignError, CampaignStore, get_campaign_store
 from kalos.campaigns.campaign_settings import SettingTooLarge, check_setting
 from kalos.campaigns.publish import publish_upload_analysis

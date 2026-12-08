@@ -1,4 +1,4 @@
-"""Semantic search over a campaign (kalos.assist.semantic, GET /api/campaigns/{id}/search).
+"""Semantic search over a campaign (kalos_assist.semantic, GET /api/campaigns/{id}/search).
 
 No Ollama: the embedder is a deterministic fake, and the Ollama HTTP call is
 monkeypatched where the transport itself is tested."""
@@ -11,10 +11,10 @@ import re
 import numpy as np
 import pandas as pd
 import pytest
+from kalos_assist import ratelimit
+from kalos_assist import semantic as semantic_module
+from kalos_assist.semantic import EmbeddingCache, campaign_documents, search
 
-from kalos.assist import ratelimit
-from kalos.assist import semantic as semantic_module
-from kalos.assist.semantic import EmbeddingCache, campaign_documents, search
 from kalos.campaigns.campaign import CampaignStore
 
 

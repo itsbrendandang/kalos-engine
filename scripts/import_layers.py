@@ -81,7 +81,6 @@ PLACEMENT: dict[str, str] = {
     "kalos.campaigns": "campaigns",
     "kalos.records": "campaigns",
     "kalos.jobs": "jobs",
-    "kalos.assist": "assist",
     "kalos.api": "api",
     "kalos.portal": "api",  # minimal `python -m kalos.portal` delegator to kalos.api.__main__
     "kalos.bench": "bench",

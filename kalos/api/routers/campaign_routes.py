@@ -23,7 +23,7 @@ from pydantic import Strict as _Strict
 
 from kalos.api.auth import READ, WRITE, Principal, require_scope
 from kalos.api.governance import QuotaExceededError, TenantGovernance
-from kalos.assist.hooks import after_write as _assist_after_write
+from kalos.api.optional_assist import after_write as _assist_after_write
 from kalos.campaigns.campaign import (
     CampaignArchived,
     CampaignConflict,

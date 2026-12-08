@@ -7,8 +7,8 @@ from types import SimpleNamespace
 
 import pandas as pd
 import pytest
+from kalos_assist.llm import AnthropicChat, ModelUnavailable, model_info
 
-from kalos.assist.llm import AnthropicChat, ModelUnavailable, model_info
 from kalos.config.paid import PaidCallsOff, no_paid_calls, refuse_paid
 from kalos.normalize.config import load_config
 from kalos.normalize.llm import propose_plan
