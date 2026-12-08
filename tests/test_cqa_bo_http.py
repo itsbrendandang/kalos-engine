@@ -235,8 +235,8 @@ def test_multiobjective_soft_cqa_and_direct_analyze_params(tmp_path) -> None:
         df,
         target="titer_g_l",
         cqa_constraints=[{"column": "HMW_pct", "upper": 5.0, "hard": True}],
-        calibration_mode="shift_weighted",
+        calibration_mode="selection_aware",
         cache_dir=tmp_path,
     )
     assert res_direct["cqa_constraints"][0]["column"] == "HMW_pct"
-    assert res_direct["interval_method"]["method_by_level"]["0.9"] == "conformal_shift_weighted"
+    assert res_direct["interval_method"]["method_by_level"]["0.9"] == "conformal_selection_aware"

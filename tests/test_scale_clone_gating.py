@@ -124,18 +124,20 @@ def test_categorical_clone_supported_in_transfer_and_logo():
     test = df[df["scale_L"] == 50.0].copy()
     proc_cols = ["clone", "ph_setpoint", "temperature_C"]
 
-    for cand in ("v0", "multi_scale_gp"):
-        model = ScaleUpTransferModel(proc_cols, "titer_g_per_L", candidate=cand)
-        model.fit(train)
-        mean, std = model.predict(test)
-        assert mean.shape == (len(test),)
-        assert std.shape == (len(test),)
-        assert np.isfinite(mean).all()
-        assert np.all(std > 0)
+    model = ScaleUpTransferModel(proc_cols, "titer_g_per_L", candidate="v0")
+    model.fit(train)
+    mean, std = model.predict(test)
+    assert mean.shape == (len(test),)
+    assert std.shape == (len(test),)
+    assert np.isfinite(mean).all()
+    assert np.all(std > 0)
 
-        rep = leave_one_scale_out_report(df, "titer_g_per_L", proc_cols, candidate=cand)
-        assert np.isfinite(rep["overall"]["mae"])
-        assert rep["overall"]["n"] == len(df)
+    rep = leave_one_scale_out_report(df, "titer_g_per_L", proc_cols, candidate="v0")
+    assert np.isfinite(rep["overall"]["mae"])
+    assert rep["overall"]["n"] == len(df)
+
+    with pytest.raises(ValueError, match="candidate must be 'v0'"):
+        ScaleUpTransferModel(proc_cols, "titer_g_per_L", candidate="multi_scale_gp")
 
 
 def test_scale_readout_endpoints_accept_categorical_clone(client_env):
@@ -182,16 +184,15 @@ def test_scale_readout_endpoints_accept_categorical_clone(client_env):
     assert r_html.status_code == 200, r_html.text
     assert "Clone_A" in r_html.text
 
-    # Selectable candidate `multi_scale_gp` via query param works cleanly.
-    r_msgp = tc.post(
+    # Unsupported legacy candidates are rejected cleanly with 422.
+    r_bad = tc.post(
         "/api/scale/readout.json?candidate=multi_scale_gp",
         headers=_headers(),
         data={"target": target_json},
         files={"file": ("cho_runs.csv", csv_bytes, "text/csv")},
     )
-    assert r_msgp.status_code == 200, r_msgp.text
-    assert r_msgp.json()["provenance"]["candidate"] == "multi_scale_gp"
-    assert isinstance(r_msgp.json()["prediction"], float)
+    assert r_bad.status_code == 422, r_bad.text
+    assert r_bad.json()["code"] == "invalid_target"
 
 
 def test_unseen_clone_in_target_warns_instead_of_crashing(client_env):

@@ -8,12 +8,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from kalos.config.env import ConfigError
-from kalos.config.settings import check_env_settings, job_backend_setting
-from kalos.core.mechanistic import HybridSurrogate
 from kalos.core.model_cache import SurrogateCache
 from kalos.core.surrogate import Surrogate
-from kalos.jobs.pg_queue import PostgresJobQueue, job_queue_from_env
 from kalos.storage.audit_chain import GENESIS_HASH
 from kalos.storage.blob_store import MemoryBlobStore
 from kalos.storage.campaign_repo import verify_tenant_audit_chain
@@ -262,64 +258,3 @@ def test_surrogate_cache_backed_by_memory_blob_store(tmp_path):
     # Tenant isolation: another tenant cannot see acme's cached surrogate.
     cache_globex = SurrogateCache(unused_dir, blob_store=blobs, tenant="globex")
     assert cache_globex.get(X, y, bounds=bounds, restarts=1, restart_seed=0) is None
-
-
-# --- 4. job_backend_setting() + job_queue_from_env() ------------------------ #
-
-
-def test_job_backend_setting_and_job_queue_from_env(monkeypatch):
-    monkeypatch.delenv("KALOS_JOB_BACKEND", raising=False)
-    assert job_backend_setting() == "sqlite"
-    assert job_queue_from_env() is None
-    check_env_settings()
-
-    monkeypatch.setenv("KALOS_JOB_BACKEND", "postgres")
-    assert job_backend_setting() == "postgres"
-    check_env_settings()
-
-    with pytest.raises(ValueError, match="conn_factory"):
-        job_queue_from_env()
-
-    q = job_queue_from_env(conn_factory=lambda: None)
-    assert isinstance(q, PostgresJobQueue)
-
-    monkeypatch.setenv("KALOS_JOB_BACKEND", "redis")
-    with pytest.raises(ConfigError):
-        job_backend_setting()
-    with pytest.raises(ConfigError):
-        check_env_settings()
-
-
-# --- 5. HybridSurrogate non-zero NaN fallback ------------------------------- #
-
-
-def test_hybrid_surrogate_nan_fallback_avoids_zero_cliff():
-    def mech_with_failure(X: np.ndarray) -> np.ndarray:
-        Xa = np.atleast_2d(np.asarray(X, float))
-        # Valid region has mechanistic baseline ~100.0; x0 > 0.85 fails (NaN).
-        out = 100.0 + 5.0 * Xa[:, 0]
-        out[Xa[:, 0] > 0.85] = np.nan
-        return out
-
-    X = np.linspace(0.0, 0.9, 10).reshape(-1, 1)  # last point (0.9) fails ODE -> NaN
-    y = 100.0 + 5.0 * X[:, 0]
-    bounds = np.array([[0.0], [1.0]])
-
-    hybrid = HybridSurrogate(mech_with_failure).fit(X, y, bounds=bounds)
-    assert hybrid.nan_fallback_count == 1
-    assert hybrid.fit_diagnostics["nan_fallback_count"] == 1
-    assert hybrid._mech_fallback > 95.0  # median of valid ~102.0, not 0.0
-
-    # Predict at a failing point: must stay near ~100 instead of cliffing to ~0.
-    mean_fail, sd_fail = hybrid.predict(np.array([[0.95]]))
-    assert np.isfinite(mean_fail[0]) and np.isfinite(sd_fail[0])
-    assert mean_fail[0] > 90.0
-    assert hybrid.nan_fallback_count == 2
-    assert hybrid.fit_diagnostics["nan_fallback_count"] == 2
-
-    # When ALL mechanistic outputs are non-finite, fallback cleanly degrades to 0.0.
-    hybrid_all_nan = HybridSurrogate(lambda X: np.full(len(np.atleast_2d(X)), np.nan)).fit(
-        X, y, bounds=bounds
-    )
-    assert hybrid_all_nan._mech_fallback == 0.0
-    assert hybrid_all_nan.nan_fallback_count == len(X)

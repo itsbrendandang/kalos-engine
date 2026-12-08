@@ -23,13 +23,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from .candidates import (
-        DEFAULT_FIDELITY_FEATURE,
-        DEFAULT_PHYSICS_MEAN_FEATURES,
-        MultiFidelitySurrogate,
-        PhysicsMeanSurrogate,
-        ScaleCandidateModel,
-    )
     from .evaluation import leave_one_scale_out_report
     from .features import (
         DEFAULT_GEOMETRY,
@@ -55,11 +48,6 @@ if TYPE_CHECKING:
     )
 
 _EXPORTS: dict[str, tuple[str, str]] = {
-    "DEFAULT_FIDELITY_FEATURE": (".candidates", "DEFAULT_FIDELITY_FEATURE"),
-    "DEFAULT_PHYSICS_MEAN_FEATURES": (".candidates", "DEFAULT_PHYSICS_MEAN_FEATURES"),
-    "MultiFidelitySurrogate": (".candidates", "MultiFidelitySurrogate"),
-    "PhysicsMeanSurrogate": (".candidates", "PhysicsMeanSurrogate"),
-    "ScaleCandidateModel": (".candidates", "ScaleCandidateModel"),
     "leave_one_scale_out_report": (".evaluation", "leave_one_scale_out_report"),
     "DEFAULT_GEOMETRY": (".features", "DEFAULT_GEOMETRY"),
     "DEFAULT_POWER_NUMBER": (".features", "DEFAULT_POWER_NUMBER"),
@@ -95,18 +83,13 @@ def __getattr__(name: str) -> Any:
     return val
 
 __all__ = [
-    "DEFAULT_FIDELITY_FEATURE",
     "DEFAULT_GEOMETRY",
-    "DEFAULT_PHYSICS_MEAN_FEATURES",
     "DEFAULT_POWER_NUMBER",
     "DEFAULT_SCALE_FEATURE_CONFIG",
     "DEFAULT_VANT_RIET",
     "PHYSICS_FEATURE_COLUMNS",
     "GeometryAssumptions",
-    "MultiFidelitySurrogate",
-    "PhysicsMeanSurrogate",
     "PowerNumberAssumption",
-    "ScaleCandidateModel",
     "ScaleFeatureConfig",
     "ScaleUpTransferModel",
     "VantRietParams",

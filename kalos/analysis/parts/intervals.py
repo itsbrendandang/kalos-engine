@@ -72,11 +72,8 @@ EI_DESCRIPTION = (
 )
 QUANTILE_LEVELS = (0.05, 0.25, 0.5, 0.75, 0.95)
 CALIBRATED_ON_SELECTED = "grouped_cv_oof_top_ranked"
-METHOD_SHIFT_WEIGHTED = "conformal_shift_weighted"
-CALIBRATED_ON_SHIFT_WEIGHTED = "grouped_cv_oof_shift_weighted"
-BASIS_SHIFT_WEIGHTED = "shift_weighted_conformal"
 CALIBRATION_MODE_VAR = "KALOS_CALIBRATION_MODE"
-CALIBRATION_MODES = ("selection_aware", "shift_weighted")
+CALIBRATION_MODES = ("selection_aware",)
 
 # How `sigma_pred` at a proposal was obtained (reported in `interval_method`).
 SIGMA_FITTED_NOISE = "surrogate_fitted_noise"
@@ -84,7 +81,7 @@ SIGMA_ASSAY_FLOOR = "latent_plus_assay_noise_floor"
 
 
 def calibration_mode_setting(mode: str | None = None) -> str:
-    """Resolve calibration mode (`selection_aware` default, or `shift_weighted`)."""
+    """Resolve calibration mode (`selection_aware`)."""
     if mode is None:
         from kalos.config.settings import (
             calibration_mode_setting as _env_calibration_mode,
@@ -94,8 +91,6 @@ def calibration_mode_setting(mode: str | None = None) -> str:
     norm = str(mode).strip().lower()
     if not norm:
         return "selection_aware"
-    if norm == "shift_conformal":
-        norm = "shift_weighted"
     if norm not in CALIBRATION_MODES:
         raise ValueError(
             f"{CALIBRATION_MODE_VAR} must be one of {CALIBRATION_MODES}, got {mode!r}"
@@ -269,94 +264,6 @@ def calibrate_selection_aware(oof_repeats, levels: Sequence[float], *, maximize:
             "n_selected": n_sel, "n_pooled": n_pool, "levels": out_levels}
 
 
-def calibrate_shift_weighted(
-    oof_actual,
-    oof_pred,
-    oof_std,
-    levels: Sequence[float],
-    *,
-    X_cal: Any = None,
-    X_proposals: Any = None,
-    maximize: bool = True,
-    beta: float = 1.0,
-    w_min: float = 0.1,
-    w_max: float = 10.0,
-    min_n_eff: float = 8.0,
-    sigma_floor_quantile: float = 0.60,
-) -> dict[str, Any]:
-    """Calibrate Tibshirani + rank-tilted shift-weighted conformal bands on OOF data."""
-    from kalos.core.frontier.shift_conformal import ShiftWeightedConformal
-
-    eff_beta = float(beta) if maximize else -float(beta)
-    swc = ShiftWeightedConformal(
-        beta=eff_beta, w_min=float(w_min), w_max=float(w_max), min_n_eff=float(min_n_eff)
-    )
-    xc_use = X_cal
-    xp_use = X_proposals
-    if xc_use is not None and xp_use is not None:
-        xc_arr = np.asarray(xc_use, dtype=float)
-        xp_arr = np.asarray(xp_use, dtype=float)
-        actual_arr = np.asarray(oof_actual, dtype=float).reshape(-1)
-        if (
-            xc_arr.ndim != 2
-            or xp_arr.ndim != 2
-            or xc_arr.shape[0] != actual_arr.size
-            or xp_arr.shape[0] < 1
-            or xc_arr.shape[1] != xp_arr.shape[1]
-            or not (np.isfinite(xc_arr).all() and np.isfinite(xp_arr).all())
-        ):
-            xc_use = None
-            xp_use = None
-    else:
-        xc_use = None
-        xp_use = None
-
-    cal_res = swc.calibrate(
-        oof_actual,
-        oof_pred,
-        oof_std,
-        X_cal=xc_use,
-        X_proposals=xp_use,
-        levels=levels,
-        sigma_floor_quantile=sigma_floor_quantile,
-    )
-    out_levels: list[dict[str, Any]] = []
-    for lv in cal_res.get("levels", []):
-        entry: dict[str, Any] = {
-            "coverage": _r(lv["coverage"]),
-            "available": bool(lv.get("available", False)),
-            "n_calibration": int(lv.get("n_calibration", cal_res.get("n_calibration", 0))),
-            "n_eff": _r(lv.get("n_eff", cal_res.get("n_eff", 0.0)), 3),
-        }
-        if lv.get("q_ref") is not None:
-            entry["q_ref"] = _r(lv["q_ref"])
-        if lv.get("p_new_ref") is not None:
-            entry["p_new_ref"] = _r(lv["p_new_ref"])
-        if not entry["available"]:
-            entry["code"] = lv.get("code")
-            entry["reason"] = lv.get("reason")
-        out_levels.append(entry)
-
-    sigma_floor = cal_res.get("sigma_floor")
-    return {
-        "method": METHOD_SHIFT_WEIGHTED,
-        "ok": bool(cal_res.get("ok", False)),
-        "available": bool(cal_res.get("available", False)),
-        "code": cal_res.get("code"),
-        "reason": cal_res.get("reason"),
-        "n_calibration": int(cal_res.get("n_calibration", 0)),
-        "n_eff": _r(cal_res.get("n_eff", 0.0), 3),
-        "sigma_floor_quantile": float(sigma_floor_quantile),
-        "sigma_floor": None if sigma_floor is None else _r(float(sigma_floor)),
-        "beta": float(eff_beta),
-        "has_density_ratio": bool(cal_res.get("density_model") is not None),
-        "levels": out_levels,
-        "_swc": swc,
-        "_cal_result": cal_res,
-        "_floor": float("nan") if sigma_floor is None else float(sigma_floor),
-    }
-
-
 def proposal_predictive_std(
     surrogate: Any, batch, latent_std, assay_noise_var: float | None = None,
 ) -> tuple[np.ndarray, str]:
@@ -407,8 +314,6 @@ def proposal_interval_fields(
     mean, latent_std, predictive_std, calibration: Mapping[str, Any], levels: Sequence[float],
     incumbent: float, incumbent_basis: str, *, maximize: bool = True,
     selection: Mapping[str, Any] | None = None,
-    shift_weighted: Mapping[str, Any] | None = None,
-    pred_X: Any = None,
 ) -> list[dict]:
     """Additive per-proposal fields (one dict per proposal, merged by `_annotate`):
     `predictive_std`, `intervals`, `gp_intervals`, `quantiles`,
@@ -424,23 +329,6 @@ def proposal_interval_fields(
     caveats = {}
     sel_levels = {float(lv["coverage"]): lv for lv in (selection or {}).get("levels", [])}
     sel_floor = float((selection or {}).get("_floor", float("nan")))
-    sw_by_cov: dict[float, dict[str, Any]] = {}
-    if shift_weighted is not None and shift_weighted.get("_swc") is not None and len(mu) > 0:
-        swc = shift_weighted["_swc"]
-        cal_res = shift_weighted["_cal_result"]
-        px_use = pred_X
-        if px_use is not None and cal_res.get("density_model") is not None:
-            px_arr = np.asarray(px_use, dtype=float)
-            n_feat = int(cal_res["density_model"]["n_features"])
-            if px_arr.shape != (len(mu), n_feat) or not np.isfinite(px_arr).all():
-                px_use = None
-        else:
-            px_use = None
-        for c in cal_levels:
-            cov = float(c["coverage"])
-            sw_by_cov[cov] = swc.interval(
-                mu, pre, pred_X=px_use, cal_result=cal_res, coverage=cov
-            )
     for c in cal_levels:
         for meth in (METHOD_CONFORMAL, METHOD_SELECTION_AWARE):
             cav = proposal_caveat(meth, float(c["coverage"]))
@@ -458,40 +346,8 @@ def proposal_interval_fields(
         ivs: list[dict] = []
         for c in cal_levels:
             cov = float(c["coverage"])
-            sw = sw_by_cov.get(cov)
-            if sw is not None and sp_ok:
-                sw_avail = bool(np.asarray(sw["available"])[i])
-                if sw_avail:
-                    lo_i = float(np.asarray(sw["lo"])[i])
-                    hi_i = float(np.asarray(sw["hi"])[i])
-                    q_i = float(np.asarray(sw["q"])[i])
-                    p_new_i = float(np.asarray(sw["p_new"])[i])
-                    w_new_i = float(np.asarray(sw["w_new"])[i])
-                    sig_used_i = float(np.asarray(sw["sigma_used"])[i])
-                    sw_cav = {
-                        "code": BASIS_SHIFT_WEIGHTED,
-                        "message": (
-                            f"Based on held-out runs: this {int(round(cov * 100))}% range uses "
-                            "shift-weighted conformal calibration (selection tilt and covariate "
-                            "density ratio) to tighten selection-aware bounds without a 90th-pct floor."
-                        ),
-                        "coverage_at_proposals_estimate": None,
-                    }
-                    ivs.append({
-                        "coverage": c["coverage"], "method": METHOD_SHIFT_WEIGHTED,
-                        "calibrated_on": CALIBRATED_ON_SHIFT_WEIGHTED,
-                        "n_calibration": int(shift_weighted.get("n_calibration", 0)) if shift_weighted else 0,
-                        "n_eff": float(sw.get("n_eff", 0.0)),
-                        "coverage_basis": BASIS_SHIFT_WEIGHTED,
-                        "caveat": sw_cav,
-                        "available": True, "lo": _r(lo_i), "hi": _r(hi_i),
-                        "q_weighted": _r(q_i), "p_new": _r(p_new_i), "w_new": _r(w_new_i),
-                        "sigma_floor": shift_weighted.get("sigma_floor") if shift_weighted else None,
-                        "sigma_used": _r(sig_used_i),
-                    })
-                    continue
             sl = sel_levels.get(cov)
-            if sw is None and sl is not None and sl.get("available") and sp_ok and np.isfinite(sel_floor):
+            if sl is not None and sl.get("available") and sp_ok and np.isfinite(sel_floor):
                 # F15: the selection-aware band (see `calibrate_selection_aware`).
                 half = float(sl["_q"]) * max(sp, sel_floor)
                 ivs.append({
@@ -519,14 +375,7 @@ def proposal_interval_fields(
                 half = float(c["_q"]) * sp
                 ivs.append({**base, "available": True, "lo": _r(m - half), "hi": _r(m + half),
                             "q_norm": c["q_norm"], "empirical_oof_coverage": c["empirical_oof_coverage"]})
-            if sw is not None:
-                sw_codes = sw.get("codes") or []
-                sw_code = sw_codes[i] if i < len(sw_codes) and sw_codes[i] else "shift_weighted_unavailable"
-                ivs[-1]["shift_weighted_unavailable"] = {
-                    "code": sw_code,
-                    "reason": (shift_weighted or {}).get("reason") or f"shift-weighted conformal refused ({sw_code})",
-                }
-            elif sl is not None:
+            if sl is not None:
                 ivs[-1]["selection_aware_unavailable"] = {
                     "code": sl.get("code", "degenerate_proposal_sigma"),
                     "reason": sl.get("reason", "the predictive sd at this proposal is non-finite or zero"),
@@ -567,18 +416,13 @@ def proposal_interval_fields(
 
 def interval_method_summary(
     calibration: Mapping[str, Any], sigma_source: str, selection: Mapping[str, Any] | None = None,
-    shift_weighted: Mapping[str, Any] | None = None,
 ) -> dict:
     """Top-level `interval_method`: how `proposals[].intervals` were built, per
     level, plus what the GP-based fields are. Internal keys are stripped."""
     levels = [{k: v for k, v in lv.items() if not k.startswith("_")} for lv in calibration.get("levels", [])]
     sel_levels = {float(lv["coverage"]): lv for lv in (selection or {}).get("levels", [])}
-    sw_levels = {float(lv["coverage"]): lv for lv in (shift_weighted or {}).get("levels", [])}
 
     def used(cov: float) -> str:
-        if shift_weighted is not None:
-            sw_lv = sw_levels.get(cov)
-            return METHOD_SHIFT_WEIGHTED if sw_lv is not None and sw_lv.get("available") else METHOD_CONFORMAL
         lv = sel_levels.get(cov)
         return METHOD_SELECTION_AWARE if lv is not None and lv.get("available") else METHOD_CONFORMAL
 
@@ -595,9 +439,7 @@ def interval_method_summary(
             "correlated; the coverage at proposals is measured in simulation and shipped with the band"
         ),
     }
-    if methods == {METHOD_SHIFT_WEIGHTED}:
-        top_method = METHOD_SHIFT_WEIGHTED
-    elif methods == {METHOD_SELECTION_AWARE}:
+    if methods == {METHOD_SELECTION_AWARE}:
         top_method = METHOD_SELECTION_AWARE
     elif methods == {METHOD_CONFORMAL}:
         top_method = METHOD_CONFORMAL
@@ -646,16 +488,6 @@ def interval_method_summary(
             "note": GP_NOTE,
         },
     }
-    if shift_weighted is not None:
-        out["shift_weighted"] = {
-            **{k: v for k, v in shift_weighted.items() if not k.startswith("_") and k != "levels"},
-            "levels": [
-                {k: v for k, v in lv.items() if not k.startswith("_")}
-                for lv in shift_weighted.get("levels", [])
-            ],
-            "score": "abs(y - mu_oof) / sigma_oof weighted by selection tilt * covariate density ratio",
-            "band": "pred +/- q_weighted * max(predictive_sd, sigma_floor)",
-        }
     return out
 
 
@@ -702,11 +534,9 @@ __all__ = [
     "CALIBRATION_MODES",
     "CALIBRATION_MODE_VAR",
     "METHOD_SELECTION_AWARE",
-    "METHOD_SHIFT_WEIGHTED",
     "band_from_summary",
     "calibrate_normalized",
     "calibrate_selection_aware",
-    "calibrate_shift_weighted",
     "calibration_mode_setting",
     "conformal_band_caveat", "expected_improvement", "interval_method_summary",
     "probability_of_improvement", "proposal_interval_fields", "proposal_predictive_std",

@@ -16,10 +16,8 @@ from kalos.api.auth import AUTH_JWT, AUTH_STATIC, READ, WRITE, Principal
 from kalos.api.governance import TenantGovernance
 from kalos.api.routers import campaign_routes
 from kalos.campaigns.campaign import CampaignStore, get_campaign_store
-from kalos.config.env import ConfigError
 from kalos.config.settings import (
     blob_store_setting,
-    check_env_settings,
     cors_config,
     feas_onehot_cat_setting,
     s3_bucket_setting,
@@ -117,15 +115,6 @@ def test_config_defaults_and_validation(monkeypatch: pytest.MonkeyPatch) -> None
 
     monkeypatch.setenv("KALOS_FEAS_ONEHOT_CAT", "0")
     assert feas_onehot_cat_setting() is False
-
-    # check_env_settings validates KALOS_FRONTIER_ENGINE.
-    monkeypatch.setenv("KALOS_FRONTIER_ENGINE", "1")
-    check_env_settings()
-
-    monkeypatch.setenv("KALOS_FRONTIER_ENGINE", "invalid_value")
-    with pytest.raises(ConfigError, match="KALOS_FRONTIER_ENGINE"):
-        check_env_settings()
-    monkeypatch.delenv("KALOS_FRONTIER_ENGINE", raising=False)
 
     # Centralized getters for blob store & tenant quotas.
     monkeypatch.setenv("KALOS_BLOB_STORE", "S3")

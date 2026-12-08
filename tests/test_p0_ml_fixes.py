@@ -2,12 +2,10 @@
 from __future__ import annotations
 
 import numpy as np
-import pandas as pd
 import pytest
 
 from kalos.core.evaluation import grouped_cv_report
 from kalos.core.feasibility import FeasibilityClassifier, feasibility_cv_report
-from kalos.core.frontier import WarpedSparseGP
 
 # --- 1. FeasibilityClassifier prior-odds calibration ------------------------- #
 
@@ -156,38 +154,7 @@ def test_propose_multiobjective_rejects_inequality_constraints_on_alternating_pa
         )
 
 
-# --- 3. WarpedSparseGP fixed-noise predictive std --------------------------- #
-
-
-@pytest.mark.parametrize("use_output_warp", [False, True])
-def test_warped_sparse_gp_fixed_noise_observation_std(use_output_warp: bool) -> None:
-    """Fitted with fixed assay noise, observation_noise=True includes that variance."""
-    rng = np.random.default_rng(31)
-    d = 2
-    n = 28
-    bounds = np.array([[0.0, 0.0], [1.0, 1.0]])
-    X = rng.uniform(0.0, 1.0, size=(n, d))
-    sigma_true = 0.6
-    noise_var = np.full(n, sigma_true**2, dtype=float)
-    y = 5.0 + 2.0 * np.sin(np.pi * X[:, 0]) + 1.5 * X[:, 1] + rng.normal(0.0, sigma_true, size=n)
-
-    gp = WarpedSparseGP(
-        use_input_warp=False, use_output_warp=use_output_warp, robust=False
-    ).fit(X, y, bounds, noise=noise_var, seed=31)
-
-    _, std_lat = gp.posterior(X[:6], observation_noise=False)
-    mean_obs, std_obs = gp.posterior(X[:6], observation_noise=True)
-    mean_cov, cov_obs = gp.posterior_cov(X[:6], observation_noise=True)
-
-    # Predictive std with observation noise must be strictly larger and reflect ~sigma_true
-    assert np.all(std_obs > std_lat + 0.15)
-    assert float(np.median(std_obs)) >= 0.75 * sigma_true
-    assert np.allclose(mean_obs, mean_cov, atol=1e-10)
-    assert np.allclose(cov_obs, cov_obs.T, atol=1e-12)
-    assert np.all(np.linalg.eigvalsh(cov_obs) >= -1e-10)
-
-
-# --- 4. KALOS_FRONTIER_ENGINE=1 CV-vs-proposal surrogate alignment ---------- #
+# --- 2. Grouped CV custom surrogate factory --------------------------------- #
 
 
 def test_grouped_cv_report_uses_custom_surrogate_factory() -> None:
@@ -226,50 +193,3 @@ def test_grouped_cv_report_uses_custom_surrogate_factory() -> None:
     )
     assert calls == 4
     assert rep["spearman"] > 0.95
-
-
-def test_analyze_frontier_engine_uses_warped_sparse_gp_for_cv(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """When KALOS_FRONTIER_ENGINE=1 is eligible, trust CV calibrates WarpedSparseGP."""
-    import kalos.core.evaluation as eval_mod
-    from kalos.portal.analysis import _analyze
-
-    rng = np.random.default_rng(42)
-    n = 18
-    x1 = rng.uniform(1.0, 10.0, size=n)
-    x2 = rng.uniform(6.0, 8.0, size=n)
-    y = 2.0 + 0.5 * x1 - 0.8 * (x2 - 7.0) ** 2 + rng.normal(0.0, 0.1, size=n)
-    df = pd.DataFrame({
-        "glucose": np.round(x1, 3),
-        "ph": np.round(x2, 3),
-        "titer": np.round(np.maximum(y, 0.2), 3),
-    })
-
-    seen_factories: list[object] = []
-    orig_cv = eval_mod.grouped_cv_report
-
-    def _spy_cv(*args, **kwargs):
-        seen_factories.append(kwargs.get("surrogate_factory"))
-        return orig_cv(*args, **kwargs)
-
-    monkeypatch.setattr(eval_mod, "grouped_cv_report", _spy_cv)
-
-    # Frontier enabled: CV must receive a WarpedSparseGP-backed factory
-    monkeypatch.setenv("KALOS_FRONTIER_ENGINE", "1")
-    out_f = _analyze(df, "titer")
-    assert out_f["model_diagnostics"]["surrogate_kind"] == "warped_sparse_gp"
-    assert seen_factories and seen_factories[0] is not None
-    probe = seen_factories[0]()
-    probe.fit(
-        np.column_stack([x1, x2]),
-        y,
-        bounds=np.array([[1.0, 6.0], [10.0, 8.0]]),
-    )
-    assert isinstance(probe._model, WarpedSparseGP)
-
-    # Default (frontier off): CV receives surrogate_factory=None
-    seen_factories.clear()
-    monkeypatch.delenv("KALOS_FRONTIER_ENGINE", raising=False)
-    _analyze(df, "titer")
-    assert seen_factories and all(f is None for f in seen_factories)

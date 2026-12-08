@@ -40,11 +40,6 @@ from kalos.analysis.parts.identifiers import (
     identifier_pattern,
     is_identifier_name,
 )
-from kalos.analysis.parts.intervals import (
-    calibrate_shift_weighted,
-    interval_method_summary,
-    proposal_interval_fields,
-)
 from kalos.analysis.parts.noise_blocks import (
     _alternative_scale_block,
     _noise_block,
@@ -60,7 +55,6 @@ from kalos.analysis.parts.policy import (
     DRIVER_TOP_K,
     GATE_MIN_N_INFEASIBLE,
     GROUP_MEAN_BASELINE_MIN_GROUPS,
-    INTERVAL_LEVELS,
     LOGO_MAX_GROUPS,
     RELIABILITY_SPEARMAN_FLOOR,
     validation_mode,
@@ -285,84 +279,8 @@ def _analyze_body(
             for entry in prep.unmodelable_censored_cells[:100]
         ]
 
-    if prop.censored_modeled > 0:
-        tobit_cal_note = (
-            "CV trust metrics and conformal intervals describe the standard GP on "
-            "uncensored rows, not the WarpedSparseGP Tobit posterior."
-        )
-        result["n"] = len(prep.y) + int(prop.censored_modeled)
-        result["n_censored_excluded"] = int(prep.n_censored_unmodelable)
-        result["n_censored_modeled"] = int(prop.censored_modeled)
-        if isinstance(result.get("data_drops"), dict):
-            result["data_drops"]["censored_rows_excluded"] = int(prep.n_censored_unmodelable)
-            result["data_drops"]["censored_rows_modeled"] = int(prop.censored_modeled)
-        result["censored_modeling"] = {
-            "modeled": True,
-            "surrogate": "warped_sparse_gp_tobit",
-            "n_censored_modeled": int(prop.censored_modeled),
-            "n_censored_excluded": int(prep.n_censored_unmodelable),
-            "calibration_basis": "uncensored_model_held_out",
-            "calibration_note": tobit_cal_note,
-        }
-        if isinstance(result.get("interval_method"), dict):
-            result["interval_method"]["coverage_basis"] = "uncensored_model_held_out"
-            result["interval_method"]["calibration_note"] = tobit_cal_note
-        for p_row in result.get("proposals") or []:
-            for iv in p_row.get("intervals") or []:
-                if isinstance(iv, dict) and iv.get("method") != "gp_posterior":
-                    iv["coverage_basis"] = "uncensored_model_held_out"
-        if isinstance(result.get("reliability"), dict):
-            result["reliability"]["cv_metric_basis"] = "uncensored_rows_standard_gp"
-            unmodeled = list(result["reliability"].get("unmodeled") or [])
-            note_unm = "tobit censored posterior uncertainty (intervals calibrated on uncensored standard GP)"
-            if note_unm not in unmodeled:
-                unmodeled.append(note_unm)
-            result["reliability"]["unmodeled"] = unmodeled
-        if isinstance(result.get("verdict"), dict):
-            result["verdict"]["calibration_basis"] = "uncensored_model_held_out"
-            result["verdict"]["calibration_note"] = tobit_cal_note
-
-    if prop.batch_gp_used and trust.batch_gp_info is not None:
-        batch_info = dict(trust.batch_gp_info)
-        if anonymize and isinstance(batch_info.get("batch_column"), str):
-            batch_info["batch_column"] = _alias(batch_info["batch_column"])
-        result["batch_modeling"] = batch_info
-        result["cv_metric_basis"] = batch_info.get("cv_metric_basis", "grouped_cv_spearman")
-        if "within_batch_spearman" in batch_info:
-            result["within_batch_spearman"] = batch_info["within_batch_spearman"]
-
     if prop.cqa_sobol_fill_ins > 0:
         result["cqa_sobol_fill_ins"] = int(prop.cqa_sobol_fill_ins)
-
-    if trust.calibration_mode == "shift_weighted":
-        shift_cal = calibrate_shift_weighted(
-            trust.oof_a,
-            trust.oof_p,
-            trust.oof_s,
-            INTERVAL_LEVELS,
-            X_cal=trust.oof_X_cal,
-            X_proposals=prop.batch,
-            maximize=not prep.minimize,
-        )
-        result["interval_method"] = interval_method_summary(
-            trust.interval_cal, prop.sigma_source, trust.selection_cal, shift_weighted=shift_cal
-        )
-        if result.get("proposals"):
-            sw_fields = proposal_interval_fields(
-                prop.p_mean,
-                prop.p_std,
-                prop.p_std_obs,
-                trust.interval_cal,
-                INTERVAL_LEVELS,
-                prop.incumbent,
-                "best_reproducible_mean" if prop.replicate_aware else "best_measured_single",
-                maximize=not prep.minimize,
-                selection=trust.selection_cal,
-                shift_weighted=shift_cal,
-                pred_X=prop.batch,
-            )
-            for row, sw_row in zip(result["proposals"], sw_fields):
-                row["intervals"] = sw_row["intervals"]
 
     non_legacy_cqas = [c for c in trust.cqa_surrogates if not c.get("_legacy")]
     if non_legacy_cqas:

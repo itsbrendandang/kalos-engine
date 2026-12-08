@@ -24,7 +24,6 @@ from kalos.analysis.run import _analyze
 from kalos.core.multiobjective import MultiObjectiveSurrogate, propose_multiobjective
 from kalos.core.optimize import propose_batch
 from kalos.core.surrogate import Surrogate
-from kalos.core.svgp import SparseVariationalSurrogate
 
 pytest.importorskip("torch")
 pytest.importorskip("botorch")
@@ -205,22 +204,6 @@ def test_optimize_propose_batch_deterministic_continuous_and_mixed():
     assert np.array_equal(m1, m2)
 
 
-def test_svgp_fit_deterministic():
-    rng = np.random.default_rng(10)
-    X = rng.random((40, 3))
-    y = np.sin(3.0 * X[:, 0]) + 0.5 * X[:, 1] - 0.3 * X[:, 2] + 0.05 * rng.standard_normal(40)
-    bounds = np.vstack([np.zeros(3), np.ones(3)])
-    X_test = rng.random((10, 3))
-
-    m1 = SparseVariationalSurrogate().fit(X, y, bounds=bounds, num_inducing=16, max_iter=20, seed=123)
-    m2 = SparseVariationalSurrogate().fit(X, y, bounds=bounds, num_inducing=16, max_iter=20, seed=123)
-    mean1, std1 = m1.posterior(X_test)
-    mean2, std2 = m2.posterior(X_test)
-    assert np.array_equal(mean1, mean2)
-    assert np.array_equal(std1, std2)
-    assert m1.fit_diagnostics["final_elbo"] == m2.fit_diagnostics["final_elbo"]
-
-
 def test_multiobjective_propose_deterministic():
     s, bounds = _fitted_multi(seed=5)
     a = propose_multiobjective(
@@ -253,18 +236,6 @@ def test_propose_batch_does_not_mutate_global_rng():
         lambda: propose_batch(
             s_mix, b_mix, q=2, num_restarts=4, raw_samples=32,
             cat_dims=[1], cat_cardinalities=[3], seed=55,
-        )
-    )
-
-
-def test_svgp_fit_does_not_mutate_global_rng():
-    rng = np.random.default_rng(11)
-    X = rng.random((32, 2))
-    y = -np.sum((X - 0.5) ** 2, axis=1)
-    bounds = np.vstack([np.zeros(2), np.ones(2)])
-    _assert_global_rng_unchanged(
-        lambda: SparseVariationalSurrogate().fit(
-            X, y, bounds=bounds, num_inducing=12, max_iter=15, seed=99
         )
     )
 

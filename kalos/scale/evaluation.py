@@ -63,25 +63,31 @@ claim that scale-dependent ranking is unlearnable in general.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from typing import TYPE_CHECKING, Any
+from typing import Any, Protocol
 
 import numpy as np
 import pandas as pd
-from numpy.typing import NDArray
+from numpy.typing import ArrayLike, NDArray
 from scipy.stats import spearmanr
 from sklearn.metrics import mean_absolute_error
 
 from kalos.core.replicates import noise_report
 
-if TYPE_CHECKING:
-    from .candidates import ScaleCandidateModel
 from .transfer import (
     DEFAULT_SCALE_FEATURE_CONFIG,
     ScaleFeatureConfig,
-    ScaleUpTransferModel,
     encode_feature_matrix,
-    make_scale_candidate,
 )
+
+
+class _ScaleModel(Protocol):
+    def fit(
+        self, X: ArrayLike, y: ArrayLike, *, bounds: ArrayLike, noise: ArrayLike | float | None = None
+    ) -> Any: ...
+
+    def posterior(
+        self, X: ArrayLike, *, observation_noise: bool = False
+    ) -> tuple[NDArray[np.float64], NDArray[np.float64]]: ...
 
 _MIN_SPEARMAN_N = 3
 # Below three points a rank correlation is not a measurement (matches
@@ -204,7 +210,7 @@ def leave_one_scale_out_report(
     *,
     config: ScaleFeatureConfig = DEFAULT_SCALE_FEATURE_CONFIG,
     bounds: NDArray[np.float64] | None = None,
-    model_factory: Callable[[list[str]], ScaleCandidateModel] | None = None,
+    model_factory: Callable[[list[str]], _ScaleModel] | None = None,
     model_label: str = "v0_surrogate",
     candidate: str = "v0",
     include_oof: bool = False,
@@ -212,16 +218,9 @@ def leave_one_scale_out_report(
 ) -> dict:
     """Leave-one-scale-out evaluation of the physics-feature GP against two
     naive baselines. See the module docstring for what each field means.
-
-    `candidate` (optional, default `"v0"`): selects a registered scale transfer
-    candidate (`"v0"`, `"physics_mean"`, `"multi_fidelity"`, `"multi_scale_gp"`)
-    when `model_factory` is omitted.
-
-    `model_factory` (optional): swaps which model is fit in every fold,
-    for comparing v0 (`kalos.core.surrogate.Surrogate`, the default when
-    `model_factory` is omitted and `candidate == "v0"`) against custom
-    candidates under this SAME harness.
     """
+    if candidate != "v0" and model_factory is None:
+        raise ValueError(f"candidate must be 'v0', got {candidate!r}")
     X, names, cat_dims, _cat_maps = encode_feature_matrix(df, process_columns, config)
     y = df[target_column].to_numpy(dtype=float)
     scale = df[config.scale_column].to_numpy(dtype=float)
@@ -286,10 +285,6 @@ def leave_one_scale_out_report(
             model = model_factory(names)
             model.fit(X[train_mask], y[train_mask], bounds=box)
             mean, _std = model.posterior(X[test_mask], observation_noise=True)
-        elif candidate != "v0":
-            cand = make_scale_candidate(candidate, names, cat_dims=cat_dims)
-            cand.fit(X[train_mask], y[train_mask], bounds=box)
-            mean, _std = cand.posterior(X[test_mask], observation_noise=True)
         else:
             surr = Surrogate()
             surr.fit(X[train_mask], y[train_mask], bounds=box, cat_dims=cat_dims or None)
@@ -474,103 +469,6 @@ def build_cho_multiscale_benchmark_fixture(
     }
 
 
-def run_cho_multiscale_benchmark(
-    *,
-    seed: int = 20261201,
-    n_target_seed_runs: int = 4,
-) -> dict[str, Any]:
-    """Compare `MultiScaleTransferGP` (`"multi_scale_gp"`) vs `"v0"` on the
-    synthetic CHO multi-scale benchmark fixture (HT 3 mL / 250 mL -> 2 L / 10 L / 50 L).
-
-    Evaluates:
-      1. Leave-one-scale-out cross-scale accuracy across all 5 scales.
-      2. Few-shot target-scale transfer (`0.003..10 L` + `n_target_seed_runs` at
-         `50 L` -> predicting held-out `50 L` verification batches with 90%
-         prediction intervals).
-    """
-    fixture = build_cho_multiscale_benchmark_fixture(seed=seed)
-    df = fixture["df"]
-    process_cols = fixture["process_columns"]
-    target_col = fixture["target_column"]
-
-    logo_v0 = leave_one_scale_out_report(
-        df, target_col, process_cols, candidate="v0", model_label="v0"
-    )
-    logo_msgp = leave_one_scale_out_report(
-        df, target_col, process_cols, candidate="multi_scale_gp", model_label="multi_scale_gp"
-    )
-
-    # Few-shot 50 L transfer split: all <=10 L runs + `n_target_seed_runs` from 50 L
-    # -> predict remaining held-out 50 L verification runs.
-    small_df = df[df["scale_L"] < 50.0].copy()
-    large_df = df[df["scale_L"] == 50.0].reset_index(drop=True)
-    rng = np.random.default_rng(seed + 1)
-    perm = rng.permutation(len(large_df))
-    seed_idx = perm[:n_target_seed_runs]
-    eval_idx = perm[n_target_seed_runs:]
-
-    train_df = pd.concat([small_df, large_df.iloc[seed_idx]], ignore_index=True)
-    test_df = large_df.iloc[eval_idx].reset_index(drop=True)
-
-    X_all, _names, _cat_dims, _cat_maps = encode_feature_matrix(df, process_cols)
-    wide_bounds = np.vstack([X_all.min(axis=0), X_all.max(axis=0)])
-
-    results_by_candidate: dict[str, dict[str, Any]] = {}
-    for cand in ("v0", "multi_scale_gp"):
-        model = ScaleUpTransferModel(process_cols, target_col, candidate=cand)
-        model.fit(train_df, bounds=wide_bounds)
-        mean, std = model.predict(test_df, observation_noise=True)
-        actual = test_df[target_col].to_numpy(dtype=float)
-        mae = float(mean_absolute_error(actual, mean))
-        rmse = float(np.sqrt(np.mean((actual - mean) ** 2)))
-        rho = _spearman(mean, actual)
-        z_90 = 1.6448536269514722
-        lo_90 = mean - z_90 * std
-        hi_90 = mean + z_90 * std
-        cov_90 = float(np.mean((actual >= lo_90) & (actual <= hi_90)))
-        results_by_candidate[cand] = {
-            "mae": mae,
-            "rmse": rmse,
-            "spearman": rho,
-            "coverage_90": cov_90,
-            "n_test": len(test_df),
-            "predictions": [
-                {
-                    "clone": str(row["clone"]),
-                    "ph_setpoint": float(row["ph_setpoint"]),
-                    "temperature_C": float(row["temperature_C"]),
-                    "scale_L": float(row["scale_L"]),
-                    "actual": float(act),
-                    "pred": float(m),
-                    "std": float(s),
-                    "lo_90": float(lo),
-                    "hi_90": float(hi),
-                }
-                for (_, row), act, m, s, lo, hi in zip(
-                    test_df.iterrows(), actual, mean, std, lo_90, hi_90, strict=True
-                )
-            ],
-        }
-
-    return {
-        "metadata": fixture["metadata"],
-        "icc": fixture["icc"],
-        "n_rows": len(df),
-        "scales_L": fixture["scales_L"],
-        "clones": fixture["clones"],
-        "logo": {
-            "v0": logo_v0,
-            "multi_scale_gp": logo_msgp,
-        },
-        "target_50L_transfer": results_by_candidate,
-    }
-
-
 __all__ = [
-    "CHO_BENCHMARK_CLONES",
-    "CHO_BENCHMARK_DISCLAIMER",
-    "CHO_BENCHMARK_SCALES_L",
-    "build_cho_multiscale_benchmark_fixture",
     "leave_one_scale_out_report",
-    "run_cho_multiscale_benchmark",
 ]

@@ -17,13 +17,9 @@ from kalos.config.settings import (
     calibration_mode_setting,
     check_env_settings,
     cv_workers_setting,
-    hierarchical_batch_gp_setting,
-    job_backend_setting,
     llm_provider_setting,
-    tobit_censored_setting,
 )
 from kalos.jobs import queue as jobs
-from kalos.jobs.pg_queue import PostgresJobQueue
 from kalos.portal.job_worker import run_job
 
 
@@ -33,10 +29,6 @@ def test_wave2_settings_env_contracts(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.delenv("KALOS_CALIBRATION_MODE", raising=False)
     assert calibration_mode_setting() == "selection_aware"
-    monkeypatch.setenv("KALOS_CALIBRATION_MODE", "shift_weighted")
-    assert calibration_mode_setting() == "shift_weighted"
-    monkeypatch.setenv("KALOS_CALIBRATION_MODE", "shift_conformal")
-    assert calibration_mode_setting() == "shift_weighted"
     check_env_settings()
 
     monkeypatch.setenv("KALOS_CALIBRATION_MODE", "bad_mode")
@@ -46,19 +38,6 @@ def test_wave2_settings_env_contracts(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setenv("KALOS_CV_WORKERS", "4")
     assert cv_workers_setting() == 4
-    monkeypatch.delenv("KALOS_HIERARCHICAL_BATCH_GP", raising=False)
-    monkeypatch.delenv("KALOS_TOBIT_CENSORED", raising=False)
-    assert hierarchical_batch_gp_setting() is False
-    assert tobit_censored_setting() is False
-    monkeypatch.setenv("KALOS_HIERARCHICAL_BATCH_GP", "1")
-    monkeypatch.setenv("KALOS_TOBIT_CENSORED", "1")
-    assert hierarchical_batch_gp_setting() is True
-    assert tobit_censored_setting() is True
-    check_env_settings()
-
-    monkeypatch.delenv("KALOS_JOB_BACKEND", raising=False)
-    monkeypatch.setenv("KALOS_JOB_QUEUE_BACKEND", "postgres")
-    assert job_backend_setting() == "postgres"
     check_env_settings()
 
 
@@ -86,7 +65,7 @@ def test_pipeline_forwards_cqa_setup_and_calibration_mode(tmp_path: Path) -> Non
         roles_json,
         setup={"goal": "maximize", "bounds": {"temp_c": {"lo": 33.0, "hi": 37.0}}},
         cqa_constraints=[{"column": "hmw_pct", "upper": 5.0, "hard": True}],
-        calibration_mode="shift_weighted",
+        calibration_mode="selection_aware",
     )
 
     seen: dict[str, Any] = {}
@@ -112,26 +91,16 @@ def test_pipeline_forwards_cqa_setup_and_calibration_mode(tmp_path: Path) -> Non
         analyze=partial_analyze,
         setup={"goal": "maximize", "bounds": {"temp_c": {"lo": 33.0, "hi": 37.0}}},
         cqa_constraints=[{"column": "hmw_pct", "upper": 5.0, "hard": True}],
-        calibration_mode="shift_weighted",
+        calibration_mode="selection_aware",
     )
     assert result["target"] == "titer_g_l"
     assert seen["kwargs"]["setup"]["goal"] == "maximize"
     assert seen["kwargs"]["setup"]["bounds"] == {"temp_c": {"lo": 33.0, "hi": 37.0}}
     assert seen["kwargs"]["cqa_constraints"] == [{"column": "hmw_pct", "upper": 5.0, "hard": True}]
-    assert seen["kwargs"]["calibration_mode"] == "shift_weighted"
+    assert seen["kwargs"]["calibration_mode"] == "selection_aware"
 
 
-def test_enqueue_harmonize_worker_and_create_job_queue(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.delenv("KALOS_JOB_BACKEND", raising=False)
-    monkeypatch.delenv("KALOS_JOB_QUEUE_BACKEND", raising=False)
-    assert jobs.create_job_queue() is None
-
-    monkeypatch.setenv("KALOS_JOB_BACKEND", "postgres")
-    pg_q = jobs.create_job_queue(conn_factory=lambda: None)
-    assert isinstance(pg_q, PostgresJobQueue)
-    monkeypatch.delenv("KALOS_JOB_BACKEND", raising=False)
+def test_enqueue_harmonize_worker(tmp_path: Path) -> None:
 
     store = CampaignStore(tmp_path)
     cid = store.create_campaign(tenant="acme", name="Harmonize Job", created_by="alice")["id"]

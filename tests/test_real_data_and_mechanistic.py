@@ -1,4 +1,4 @@
-"""Tests for the real-data validation module and the mechanistic bridge."""
+"""Tests for the real-data validation module."""
 from __future__ import annotations
 
 import json
@@ -21,12 +21,6 @@ from kalos.bench.real_data import (
     resolve_dataset_0,
     run_pool_bo,
     write_report,
-)
-from kalos.core.mechanistic import (
-    HybridSurrogate,
-    MechanisticModel,
-    ODEModel,
-    monod_example,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -93,49 +87,6 @@ def test_report_written_and_html_escaped(tmp_path):
     assert "</script><script>" not in html
     body = html.split("<script>const f=", 1)[1].rsplit(";Plotly", 1)[0]
     assert "<" not in body and json.loads(body)["data"]  # still valid JSON
-
-
-# ---- mechanistic bridge --------------------------------------------------
-
-def test_monod_example_is_mechanistic_model_and_monotone_in_substrate():
-    m = monod_example()
-    assert isinstance(m, MechanisticModel)
-    y = m.evaluate(np.array([[0.3, 0.5, 2.0], [0.3, 0.5, 10.0]]))
-    assert np.isfinite(y).all() and y[1] > y[0]
-
-
-def test_ode_failure_yields_nan_not_exception():
-    bad = ODEModel(lambda t, s, p: [np.inf], lambda x: x, lambda x: [1.0], lambda t, y: y[0, -1], 1.0)
-    assert np.isnan(bad.evaluate(np.array([[1.0]]))).all()
-    with pytest.raises(ValueError):
-        ODEModel(lambda t, s, p: [0], lambda x: x, lambda x: [1.0], lambda t, y: 0.0, 0.0)
-
-
-def test_hybrid_surrogate_fit_predict():
-    rng = np.random.default_rng(1)
-    lo, hi = np.array([0.1, 0.1, 1.0]), np.array([0.6, 1.0, 10.0])
-    X = lo + rng.uniform(size=(20, 3)) * (hi - lo)
-    mech = monod_example()
-    y = mech.evaluate(X) * 1.1 + rng.normal(0, 0.01, 20)  # mechanistic model is 10% off
-    h = HybridSurrogate(mech)
-    with pytest.raises(RuntimeError):
-        h.predict(X)
-    h.fit(X, y, bounds=np.vstack([lo, hi]))
-    mu, sd = h.predict(X)
-    assert mu.shape == sd.shape == (20,)
-    assert np.sqrt(np.mean((mu - y) ** 2)) < 0.5 * np.sqrt(np.mean((mech.evaluate(X) - y) ** 2))
-    with pytest.raises(TypeError):
-        HybridSurrogate(object())
-
-
-def test_hybrid_accepts_plain_callable_and_none():
-    rng = np.random.default_rng(2)
-    X = rng.uniform(size=(15, 2))
-    y = X.sum(1)
-    b = np.array([[0, 0], [1, 1]], float)
-    mu_c, _ = HybridSurrogate(lambda Z: np.atleast_2d(Z).sum(1)).fit(X, y, b).predict(X)
-    mu_n, _ = HybridSurrogate(None).fit(X, y, b).predict(X)
-    assert np.allclose(mu_c, y, atol=1e-2) and np.allclose(mu_n, y, atol=0.3)
 
 
 def test_compare_requires_five_seeds():
@@ -261,41 +212,6 @@ def test_indpensim_glob_ignores_directories(tmp_path, monkeypatch):
     monkeypatch.setenv("KALOS_MEDIA_DATA", str(tmp_path))
     monkeypatch.delenv("KALOS_INDPENSIM_PATH", raising=False)
     assert indpensim_path() is None
-
-
-# ---- mechanistic hardening -----------------------------------------------
-
-def _ode(rhs=None, params=None, y0=None, readout=None):
-    return ODEModel(
-        rhs or (lambda t, s, p: [-s[0]]),
-        params or (lambda x: x),
-        y0 or (lambda x: [1.0]),
-        readout or (lambda t, y: y[0, -1]),
-        1.0,
-    )
-
-
-@pytest.mark.parametrize("which", ["rhs", "params", "y0", "readout"])
-@pytest.mark.parametrize("exc", [RuntimeError, TypeError, IndexError, KeyError])
-def test_ode_callbacks_that_raise_yield_nan(which, exc):
-    def boom(*a, **k):
-        raise exc("x")
-
-    kw = {"rhs": dict(rhs=boom), "params": dict(params=boom), "y0": dict(y0=boom), "readout": dict(readout=boom)}[which]
-    assert np.isnan(_ode(**kw).evaluate(np.array([[1.0], [2.0]]))).all()
-
-
-def test_ode_nan_readout_is_nan_and_good_rows_survive():
-    ok = _ode(y0=lambda x: [x[0]], readout=lambda t, y: np.nan if y[0, 0] > 1.5 else y[0, -1])
-    out = ok.evaluate(np.array([[1.0], [2.0]]))
-    assert np.isfinite(out[0]) and np.isnan(out[1])
-
-
-@pytest.mark.parametrize("bad", [lambda X: 1.0, lambda X: np.zeros(3), lambda X: np.zeros((len(X), 1))])
-def test_hybrid_rejects_scalar_and_wrong_shape_output(bad):
-    X = np.random.default_rng(0).uniform(size=(8, 2))
-    with pytest.raises(ValueError, match="one value per row"):
-        HybridSurrogate(bad).fit(X, X.sum(1), np.array([[0, 0], [1, 1]], float))
 
 
 def _example_env(**extra: str) -> dict[str, str]:

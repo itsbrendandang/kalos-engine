@@ -90,7 +90,7 @@ def _refusal(check: str, detail: str) -> JSONResponse:
     )
 
 
-_ALLOWED_CANDIDATES = ("v0", "physics_mean", "multi_fidelity", "multi_scale_gp")
+_ALLOWED_CANDIDATES = ("v0",)
 
 
 def _parse_target(raw: str) -> tuple[TargetSpec, str, list[str], dict[str, float] | None]:

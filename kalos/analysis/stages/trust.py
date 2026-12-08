@@ -8,7 +8,6 @@ from __future__ import annotations
 import os
 import tempfile
 import threading
-from collections import defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -32,7 +31,6 @@ from kalos.analysis.parts.intervals import (
     calibration_mode_setting,
 )
 from kalos.analysis.parts.policy import (
-    ANALYZE_SEED,
     CONFORMAL_ALPHA,
     CONSTRAINT_MIN_ROWS,
     CV_N_REPEATS,
@@ -49,8 +47,6 @@ from kalos.analysis.verdict import model_verdict, refusal_for
 from kalos.config.settings import (
     cv_workers_setting,
     feas_onehot_cat_setting,
-    frontier_engine_setting,
-    hierarchical_batch_gp_setting,
 )
 from kalos.core.conformal import q_from_residuals
 from kalos.core.splits import row_hash_groups
@@ -198,91 +194,6 @@ class _CachedSurrogateAdapter:
             cache=self._cache,
             stats=self._stats,
         )
-        return self
-
-    def posterior(
-        self, X: np.ndarray, *, observation_noise: bool = False
-    ) -> tuple[np.ndarray, np.ndarray]:
-        assert self._model is not None
-        mean, std = self._model.posterior(X, observation_noise=observation_noise)
-        return np.asarray(mean, dtype=float), np.asarray(std, dtype=float)
-
-
-class _BatchCVSurrogate:
-    """Adapter running `HierarchicalBatchGP` on CV training folds and `group=None` on held-out folds."""
-
-    def __init__(
-        self,
-        X_full: np.ndarray,
-        y_full: np.ndarray,
-        batches_full: np.ndarray,
-        seed: int = ANALYZE_SEED,
-    ) -> None:
-        self._seed = int(seed)
-        self._model: Any = None
-        self._row_map: dict[bytes, list[tuple[float, str]]] = defaultdict(list)
-        Xa = np.ascontiguousarray(X_full, dtype=np.float64)
-        for i in range(Xa.shape[0]):
-            self._row_map[Xa[i].tobytes()].append((float(y_full[i]), str(batches_full[i])))
-
-    def fit(
-        self,
-        X: np.ndarray,
-        y: np.ndarray,
-        *,
-        bounds: np.ndarray | None = None,
-        cat_dims: Any = None,
-    ) -> _BatchCVSurrogate:
-        from kalos.core.frontier.hierarchical_gp import HierarchicalBatchGP
-
-        _ = cat_dims
-        Xa = np.ascontiguousarray(X, dtype=np.float64)
-        ya = np.asarray(y, dtype=np.float64).reshape(-1)
-        pools = {k: list(v) for k, v in self._row_map.items()}
-        groups_tr: list[str] = []
-        for i in range(Xa.shape[0]):
-            cands = pools.get(Xa[i].tobytes(), [])
-            if cands:
-                best_idx = min(range(len(cands)), key=lambda idx: abs(cands[idx][0] - float(ya[i])))
-                groups_tr.append(cands.pop(best_idx)[1])
-            else:
-                groups_tr.append("B0")
-        b = bounds if bounds is not None else np.vstack([np.min(Xa, axis=0), np.max(Xa, axis=0)])
-        self._model = HierarchicalBatchGP().fit(
-            Xa, ya, groups_tr, b, seed=self._seed, n_restarts=3
-        )
-        return self
-
-    def posterior(
-        self, X: np.ndarray, *, observation_noise: bool = False
-    ) -> tuple[np.ndarray, np.ndarray]:
-        assert self._model is not None
-        mean, std = self._model.posterior(X, group=None, observation_noise=observation_noise)
-        return np.asarray(mean, dtype=float), np.asarray(std, dtype=float)
-
-
-class _FrontierCVSurrogate:
-    """Thin adapter exposing `Surrogate.fit`/`posterior` over `WarpedSparseGP` for CV."""
-
-    def __init__(self, seed: int = ANALYZE_SEED) -> None:
-        self._seed = int(seed)
-        self._model: Any = None
-
-    def fit(
-        self,
-        X: np.ndarray,
-        y: np.ndarray,
-        *,
-        bounds: np.ndarray | None = None,
-        cat_dims: Any = None,
-    ) -> _FrontierCVSurrogate:
-        from kalos.core.frontier import WarpedSparseGP
-
-        _ = cat_dims
-        b = bounds if bounds is not None else np.vstack([np.min(X, axis=0), np.max(X, axis=0)])
-        self._model = WarpedSparseGP(
-            use_input_warp=True, use_output_warp=True, robust=True
-        ).fit(X, y, b, seed=self._seed)
         return self
 
     def posterior(
@@ -601,30 +512,9 @@ def evaluate_trust(
         if feas_onehot_cat_setting() and cat_dims and prep.cat_cardinalities
         else {}
     )
-    _any_cqa_applied = any(bool(c.get("applied")) for c in cqa_surrogates)
-    _use_frontier_cv = False
-    if frontier_engine_setting() and not cat_dims and not constraint_applied and not _any_cqa_applied:
-        _n_inf_pre = int((feasible_labels(y) == 0).sum())
-        if _minimize or _n_inf_pre < gate_min_n_infeasible:
-            _use_frontier_cv = True
-        else:
-            _feas_pre = feasibility_cv_report(X, y, groups=groups, **_feas_cat_kw)
-            _feas_clf_pre = FeasibilityClassifier(**_feas_cat_kw).fit(X, feasible_labels(y))
-            _auc_pre = _feas_pre["auc"]
-            _gated_pre = (
-                _feas_clf_pre.fitted
-                and _n_inf_pre >= gate_min_n_infeasible
-                and _auc_pre == _auc_pre
-                and _auc_pre >= GatesConfig().min_feasibility_auc
-            )
-            _use_frontier_cv = not _gated_pre
     cv_workers = cv_workers_setting()
     cv_surrogate_factory: Callable[[], Any] | None = None
-    if _use_frontier_cv:
-        def _frontier_cv_factory() -> Any:
-            return _FrontierCVSurrogate(seed=ANALYZE_SEED)
-        cv_surrogate_factory = _frontier_cv_factory
-    elif cache is not None or cv_workers > 1:
+    if cache is not None or cv_workers > 1:
         def _cached_cv_factory() -> Any:
             return _CachedSurrogateAdapter(cache, cache_stats)
         cv_surrogate_factory = _cached_cv_factory
@@ -664,98 +554,8 @@ def evaluate_trust(
     )
     rho = rep["spearman"]
     oof_a, oof_p, oof_s = rep["oof_actual"], rep["oof_pred"], rep["oof_std"]
-
-    # HierarchicalBatchGP opt-in applicability check (`KALOS_HIERARCHICAL_BATCH_GP`, default off).
     batch_gp_applicable = False
     batch_gp_info: dict[str, Any] | None = None
-    _batch_col = prep.batch_col_primary
-    if (
-        hierarchical_batch_gp_setting()
-        and _batch_col is not None
-        and _batch_col in prep.batch_labels
-        and not cat_dims
-        and not constraint_applied
-        and not _any_cqa_applied
-        and prep.n_censored_left == 0
-    ):
-        batch_arr = prep.batch_labels[_batch_col]
-        try:
-            from kalos.core.frontier.hierarchical_gp import HierarchicalBatchGP
-
-            hgp_probe = HierarchicalBatchGP().fit(
-                X, y, batch_arr, bounds, seed=ANALYZE_SEED, n_restarts=3
-            )
-            vd = hgp_probe.variance_decomposition()
-            y_var = max(float(np.var(y)), 1e-12)
-            b_var = float(vd.get("batch_var", 0.0))
-            a_var = float(vd.get("assay_var", 0.0))
-            p_var = float(vd.get("process_var", 0.0))
-            batch_vs_assay = b_var / max(b_var + a_var, 1e-12)
-            if b_var >= 0.02 * y_var and batch_vs_assay >= 0.15 and p_var >= 0.05 * y_var:
-                def _batch_cv_factory() -> Any:
-                    return _BatchCVSurrogate(X, y, batch_arr, seed=ANALYZE_SEED)
-
-                hgp_rep = grouped_cv_report(
-                    X, y, groups=groups, n_splits=5, bounds=bounds, cat_dims=None,
-                    n_repeats=CV_N_REPEATS, n_workers=cv_workers,
-                    surrogate_factory=_batch_cv_factory,
-                )
-                hgp_rho = hgp_rep["spearman"]
-                same_batch_split = same_partition(groups, batch_arr)
-                if same_batch_split:
-                    from scipy.stats import spearmanr
-
-                    def _within_batch_rho(cv_rep: Mapping[str, Any]) -> float:
-                        idx_arr = np.asarray(cv_rep.get("oof_index") or [], dtype=int)
-                        if idx_arr.size == 0:
-                            return float("nan")
-                        p_arr = np.asarray(cv_rep["oof_pred"], dtype=float)
-                        a_arr = np.asarray(cv_rep["oof_actual"], dtype=float)
-                        b_sub = np.asarray(batch_arr)[idx_arr]
-                        per_b: list[float] = []
-                        for ub in np.unique(b_sub):
-                            mask_b = b_sub == ub
-                            if int(mask_b.sum()) >= 3:
-                                stat = spearmanr(p_arr[mask_b], a_arr[mask_b]).statistic
-                                if stat == stat:
-                                    per_b.append(float(stat))
-                        return float(np.mean(per_b)) if per_b else float("nan")
-
-                    eff_hgp_rho = _within_batch_rho(hgp_rep)
-                    eff_std_rho = _within_batch_rho(rep)
-                else:
-                    eff_hgp_rho = float(hgp_rho) if hgp_rho == hgp_rho else float("nan")
-                    eff_std_rho = float(rho) if rho == rho else float("nan")
-
-                if (
-                    eff_hgp_rho == eff_hgp_rho
-                    and float(eff_hgp_rho) >= RELIABILITY_SPEARMAN_FLOOR
-                    and (
-                        eff_std_rho != eff_std_rho
-                        or float(eff_hgp_rho) >= float(eff_std_rho) - 0.02
-                    )
-                ):
-                    batch_gp_applicable = True
-                    rep = hgp_rep
-                    rho = float(eff_hgp_rho)
-                    oof_a, oof_p, oof_s = rep["oof_actual"], rep["oof_pred"], rep["oof_std"]
-                    metric_basis = (
-                        "within_batch_spearman" if same_batch_split else "grouped_cv_spearman"
-                    )
-                    batch_gp_info = {
-                        "applied": True,
-                        "batch_column": _batch_col,
-                        "n_batches": int(hgp_probe.fit_diagnostics.get("n_batches", 0)),
-                        "variance_decomposition": vd,
-                        "batch_vs_assay_share": round(float(batch_vs_assay), 4),
-                        "batch_effects": hgp_probe.batch_effects(),
-                        "cv_metric_basis": metric_basis,
-                        "within_batch_spearman": round(float(eff_hgp_rho), 3),
-                        "cv_spearman_batch_gp": round(float(eff_hgp_rho), 3),
-                    }
-        except (RuntimeError, ValueError):
-            batch_gp_applicable = False
-            batch_gp_info = None
 
     oof_idx = rep.get("oof_index") or []
     oof_X_cal = (
@@ -818,10 +618,6 @@ def evaluate_trust(
             ),
         ],
     }
-    if batch_gp_applicable and batch_gp_info is not None:
-        reliability["cv_metric_basis"] = batch_gp_info["cv_metric_basis"]
-        reliability["within_batch_spearman"] = batch_gp_info["within_batch_spearman"]
-
     reliability["space_filling_advice"] = (
         None
         if reliability["clears_floor"]
@@ -946,16 +742,7 @@ def evaluate_trust(
             }
         else:
             logo_factory: Callable[[], Any] | None = None
-            if batch_gp_applicable and _batch_col is not None:
-                _batch_arr_logo = prep.batch_labels[_batch_col]
-                def _batch_logo_factory() -> Any:
-                    return _BatchCVSurrogate(X, y, _batch_arr_logo, seed=ANALYZE_SEED)
-                logo_factory = _batch_logo_factory
-            elif frontier_engine_setting() and not cat_dims and not gated and not constraint_applied and not _any_cqa_applied:
-                def _frontier_logo_factory() -> Any:
-                    return _FrontierCVSurrogate(seed=ANALYZE_SEED)
-                logo_factory = _frontier_logo_factory
-            elif cache is not None:
+            if cache is not None:
                 def _cached_logo_factory() -> Any:
                     return _CachedSurrogateAdapter(cache, cache_stats)
                 logo_factory = _cached_logo_factory

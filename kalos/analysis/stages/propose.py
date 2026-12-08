@@ -26,10 +26,7 @@ from kalos.analysis.stages.trust import (
     get_surrogate_cache,
 )
 from kalos.config.settings import (
-    frontier_engine_setting,
-    hierarchical_batch_gp_setting,
     space_filling_small_n_setting,
-    tobit_censored_setting,
 )
 from kalos.core.replicates import (
     aggregate_replicates,
@@ -360,39 +357,6 @@ def run_proposals(
     has_cqa_bo = bool(active_cqas) and not is_legacy_single_floor
     has_explicit_mo = bool((setup or {}).get("multi_objective")) and bool(active_cqas)
 
-    tobit_enabled = frontier_engine_setting() or tobit_censored_setting()
-    has_tobit_censored = bool(
-        tobit_enabled
-        and prep.n_censored_left > 0
-        and prep.X_with_censored is not None
-        and prep.y_with_censored is not None
-        and prep.censored_mask is not None
-        and prep.lod is not None
-        and not cat_dims
-        and not trust.gated
-        and not trust.constraint_applied
-        and not active_cqas
-    )
-    use_batch_gp = bool(
-        hierarchical_batch_gp_setting()
-        and trust.batch_gp_applicable
-        and prep.batch_col_primary is not None
-        and prep.batch_col_primary in prep.batch_labels
-        and not cat_dims
-        and not trust.gated
-        and not trust.constraint_applied
-        and not active_cqas
-        and not has_tobit_censored
-    )
-    use_frontier = (
-        (frontier_engine_setting() or has_tobit_censored)
-        and not cat_dims
-        and not trust.gated
-        and not trust.constraint_applied
-        and not active_cqas
-        and not use_batch_gp
-    )
-
     from kalos.core.optimize import propose_batch
     from kalos.core.space_filling import (
         NEAR_DUPLICATE_TOL,
@@ -412,115 +376,49 @@ def run_proposals(
     censored_modeled = 0
     batch_gp_used = False
 
-    if use_batch_gp and prep.batch_col_primary is not None:
-        try:
-            from kalos.core.frontier.hierarchical_gp import HierarchicalBatchGP
-
-            s = HierarchicalBatchGP().fit(
-                X,
-                y,
-                prep.batch_labels[prep.batch_col_primary],
-                bounds,
-                seed=ANALYZE_SEED,
-                n_restarts=5,
-            )
-            batch_gp_used = True
-        except (RuntimeError, ValueError):
-            batch_gp_used = False
-            use_batch_gp = False
-            s = None
-
-    if s is None and has_tobit_censored:
-        try:
-            from kalos.core.frontier import WarpedSparseGP
-
-            b_tobit = (
-                prep.bounds_with_censored
-                if prep.bounds_with_censored is not None
-                else bounds
-            )
-            assert prep.X_with_censored is not None and prep.y_with_censored is not None
-            s = WarpedSparseGP(
-                use_input_warp=True, use_output_warp=True, robust=True
-            ).fit(
-                prep.X_with_censored,
-                prep.y_with_censored,
-                b_tobit,
-                censored_mask=prep.censored_mask,
-                lod=prep.lod,
-                seed=ANALYZE_SEED,
-            )
-            X_fit, y_fit = prep.X_with_censored, prep.y_with_censored
-            censored_modeled = int(prep.n_censored_left)
-        except (ValueError, RuntimeError, np.linalg.LinAlgError):
-            s = None
-            censored_modeled = 0
-            use_frontier = (
-                frontier_engine_setting()
-                and not cat_dims
-                and not trust.gated
-                and not trust.constraint_applied
-                and not active_cqas
-            )
-
-    if censored_modeled == 0 and len(y) < MIN_FIT_ROWS:
+    if len(y) < MIN_FIT_ROWS:
         raise UploadRejected(
-            f"Only {len(y)} run{'s have' if len(y) != 1 else ' has'} complete data for the model and "
-            "its censored values could not be modelled. At least "
+            f"Only {len(y)} run{'s have' if len(y) != 1 else ' has'} complete data for the model. At least "
             f"{MIN_FIT_ROWS} complete runs are needed to fit a model.",
             code="too_few_complete_rows",
             context={"min_rows": MIN_FIT_ROWS, "n_rows": len(y)},
         )
 
-    if s is None and nr["n_replicated"] >= 1:
+    if nr["n_replicated"] >= 1:
         Xf, yf, _yvar_g, n_reps_g = aggregate_replicates(X, y, groups=trust.recipe_key)
         best_reproducible = float(yf.min() if _minimize else yf.max())
         sigma2 = nr["noise_var"]
         if nr["n_recipes"] >= 6 and np.isfinite(sigma2) and sigma2 > 0:
             replicate_aware = True
             per_point_var = float(sigma2) / np.maximum(n_reps_g, 1).astype(float)
-            if use_frontier:
-                from kalos.core.frontier import WarpedSparseGP
-
-                s = WarpedSparseGP(
-                    use_input_warp=True, use_output_warp=True, robust=True
-                ).fit(Xf, yf, bounds, noise=per_point_var, seed=ANALYZE_SEED)
-            else:
-                s, _ = fit_surrogate_cached(
-                    Xf,
-                    yf,
-                    bounds=bounds,
-                    noise=per_point_var,
-                    cat_dims=cat_dims,
-                    check_conditioning=True,
-                    restarts=proposal_restarts(len(yf), Xf.shape[1], proposal_fit_restarts),
-                    restart_seed=ANALYZE_SEED,
-                    cache=cache,
-                    stats=cache_stats,
-                )
+            s, _ = fit_surrogate_cached(
+                Xf,
+                yf,
+                bounds=bounds,
+                noise=per_point_var,
+                cat_dims=cat_dims,
+                check_conditioning=True,
+                restarts=proposal_restarts(len(yf), Xf.shape[1], proposal_fit_restarts),
+                restart_seed=ANALYZE_SEED,
+                cache=cache,
+                stats=cache_stats,
+            )
             incumbent = best_reproducible
             X_fit, y_fit = Xf, yf
 
     progress("proposing", 0.8)
     if s is None and not replicate_aware:
-        if use_frontier:
-            from kalos.core.frontier import WarpedSparseGP
-
-            s = WarpedSparseGP(
-                use_input_warp=True, use_output_warp=True, robust=True
-            ).fit(X, y, bounds, seed=ANALYZE_SEED)
-        else:
-            s, _ = fit_surrogate_cached(
-                X,
-                y,
-                bounds=bounds,
-                cat_dims=cat_dims,
-                check_conditioning=True,
-                restarts=proposal_restarts(len(y), X.shape[1], proposal_fit_restarts),
-                restart_seed=ANALYZE_SEED,
-                cache=cache,
-                stats=cache_stats,
-            )
+        s, _ = fit_surrogate_cached(
+            X,
+            y,
+            bounds=bounds,
+            cat_dims=cat_dims,
+            check_conditioning=True,
+            restarts=proposal_restarts(len(y), X.shape[1], proposal_fit_restarts),
+            restart_seed=ANALYZE_SEED,
+            cache=cache,
+            stats=cache_stats,
+        )
 
     X_pending, n_pending_dropped = _encode_pending(
         prep.strain.pending(pending) if prep.strain.active else pending,
@@ -563,60 +461,6 @@ def run_proposals(
             )
         except (RuntimeError, ValueError):
             if prep.setup_plan is not None and sf_constraints:
-                prep.setup_plan._refuse(
-                    "constraints_unsatisfiable",
-                    "the optimizer could not find recipes that satisfy every linear constraint "
-                    "inside the search range; proposals are withheld rather than dropping a constraint",
-                    "loosen the linear constraints or widen the bounds",
-                )
-                prep.setup_plan.linear_constraints = []
-                proposal = withheld_batch(prep.setup_plan, q=5, d=X.shape[1])
-            else:
-                raise
-    elif use_frontier or batch_gp_used:
-        from kalos.core.frontier import JointQLogNEI
-
-        default_b = (
-            prep.bounds_with_censored
-            if censored_modeled > 0 and prep.bounds_with_censored is not None
-            else bounds
-        )
-        f_bounds = prep.setup_plan.bounds if prep.setup_plan is not None else default_b
-        f_constraints = (
-            prep.setup_plan.linear_constraints
-            if prep.setup_plan is not None and prep.setup_plan.linear_constraints
-            else None
-        )
-        f_maximize = not (prep.setup_plan.minimize if prep.setup_plan is not None else _minimize)
-        try:
-            pts = JointQLogNEI(min_separation=NEAR_DUPLICATE_TOL).propose(
-                s,
-                f_bounds,
-                q=5,
-                X_train=X_fit,
-                y_train=y_fit,
-                pending=X_pending,
-                fixed_features=prep.strain.propose_kwargs().get("fixed_features"),
-                inequality_constraints=f_constraints,
-                maximize=f_maximize,
-                seed=ANALYZE_SEED,
-            )
-            if prep.setup_plan is not None and f_constraints and len(pts) == 0:
-                raise ValueError("frontier optimizer found no feasible points under constraints")
-            notice = (
-                _fewer_notice(5, len(pts), NEAR_DUPLICATE_TOL)
-                if len(pts) < 5
-                else None
-            )
-            proposal = ProposalBatch(
-                X=pts,
-                requested=5,
-                near_duplicates_replaced=0,
-                min_separation=float(NEAR_DUPLICATE_TOL),
-                notice=notice,
-            )
-        except (RuntimeError, ValueError):
-            if prep.setup_plan is not None and f_constraints:
                 prep.setup_plan._refuse(
                     "constraints_unsatisfiable",
                     "the optimizer could not find recipes that satisfy every linear constraint "

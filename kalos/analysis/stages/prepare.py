@@ -36,7 +36,6 @@ from kalos.analysis.parts.refusals import (
 from kalos.analysis.parts.strain_roles import StrainPlan, resolve_strain
 from kalos.analysis.parts.strain_state import StrainState
 from kalos.analysis.setup_settings import SetupPlan, plan_setup
-from kalos.config.settings import frontier_engine_setting, tobit_censored_setting
 from kalos.domains import ColumnRoles, DesignSpace, Dimension, DomainProfile
 from kalos.ingest.cells import (
     BLANK,
@@ -398,19 +397,9 @@ def prepare_analysis(
                     "reason": "censored_feature_not_supported",
                 })
 
-    tobit_enabled = frontier_engine_setting() or tobit_censored_setting()
     n_rows_dropped = int((inc & active).sum())
     n_censored_rows = int((cens & ~inc & active).sum())
-    can_count_tobit_rows = (
-        tobit_enabled
-        and n_censored_left > 0
-        and not kept_cats
-        and constraint is None
-        and not _cqa_col_names
-        and len(fit_pos) >= 2
-        and (len(fit_pos) + n_censored_left) >= MIN_FIT_ROWS
-    )
-    if len(fit_pos) < MIN_FIT_ROWS and not can_count_tobit_rows:
+    if len(fit_pos) < MIN_FIT_ROWS:
         if int(keep.sum()) < MIN_FIT_ROWS:
             raise _too_few_rows(int(keep.sum()), str(resolved_target))
         raise UploadRejected(

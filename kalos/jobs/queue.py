@@ -44,7 +44,6 @@ import re
 import sqlite3
 import time
 import uuid
-from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -555,20 +554,6 @@ def enqueue_harmonize(
         params=params,
         requested_by=requested_by,
     )
-
-
-def create_job_queue(
-    conn_factory: Callable[[], Any] | None = None,
-    *,
-    backend: str | None = None,
-    dsn: str | None = None,
-    clock: Callable[[], float] = time.time,
-) -> Any:
-    """Create the configured external job queue (`PostgresJobQueue` when
-    `KALOS_JOB_BACKEND=postgres`), or `None` for the default SQLite queue."""
-    from kalos.jobs.pg_queue import create_job_queue as _pg_create_job_queue
-
-    return _pg_create_job_queue(conn_factory, backend=backend, dsn=dsn, clock=clock)
 
 
 def check_no_pending_job(store: CampaignStore, *, tenant: str, campaign_id: str) -> None:
