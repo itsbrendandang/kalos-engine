@@ -1,25 +1,50 @@
-# Kalos engine
+# Kalos Engine
 
 [![CI](https://github.com/itsbrendandang/kalos-engine/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/itsbrendandang/kalos-engine/actions/workflows/ci.yml?query=branch%3Amain)
+[![Python 3.11–3.12](https://img.shields.io/badge/python-3.11%20%7C%203.12-blue.svg)](pyproject.toml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-green.svg)](LICENSE)
+[![Citation](https://img.shields.io/badge/citation-CITATION.cff-lightgrey.svg)](CITATION.cff)
 
-Closed-loop Bayesian optimization for bioprocess development. Upload a sheet of past runs, receive the next batch of recipes, record measured results, and iterate:
+**Open-source closed-loop Bayesian optimization and epistemic trust engine for bioprocess development.**
 
-- **Harmonize:** Parse CSV/TSV/Excel run sheets, convert known units, classify every cell, and report unusable or censored (`<LOD`/`BLQ`) rows explicitly. Nothing is imputed.
-- **Predict:** Fit a mixed continuous/categorical Gaussian process (BoTorch) and propose batches via noisy expected improvement accounting for in-flight runs, setup bounds, and linear/CQA constraints.
-- **Validate:** Run leak-free grouped cross-validation across batch/plate/replicate structures, emit explicit `reliable` / `not_yet` / `refused` verdicts, and attach selection-aware 90%/95% conformal intervals with measured simulation caveats.
+Kalos is a headless Python package and FastAPI service (no UI; paired with [kalos-web](https://github.com/itsbrendandang/kalos-web)). Upload a run sheet, get the next batch of candidate recipes with honest uncertainty intervals and reliability verdicts, record wet-lab results, and iterate.
 
-This repository is the headless Python package and FastAPI service (no UI; see [kalos-web](https://github.com/itsbrendandang/kalos-web)). **Early self-hosted software — not validated in a live wet lab.**
+> [!NOTE]
+> **Status:** Early self-hosted open-source software. Validated on synthetic benchmarks, retrospective public datasets ([`VALIDATION.md`](VALIDATION.md)), and a blinded 36-fault honesty suite ([`docs/PLANTED_FAULTS.md`](docs/PLANTED_FAULTS.md)) — **not yet validated in a live wet lab**.
 
-## Quick start
+---
+
+## How It Works
+
+```mermaid
+flowchart LR
+    A["1. Harmonize\nCSV / TSV / XLSX / CHO parsers\nNo silent imputation"] --> B["2. Fit & Propose\nMixed GP (BoTorch)\nIn-flight & CQA-aware qLogNEI"]
+    B --> C["3. Validate & Gate\nLeak-free grouped CV\nSelection-aware 90/95% bands"]
+    C --> D["4. Wet-Lab Runs\nExecute proposed batch\nRecord measured outcomes"]
+    D --> A
+```
+
+### Design Principles
+
+- **Zero silent imputation:** Every `<LOD`, `BLQ`, missing, or malformed cell is classified and reported with its column and reason — never filled with `0` or `LOD/2`.
+- **Leak-free trust & first-class refusals:** Runs sharing a batch, plate, scale, or near-duplicate recipe are held out together in grouped CV. The worst evaluable grouping drives an explicit `reliable`, `not_yet`, or `refused` verdict and selection-aware 90%/95% conformal intervals.
+- **Audit-grade campaign state:** Tenant-scoped SQLite (schema v9), SHA-256 hash-chained append-only audit log, EdDSA (Ed25519) JWT authentication, and ICH Q8/Q9/Q11 CMC dossier exports.
+- **Deterministic & fast to boot:** Seeded lock-free execution, torch-free FastAPI startup (`kalos.api` and `kalos.kit`), and enforced acyclic package layering (`scripts/import_layers.py`).
+
+---
+
+## Quick Start
 
 Requires [uv](https://docs.astral.sh/uv/) and Python 3.11 or 3.12:
 
 ```bash
 uv sync --python 3.11 --extra ml --extra portal
-uv run python -m kalos.portal   # http://127.0.0.1:8050, OpenAPI at /docs
+uv run python -m kalos.api      # http://127.0.0.1:8050  (OpenAPI docs at /docs)
 ```
 
-Analyze the bundled synthetic dataset in a second shell:
+*(Legacy `python -m kalos.portal` also delegates to `kalos.api`.)*
+
+Run an analysis against the bundled synthetic bioprocess sheet in a second terminal:
 
 ```bash
 curl -F file=@examples/synthetic_bioprocess/synthetic_bioprocess.csv \
@@ -27,7 +52,23 @@ curl -F file=@examples/synthetic_bioprocess/synthetic_bioprocess.csv \
 curl http://127.0.0.1:8050/api/latest
 ```
 
-Without credentials configured, the server runs open on loopback only (`default` tenant). Off loopback, `KALOS_ENV=production` requires EdDSA JWKS or static bearer auth, `KALOS_CORS_ORIGINS`, and `KALOS_ANON_SALT`. See [`.env.example`](.env.example) and [`docs/HARDENING.md`](docs/HARDENING.md) for all configuration variables.
+The response includes `verdict` (`reliable` / `not_yet` / `refused`), `proposals` (with 90%/95% intervals and caveats), `validation` findings, `data_drops`, and 1D/2D response surfaces.
+
+- **Local dev:** With no credentials set, the API runs open on loopback only (`default` tenant).
+- **Production / Docker:** `KALOS_ENV=production` fails closed off loopback unless EdDSA JWKS or static bearer auth, `KALOS_CORS_ORIGINS`, and `KALOS_ANON_SALT` are configured. See [`.env.example`](.env.example), [`deploy/compose.yaml`](deploy/compose.yaml), and [`deploy/RUNBOOK.md`](deploy/RUNBOOK.md).
+- **Torch-free core:** `pip install -e .` installs `kalos.kit` without `torch`.
+
+---
+
+## Open-Source Data, Models & Provenance
+
+Kalos separates open-source code, synthetic fixtures, and external benchmark datasets cleanly:
+
+- **Bundled data (Apache-2.0, 100% synthetic):** Only code-generated fixtures ship in this repository ([`examples/synthetic_bioprocess/`](examples/synthetic_bioprocess/synthetic_bioprocess.csv), [`examples/synthetic_scaleup/`](examples/synthetic_scaleup/README.md)). Synthetic data is always labelled `wet_lab_verified: false` and never mixed with measured user data.
+- **Public & third-party datasets (never redistributed):** Retrospective benchmarks use public open-access datasets (Amii cell-culture sets, Zenodo/Olympus CC-BY-4.0/MIT benchmarks) loaded externally via `KALOS_EXTERNAL_DATA`, `KALOS_AMII_DATA`, or `KALOS_DATASETS_DIR`. Every dataset's provenance, rights, and terms are recorded in [`docs/DATA_RIGHTS.md`](docs/DATA_RIGHTS.md) and [`examples/datasets/README.md`](examples/datasets/README.md).
+- **Open-source stack & protein models:** Built on BoTorch (MIT), GPyTorch (MIT), PyTorch (BSD-3-Clause), and optional ESMC / ESM-2 protein embeddings (MIT via Hugging Face Transformers). Full license inventory: [`docs/OPEN_SOURCE.md`](docs/OPEN_SOURCE.md) and [`NOTICE`](NOTICE).
+
+---
 
 ## Architecture
 
@@ -36,49 +77,76 @@ kalos-web (Next.js proxy) ──EdDSA JWT──▶ kalos.api (FastAPI, tenant-sc
                                             ├── kalos.analysis + kalos.core (BoTorch GP, CV, conformal)
                                             ├── kalos.campaigns + kalos.jobs (loops, gates, worker)
                                             ├── kalos.ingest + kalos.validation + kalos.normalize
-                                            └── kalos.storage (SQLite, schema v9, SHA-256 audit chain)
+                                            └── kalos.storage (SQLite v9, SHA-256 audit chain)
 ```
 
-- `kalos/core/` & `kalos/analysis/`: GP surrogate, acquisition, grouped CV, conformal intervals, operating ranges, trust policy.
-- `kalos/api/`, `kalos/campaigns/`, `kalos/jobs/`, `kalos/storage/`: FastAPI routers, campaign loop, stage gates, background worker, SQLite v9 migrations (`kalos/storage/migrations/`).
-- `kalos/ingest/`, `kalos/validation/`, `kalos/normalize/`, `kalos/scale/`: Upload parsing, CHO instrument parsers, validation gate, packet harmonization, scale-up readout.
-- `kalos/kit/`: Torch-free public helpers (`pip install -e .` has no `torch` dependency).
-- `kalos/bench/`: Benchmark harness and blinded planted-fault suite (`kalos/bench/faults/`).
-- `packages/kalos-assist/`: Optional grounded assistant & SOP drafting package, mounted automatically when installed.
-
-See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for enforced import-layer rules (`scripts/import_layers.py`).
-
-## Documentation
-
-| Topic | Reference |
+| Package | Responsibility |
 | --- | --- |
-| Campaigns, loop, setup, gates, exports, track record | [`docs/CAMPAIGNS_API.md`](docs/CAMPAIGNS_API.md), [`docs/route-scopes.json`](docs/route-scopes.json) |
+| `kalos/core/` & `kalos/analysis/` | GP surrogate, qLogNEI acquisition, grouped CV, conformal bands, operating ranges, trust policy |
+| `kalos/api/`, `kalos/campaigns/`, `kalos/jobs/`, `kalos/storage/` | FastAPI routers, campaign loop, stage gates, background job worker, SQLite v9 migrations |
+| `kalos/ingest/`, `kalos/validation/`, `kalos/normalize/`, `kalos/scale/` | Upload & CHO instrument parsers, validation gate, packet harmonization, scale-up readout |
+| `kalos/kit/` & `kalos/bench/` | Torch-free public helpers; benchmark harness and blinded planted-fault suite (`kalos/bench/faults/`) |
+| `packages/kalos-assist/` | Optional grounded assistant & SOP drafting package (auto-mounted when installed) |
+
+Import boundaries are enforced in CI via [`scripts/import_layers.py`](scripts/import_layers.py) and [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
+---
+
+## API & Documentation
+
+Every route's required scope (`read` / `write` / `admin`) is contract-tested against [`docs/route-scopes.json`](docs/route-scopes.json) and [`docs/openapi.json`](docs/openapi.json).
+
+| Topic | Docs |
+| --- | --- |
+| Campaigns, loop, setup, gates, exports, CMC packages, track record | [`docs/CAMPAIGNS_API.md`](docs/CAMPAIGNS_API.md), [`docs/CAMPAIGN_LOOP.md`](docs/CAMPAIGN_LOOP.md) |
 | Background jobs & worker | [`docs/JOBS.md`](docs/JOBS.md) |
 | Clone registry & scale-up readout | [`docs/CLONES.md`](docs/CLONES.md), [`docs/SCALE_READOUT.md`](docs/SCALE_READOUT.md) |
-| Auth (EdDSA JWT), hardening & uploads | [`docs/ENGINE_TOKEN.md`](docs/ENGINE_TOKEN.md), [`docs/HARDENING.md`](docs/HARDENING.md), [`docs/UPLOADS.md`](docs/UPLOADS.md) |
-| Schema migrations & deployment | [`docs/MIGRATIONS.md`](docs/MIGRATIONS.md), [`deploy/RUNBOOK.md`](deploy/RUNBOOK.md) |
-| Validation evidence, benchmarks & planted faults | [`VALIDATION.md`](VALIDATION.md), [`BENCHMARK.md`](BENCHMARK.md), [`docs/PLANTED_FAULTS.md`](docs/PLANTED_FAULTS.md) |
+| Auth (EdDSA JWT), hardening & upload limits | [`docs/ENGINE_TOKEN.md`](docs/ENGINE_TOKEN.md), [`docs/HARDENING.md`](docs/HARDENING.md), [`docs/UPLOADS.md`](docs/UPLOADS.md) |
+| Schema migrations & self-hosted deployment | [`docs/MIGRATIONS.md`](docs/MIGRATIONS.md), [`deploy/RUNBOOK.md`](deploy/RUNBOOK.md) |
+| Benchmarks, validation & planted-fault suite | [`VALIDATION.md`](VALIDATION.md), [`BENCHMARK.md`](BENCHMARK.md), [`docs/PLANTED_FAULTS.md`](docs/PLANTED_FAULTS.md) |
+| Data rights & open-source models/libraries | [`docs/DATA_RIGHTS.md`](docs/DATA_RIGHTS.md), [`docs/OPEN_SOURCE.md`](docs/OPEN_SOURCE.md) |
 | Optional assistant & local LLMs (Ollama / OpenAI-compatible) | [`docs/ASSISTANT.md`](docs/ASSISTANT.md) |
+
+---
 
 ## Development
 
 ```bash
 uv sync --python 3.11 --extra ml --extra portal --extra bench --extra dev --extra assist
 uv pip install --no-deps -e packages/kalos-assist
+
 uv run ruff check kalos/ tests/ examples/ packages/kalos-assist/
 uv run mypy && uv run mypy packages/kalos-assist/kalos_assist
-uv run pytest -n auto -m "not slow and not serial"   # fast PR suite
-uv run pytest -m serial                              # determinism tests (never under xdist)
-uv run python -m kalos.bench.faults all --tier fast --out /tmp/faults
+uv run python scripts/import_layers.py
+
+uv run pytest -n auto -m "not slow and not serial"                       # fast PR suite
+uv run pytest -m serial                                                  # determinism tests (no xdist)
+uv run python -m kalos.bench.faults all --tier fast --out /tmp/faults    # planted-fault fast tier (~5s)
 ```
 
-PR CI runs `ruff`, `mypy`, `tests` + `packages/kalos-assist/tests` (`not slow and not serial` across 6 shards), and `serial` determinism tests; `main` runs the full suite including `@pytest.mark.slow`.
+PR CI runs `ruff`, `mypy`, `tests/` + `packages/kalos-assist/tests/` (`not slow and not serial` across 6 shards), and `serial` determinism tests; `main` runs the full suite including `@pytest.mark.slow`.
 
-## Related repositories
+## Contributing, Security & Citation
+
+- **Contributing:** See [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`AGENTS.md`](AGENTS.md). Add release notes under `changes/` (never edit `CHANGELOG.md` directly) and never commit datasets without rights recorded in [`docs/DATA_RIGHTS.md`](docs/DATA_RIGHTS.md).
+- **Security:** Report vulnerabilities privately per [`SECURITY.md`](SECURITY.md).
+- **Citation:** If you use Kalos or its planted-fault benchmarks, cite [`CITATION.cff`](CITATION.cff):
+
+```bibtex
+@software{kalos_engine,
+  author  = {Dang, Brendan},
+  title   = {Kalos engine: closed-loop Bayesian optimization for bioprocess development},
+  version = {0.1.0},
+  license = {Apache-2.0},
+  url     = {https://github.com/itsbrendandang/kalos-engine}
+}
+```
+
+## Related Repositories
 
 - **[kalos-web](https://github.com/itsbrendandang/kalos-web)** — Next.js scientist-facing workbench talking to `kalos-engine` over an authenticated proxy.
 - **[research-agent](https://github.com/itsbrendandang/research-agent)** — Literature synthesis worker exporting `kalos-literature/1` packs.
 
 ## License
 
-Apache-2.0. See [`LICENSE`](LICENSE).
+Apache-2.0 — see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE).
