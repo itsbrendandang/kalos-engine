@@ -1,9 +1,13 @@
 """Tests for decoupled non-blocking read connections on CampaignStore."""
 from __future__ import annotations
 
+import gc
+import sqlite3
 import threading
 import time
 from pathlib import Path
+
+import pytest
 
 from kalos.campaigns.campaign import CampaignStore
 
@@ -46,4 +50,24 @@ def test_concurrent_reads_do_not_block_on_write_lock(tmp_path: Path) -> None:
     assert not read_errors
     assert read_result == [cid]
     store.close()
-    assert store._read_conns == []
+    assert len(store._read_conns) == 0
+
+
+def test_ephemeral_reader_threads_release_read_connections(tmp_path: Path) -> None:
+    store = CampaignStore(tmp_path)
+    store.create_campaign(tenant="acme", name="ephemeral")
+
+    def _read_once() -> None:
+        assert len(store.list_campaigns(tenant="acme")) == 1
+
+    for _ in range(10):
+        t = threading.Thread(target=_read_once)
+        t.start()
+        t.join(timeout=2.0)
+
+    gc.collect()
+    assert len(store._read_conns) == 0
+
+    store.close()
+    with pytest.raises(sqlite3.ProgrammingError):
+        store.list_campaigns(tenant="acme")

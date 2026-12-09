@@ -31,13 +31,20 @@ pytest.importorskip("torch")
 
 from fastapi.testclient import TestClient
 
+from kalos.analysis.parts.diagnostics import (
+    _data_drops_block,
+    _data_findings,
+    _with_data_findings,
+)
 from kalos.analysis.pipeline import compute_upload_analysis
 from kalos.analysis.run import _analyze
+from kalos.analysis.stages.prepare import prepare_analysis
 from kalos.api import app as portal_module
 from kalos.campaigns import campaign as campaign_module
 from kalos.campaigns.campaign import CampaignStore, get_campaign_store
-from kalos.domains import GENERIC_PROFILE, ColumnRoles
+from kalos.domains import BIOPROCESS_PROFILE, GENERIC_PROFILE, ColumnRoles
 from kalos.ingest.uploads import UploadRejected, parse_upload
+from kalos.validation import report_dict
 
 N = 24
 
@@ -59,6 +66,49 @@ def _features(out: dict) -> set[str]:
 
 def _findings(out: dict, check: str) -> list[dict]:
     return [f for f in out["validation"]["findings"] if f["check"] == check]
+
+
+def _prepare_stage1(
+    df: pd.DataFrame,
+    target: str = "lipase_titer",
+    *,
+    roles: ColumnRoles | None = None,
+    profile=BIOPROCESS_PROFILE,
+) -> dict:
+    """Run torch-free Stage-1 preparation + data-accounting diagnostics."""
+    prep = prepare_analysis(
+        df,
+        target,
+        roles=roles,
+        profile=profile,
+        constraint=None,
+        preflight_only=False,
+        setup=None,
+    )
+    assert prep is not None
+    auto_cats = [str(c) for c in prep.auto_cats if c in prep.kept_cats]
+    extra = _data_findings(
+        prep.by_column,
+        prep.n_rows_dropped,
+        prep.n_censored_rows,
+        prep.zero_filled,
+        auto_cats=auto_cats,
+        header=prep.header_info,
+    )
+    merged = _with_data_findings(prep.validation, extra)
+    return {
+        "features": [str(c) for c in [*prep.cont_feats, *prep.kept_cats]],
+        "categorical_features": [str(c) for c in prep.kept_cats],
+        "auto_categorical": auto_cats,
+        "n": int(len(prep.y)),
+        "n_dropped_incomplete": int(prep.n_rows_dropped),
+        "n_censored_excluded": int(prep.n_censored_rows),
+        "data_drops": _data_drops_block(
+            prep.by_column, prep.n_rows_dropped, prep.n_censored_rows, prep.zero_filled
+        ),
+        "header_row": prep.header_info.get("header_row"),
+        "validation": report_dict(merged),
+    }
 
 
 # --- D5: text factors are categorical features ------------------------------ #
@@ -104,7 +154,7 @@ def test_high_cardinality_text_is_not_auto_categorical():
     df = _sheet()
     df["Batch note"] = [f"observation {i} from the shift" for i in range(N)]
     df["Lot code"] = [f"L{i:03d}" for i in range(N)]  # unique per run: not a factor
-    out = _analyze(df, target="lipase_titer")
+    out = _prepare_stage1(df, target="lipase_titer")
     assert "Batch note" not in out["categorical_features"]
     assert "Lot code" not in out["categorical_features"]
 
@@ -112,14 +162,14 @@ def test_high_cardinality_text_is_not_auto_categorical():
 def test_mixed_text_and_numbers_is_not_auto_categorical():
     df = _sheet()
     df["Code"] = ["A", "B", "7", "A", "B", "7"] * (N // 6)  # numbers mixed into text
-    out = _analyze(df, target="lipase_titer")
+    out = _prepare_stage1(df, target="lipase_titer")
     assert "Code" not in out["categorical_features"]
 
 
 def test_auto_detection_is_off_when_roles_are_declared():
     """Declaring roles is the uploader's word: undeclared text stays as before."""
     roles = ColumnRoles(target="lipase_titer", features=("pH", "Temp"))
-    out = _analyze(_sheet(), roles=roles, profile=GENERIC_PROFILE)
+    out = _prepare_stage1(_sheet(), roles=roles, profile=GENERIC_PROFILE)
     assert out["auto_categorical"] == []
     assert "Resin" not in _features(out)
     assert _findings(out, "auto_categorical") == []
@@ -127,7 +177,7 @@ def test_auto_detection_is_off_when_roles_are_declared():
 
 def test_declared_categorical_is_not_reported_as_auto():
     roles = ColumnRoles(target="lipase_titer", features=("pH", "Temp"), categoricals=("Resin",))
-    out = _analyze(_sheet(), roles=roles, profile=GENERIC_PROFILE)
+    out = _prepare_stage1(_sheet(), roles=roles, profile=GENERIC_PROFILE)
     assert "Resin" in out["categorical_features"]
     assert _findings(out, "auto_categorical") == []
 
@@ -175,7 +225,7 @@ def test_censored_values_are_excluded_counted_separately_and_not_imputed():
     df = _sheet()
     df.loc[4, "lipase_titer"] = "<LOD"
     df.loc[6, "Temp"] = ">100"
-    out = _analyze(df, target="lipase_titer")
+    out = _prepare_stage1(df, target="lipase_titer")
     assert out["n_censored_excluded"] == 2
     assert out["n_dropped_incomplete"] == 0
     assert out["n"] == N - 2
@@ -192,7 +242,7 @@ def test_censored_values_are_excluded_counted_separately_and_not_imputed():
 def test_each_censored_spelling_is_excluded(token):
     df = _sheet()
     df.loc[3, "lipase_titer"] = token
-    out = _analyze(df, target="lipase_titer")
+    out = _prepare_stage1(df, target="lipase_titer")
     assert out["n_censored_excluded"] == 1, token
     assert out["n"] == N - 1
 
@@ -203,7 +253,7 @@ def test_a_blank_feature_cell_drops_its_run_and_is_reported():
     nothing is imputed."""
     df = _sheet()
     df.loc[7, "Temp"] = None
-    out = _analyze(df, target="lipase_titer")
+    out = _prepare_stage1(df, target="lipase_titer")
     assert out["n"] == N - 1
     assert out["n_dropped_incomplete"] == 1
     assert out["data_drops"]["cells_by_column"]["Temp"] == {"missing": 1}
@@ -217,7 +267,7 @@ def test_a_blank_concentration_cell_is_absent_and_reported():
     df = _sheet()
     df["Glucose_g_L"] = np.linspace(1.0, 10.0, N)
     df.loc[7, "Glucose_g_L"] = None
-    out = _analyze(df, target="lipase_titer")
+    out = _prepare_stage1(df, target="lipase_titer")
     assert out["n"] == N
     assert out["n_dropped_incomplete"] == 0
     assert out["data_drops"]["blank_cells_as_absent"] == {"Glucose_g_L": 1}
@@ -229,7 +279,7 @@ def test_too_few_complete_runs_is_a_specific_refusal():
     df.loc[0:3, "lipase_titer"] = "n/a"   # 6 numeric targets remain ...
     df.loc[4, "pH"] = "ERR"                 # ... but one more run is unusable: 5 left
     with pytest.raises(UploadRejected) as info:
-        _analyze(df, target="lipase_titer")
+        _prepare_stage1(df, target="lipase_titer")
     assert info.value.code == "too_few_complete_rows"
     assert info.value.context["n_dropped_incomplete"] == 5
     assert info.value.context["n_rows"] == 5
@@ -325,7 +375,7 @@ def test_group_label_row_is_skipped_and_the_next_row_is_the_header():
 def test_group_label_row_gets_a_finding_in_the_analysis():
     raw = _merged_xlsx(_GROUPS, _SUB, _body())
     parsed = parse_upload(raw, filename="runs.xlsx")
-    out = _analyze(parsed.df, target="lipase_titer")
+    out = _prepare_stage1(parsed.df, target="lipase_titer")
     assert out["header_row"] == 1
     assert _findings(out, "header_row")[0]["severity"] == "info"
 

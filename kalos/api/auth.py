@@ -256,8 +256,9 @@ class Authenticator:
         or None when auth is not configured (open mode). Read at request time."""
         path = os.environ.get("KALOS_AUTH_TOKENS_FILE", "").strip()
         if path:
-            resolved = str(Path(path).expanduser().resolve())
+            resolved = path
             try:
+                resolved = str(Path(path).expanduser().resolve())
                 st = os.stat(resolved)
                 sig = (st.st_mtime_ns, st.st_size, st.st_ino)
                 with _TOKENS_FILE_CACHE_LOCK:

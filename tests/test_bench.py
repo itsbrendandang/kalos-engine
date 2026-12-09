@@ -3,6 +3,7 @@ is clean, trials must be reproducible, and the synthetic optima must be real."""
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from kalos.bench import (
     ackley,
@@ -61,6 +62,7 @@ def test_mixed_objective_optimum_needs_the_right_level():
     assert float(obj.evaluate(worse, noise=0.0)[0][0]) < obj.optimum - 2.0
 
 
+@pytest.mark.slow
 def test_mixed_bo_beats_random():
     # The mixed loop must both find the continuous peak and pick the right level,
     # so it ends with strictly lower simple regret than random mixed sampling.

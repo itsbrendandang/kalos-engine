@@ -15,7 +15,7 @@ kalos-web (Next.js, server-side proxy)
             ├─ jobs       long fits in a local worker process        ├─ analysis ─ core (GP, CV, conformal)
             └─ assist     grounded assistant (no numbers of its own) ─┘     │
                                                                       ingest (upload parsing)
-       storage: <KALOS_STATE_DIR>/portal.db (SQLite, schema v8 on main; migrations: docs/MIGRATIONS.md)
+       storage: <KALOS_STATE_DIR>/portal.db (SQLite, schema v9; migrations: docs/MIGRATIONS.md)
 ```
 
 ## Layers (lowest first)
@@ -37,14 +37,12 @@ is the only exception: it may import every layer below it. Nothing imports
 | analysis | one analysis of one sheet, no HTTP and no SQL | `kalos/analysis/` (`run.py`, `stages/`, `parts/`, `pipeline.py`, `setup_settings.py`, ...) | `portal/analysis.py`, `portal/analysis_parts/`, ... |
 | campaigns | campaign rules: start, record, correct, fold, reanalyze, stages and gates, clones, history | `kalos/campaigns/` (`campaign.py`, `stages.py`, `clone_registry.py`, `records/`, ...) | `portal/campaign*.py`, `stages.py`, `clone_registry.py`, ... |
 | jobs | background job queue, runner, reanalysis job | `kalos/jobs/` (`queue.py`, `runner.py`, `reanalyze.py`) | `portal/{jobs,job_runner,reanalyze_job}.py`; `portal/job_worker.py` stays real |
-| assist | the grounded assistant, SOP drafts, retrieval, shared `embeddings.sqlite` cache | `kalos/assist/` | `assist/{routes,sop_routes}.py` |
+| assist (optional) | the grounded assistant, SOP drafts, retrieval, shared `embeddings.sqlite` cache | `packages/kalos-assist/kalos_assist/` | mounted via `kalos/api/optional_assist.py` |
 | api | app factory, middleware, error envelope, routers, auth, response schemas | `kalos/api/` (`app.py`, `routers/`, `auth.py`, `jwt_auth.py`, `route_scopes.py`) | `portal/{app,auth*,*_api,*_routes}.py` |
 | bench | benchmarks, planted-fault suite | `kalos/bench/` | — |
 | kit | torch-free public facade | `kalos/kit/` | — |
 
-`kalos/portal/` now serves as the compatibility package and process entrypoints:
-two-line `kalos._moved` shims, `python -m kalos.portal` (`__main__.py`), and
-`python -m kalos.portal.job_worker` (`job_worker.py`).
+`kalos/portal/` is a minimal CLI entrypoint delegator (`python -m kalos.portal` → `kalos.api.__main__`). Legacy `kalos._moved` shims have been removed.
 
 ## Where new code goes
 

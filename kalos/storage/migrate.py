@@ -221,7 +221,7 @@ def migrate_up(
     latest_dir: Path | str | None = None,
     dry_run: bool = False,
 ) -> MigrationResult:
-    """Bring `db_path` to the current schema (v8). Idempotent."""
+    """Bring `db_path` to the current schema (v9). Idempotent."""
     db = Path(db_path)
     ldir = Path(latest_dir) if latest_dir is not None else db.parent / "latest"
     if dry_run:

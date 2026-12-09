@@ -285,6 +285,7 @@ def test_anonymize_masks_only_identifier_columns():
 
 # --- reproducibility + audit ------------------------------------------------- #
 
+@pytest.mark.slow
 def test_same_upload_yields_identical_proposals():
     a = portal._analyze(_good_sheet(seed=7))
     b = portal._analyze(_good_sheet(seed=7))

@@ -1,5 +1,5 @@
 """Kalos platform: BoTorch Bayesian optimization for bioprocess development, with
-NVIDIA BioNeMo / ESM-2 protein features and a FastAPI portal.
+ESM-2 / ESMC protein features and a FastAPI portal.
 """
 from .core.conformal import split_conformal
 from .core.drivers import bootstrap_spearman, rank_drivers

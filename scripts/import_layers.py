@@ -25,9 +25,8 @@ The layers, lowest first:
     storage   SQLite connection and migrations  (kalos.storage; today portal.migrate)
     analysis  the analysis pipeline, no HTTP    (kalos.analysis; today portal.analysis*, setup_settings, ...)
     campaigns campaign rules and records        (kalos.campaigns; today portal.campaign*, stages, clone_registry)
-    jobs      background jobs                   (kalos.jobs; today portal.jobs, job_runner, ...)
-    assist    the grounded assistant            (kalos.assist except its routers)
-    api       HTTP only: app, routers, auth     (kalos.api; today portal.app, *_api, *_routes, auth*)
+    jobs      background jobs                   (kalos.jobs)
+    api       HTTP only: app, routers, auth     (kalos.api)
     bench     benchmarks and the fault suite    (kalos.bench)
     kit       torch-free public facade          (kalos.kit)
     compat    the kalos.portal shim package (after the moves) and the kalos root
@@ -57,7 +56,7 @@ BASELINE = ROOT / "tests" / "contract" / "import_layers_baseline.json"
 
 LAYER_ORDER = (
     "util", "data", "config", "core", "libs", "runtime", "ingest", "storage", "analysis",
-    "campaigns", "jobs", "assist", "api", "bench", "kit", "compat",
+    "campaigns", "jobs", "api", "bench", "kit", "compat",
 )
 
 # Longest prefix wins. Today's paths first, then the REORG_PLAN 2.1 target paths.
@@ -88,7 +87,7 @@ PLACEMENT: dict[str, str] = {
 }
 
 _BELOW_API = ("util", "data", "config", "core", "libs", "runtime", "ingest", "storage", "analysis",
-              "campaigns", "jobs", "assist")
+              "campaigns", "jobs")
 ALLOWED: dict[str, frozenset[str]] = {
     "util": frozenset({"util"}),
     "data": frozenset({"util", "data"}),
@@ -103,8 +102,6 @@ ALLOWED: dict[str, frozenset[str]] = {
                             "campaigns"}),
     "jobs": frozenset({"util", "data", "config", "core", "libs", "runtime", "ingest", "storage", "analysis",
                        "campaigns", "jobs"}),
-    "assist": frozenset({"util", "data", "config", "core", "libs", "ingest", "storage", "analysis",
-                         "campaigns", "assist"}),
     "api": frozenset({*_BELOW_API, "api"}),
     "bench": frozenset({"util", "data", "config", "core", "libs", "ingest", "storage", "analysis",
                         "campaigns", "bench"}),

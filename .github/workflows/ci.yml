@@ -82,20 +82,22 @@ jobs:
             pyproject.toml
             uv.lock
       - &install
-        name: Create a venv and install the locked versions (ml, portal, bench, dev; CPU torch)
+        name: Create a venv and install the locked versions (ml, portal, bench, dev, assist; CPU torch)
         # Every version comes from uv.lock (exported as constraints), so CI tests
         # the stack the lock pins. torch is the lock's version, but the CPU build.
         run: |
           uv venv --python "$PYTHON_VERSION" .venv
-          uv export --frozen --extra ml --extra portal --extra bench --extra dev \
+          uv export --frozen --extra ml --extra portal --extra bench --extra dev --extra assist \
             --no-emit-project --no-hashes -o "$RUNNER_TEMP/constraints.txt"
-          uv pip install -e ".[ml,portal,bench,dev]" -c "$RUNNER_TEMP/constraints.txt"
+          uv pip install -e ".[ml,portal,bench,dev,assist]" -c "$RUNNER_TEMP/constraints.txt"
           uv pip install --no-deps -e packages/kalos-assist
           uv pip show torch numpy botorch | grep -E '^(Name|Version)'
       - name: ruff
         run: uv run --no-sync ruff check kalos/ tests/ examples/ packages/kalos-assist/
       - name: mypy
-        run: uv run --no-sync mypy
+        run: |
+          uv run --no-sync mypy
+          uv run --no-sync mypy packages/kalos-assist/kalos_assist
 
   tests:
     name: pytest (shard ${{ matrix.shard }}/6)

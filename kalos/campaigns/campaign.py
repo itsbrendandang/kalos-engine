@@ -6,6 +6,7 @@ rules and transaction boundaries live here; SQL statements live in
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import math
@@ -14,6 +15,7 @@ import sqlite3
 import threading
 import time
 import uuid
+import weakref
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from functools import partial
@@ -183,6 +185,26 @@ def _goal_minimize(store: CampaignStore, tenant: str, campaign_id: str | None) -
     return isinstance(value, dict) and value.get("goal") == "minimize"
 
 
+def _close_sqlite_conn(conn: sqlite3.Connection) -> None:
+    with contextlib.suppress(sqlite3.Error):
+        conn.close()
+
+
+class _ReadConnHandle:
+    """Thread-local wrapper that closes its SQLite read connection on thread exit or store close."""
+
+    def __init__(self, conn: sqlite3.Connection) -> None:
+        self.conn = conn
+        self._finalizer = weakref.finalize(self, _close_sqlite_conn, conn)
+
+    @property
+    def alive(self) -> bool:
+        return self._finalizer.alive
+
+    def close(self) -> None:
+        self._finalizer()
+
+
 class CampaignStore:
     """Persists campaigns, their analyses, and the tenant default in `<state_dir>/portal.db`."""
 
@@ -196,8 +218,9 @@ class CampaignStore:
         self._lock = threading.Lock()
         self._conn = connect(self._path, check_same_thread=False)
         self._read_local = threading.local()
-        self._read_conns: list[sqlite3.Connection] = []
+        self._read_conns: weakref.WeakSet[_ReadConnHandle] = weakref.WeakSet()
         self._read_conns_lock = threading.Lock()
+        self._closed = False
         self._trace_callback: Callable[[str], None] | None = None
 
     @property
@@ -205,34 +228,45 @@ class CampaignStore:
         return self._dir
 
     def _read_conn(self) -> sqlite3.Connection:
-        conn = getattr(self._read_local, "conn", None)
-        if conn is not None:
-            return conn
+        handle: _ReadConnHandle | None = getattr(self._read_local, "handle", None)
+        if handle is not None and handle.alive and not self._closed:
+            return handle.conn
+        with self._read_conns_lock:
+            if self._closed:
+                raise sqlite3.ProgrammingError("Cannot operate on a closed database.")
+            trace_cb = self._trace_callback
         conn = connect(self._path, check_same_thread=False)
         conn.execute("PRAGMA query_only = ON")
-        if self._trace_callback is not None:
-            conn.set_trace_callback(self._trace_callback)
+        if trace_cb is not None:
+            conn.set_trace_callback(trace_cb)
+        handle = _ReadConnHandle(conn)
         with self._read_conns_lock:
-            self._read_conns.append(conn)
-        self._read_local.conn = conn
+            if self._closed:
+                handle.close()
+                raise sqlite3.ProgrammingError("Cannot operate on a closed database.")
+            self._read_conns.add(handle)
+            self._read_local.handle = handle
         return conn
 
     def _set_trace_callback(self, callback: Callable[[str], None] | None) -> None:
-        self._trace_callback = callback
-        self._conn.set_trace_callback(callback)
+        with self._lock:
+            self._conn.set_trace_callback(callback)
         with self._read_conns_lock:
-            for conn in self._read_conns:
-                conn.set_trace_callback(callback)
+            self._trace_callback = callback
+            for handle in list(self._read_conns):
+                if handle.alive:
+                    handle.conn.set_trace_callback(callback)
 
     def close(self) -> None:
+        with self._read_conns_lock:
+            self._closed = True
+            handles = list(self._read_conns)
+            self._read_conns.clear()
+            self._read_local = threading.local()
+        for handle in handles:
+            handle.close()
         with self._lock:
             self._conn.close()
-        with self._read_conns_lock:
-            read_conns = list(self._read_conns)
-            self._read_conns.clear()
-        self._read_local = threading.local()
-        for conn in read_conns:
-            conn.close()
 
     @contextmanager
     def _txn(self, *, write: bool) -> Iterator[sqlite3.Connection]:
