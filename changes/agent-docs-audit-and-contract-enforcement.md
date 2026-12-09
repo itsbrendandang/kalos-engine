@@ -1,0 +1,5 @@
+### Changed - Enforce agent rules in contract tests and prune redundant agent docs
+
+- Added `tests/contract/test_agent_rules_enforced.py` (with ratchet baselines `tests/contract/env_reads_baseline.json` and `tests/contract/sql_outside_storage_baseline.json`) to enforce Pydantic `extra="forbid"` at API boundaries, block `verify=False` / `HS*` JWT algorithms / auth-bypass flags, verify opt-in ML flags default OFF, prevent new bare `KALOS_*` env reads outside `kalos/config/`, block tracked secret files and machine-local paths in root docs, and prevent new raw SQL `.execute()` calls outside `kalos/storage/`.
+- Fixed missing `ConfigDict(extra="forbid")` on `_StartBody` and `_ResultBody` in `kalos/api/routers/campaign_routes.py` and regenerated `docs/openapi.json`.
+- Replaced 49.5 KB of redundant agent instructions and mirrored `.agents/skills/` / `.claude/skills/` files with a 2.1 KB domain-only `AGENTS.md` (keeping runtime-indexed `docs/*.md` intact) after a 3×3 blinded ablation eval showed Condition B matched Condition A's median score (19.0/20) with higher mean (19.00 vs 18.83), fewer tool calls (49 vs 58), and lower input tokens (151k vs 157k).

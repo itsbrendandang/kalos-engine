@@ -990,6 +990,7 @@
         "type": "object"
       },
       "_ResultBody": {
+        "additionalProperties": false,
         "description": "Body for `POST /api/campaign/result`. `value` is a JSON number (bools\nand numeric strings are refused); a non-finite value is refused by the\nstore with its own message. `reason` is required when the run already has\na recorded value (a correction), and optional for the first value.",
         "properties": {
           "id": {
@@ -1392,6 +1393,7 @@
         "type": "object"
       },
       "_StartBody": {
+        "additionalProperties": false,
         "description": "Body for `POST /api/campaign/start` — the proposed batch the caller\nwants to start running, one entry per `{recipe, pred, std, mode, reason}`\n(the shape `_annotate`'s proposals already carry), at most\n`MAX_RECIPES_PER_START` per call.",
         "properties": {
           "recipes": {

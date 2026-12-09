@@ -11,7 +11,7 @@ import json
 
 import pytest
 
-from kalos.providers import AnthropicProvider, BioNemoProvider
+from kalos.providers import AnthropicProvider
 from kalos.providers.registry import all_providers, get, provider_status
 
 _ALL_ENV_VARS = (
@@ -62,61 +62,38 @@ def test_anthropic_missing_env_lists_exactly_the_absent_name():
     assert status.missing_env == ("ANTHROPIC_API_KEY",)
 
 
-# --- bionemo ------------------------------------------------------------------- #
-
-def test_bionemo_requires_only_nvidia_api_key(monkeypatch):
-    provider = BioNemoProvider()
-    assert provider.available() is False
-    # HF_TOKEN alone must not make it available - NVIDIA_API_KEY is required.
-    monkeypatch.setenv("HF_TOKEN", "hf_fake_token")
-    assert provider.available() is False
-    monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-fake-key")
-    assert provider.available() is True
-
-
-def test_bionemo_status_is_honest_about_being_a_slot():
-    status = BioNemoProvider().status()
-    assert status.missing_env == ("NVIDIA_API_KEY",)
-    # honest framing: the status text must say this is a slot, not imply a
-    # working BioNeMo client exists.
-    assert "slot" in status.capability.lower()
-    assert status.fallback  # a concrete keyless fallback is always stated
-
-
 # --- no key VALUE ever appears in status() output ----------------------------- #
 
 def test_status_never_leaks_a_credential_value(monkeypatch):
     secret = "sk-ant-super-secret-do-not-leak-12345"
     monkeypatch.setenv("ANTHROPIC_API_KEY", secret)
-    monkeypatch.setenv("NVIDIA_API_KEY", "nvapi-another-secret-98765")
 
     serialized = json.dumps(provider_status())
     assert secret not in serialized
-    assert "nvapi-another-secret-98765" not in serialized
 
 
 # --- registry ------------------------------------------------------------------- #
 
 def test_all_providers_returns_the_known_providers():
     names = {p.name for p in all_providers()}
-    assert names == {"anthropic", "bionemo", "ollama", "openai"}
+    assert names == {"anthropic", "ollama", "openai"}
 
 
 def test_get_returns_provider_by_name_or_none():
     assert get("anthropic") is not None
-    assert get("bionemo") is not None
+    assert get("ollama") is not None
     assert get("does-not-exist") is None
 
 
 def test_provider_status_is_json_dumps_able():
     payload = provider_status()
-    assert len(payload) == 4
+    assert len(payload) == 3
     assert isinstance(payload, list)
 
     # must not raise
     text = json.dumps(payload)
     data = json.loads(text)
-    assert {entry["name"] for entry in data} == {"anthropic", "bionemo", "ollama", "openai"}
+    assert {entry["name"] for entry in data} == {"anthropic", "ollama", "openai"}
     for entry in data:
         assert set(entry) == {
             "name", "available", "required_env", "missing_env", "capability", "fallback", "disabled_by",
@@ -149,7 +126,7 @@ def test_provider_status_with_malformed_openai_url(monkeypatch, flag):
     monkeypatch.setenv("KALOS_OPENAI_BASE_URL", "http://[::1")
     monkeypatch.setenv("KALOS_NO_PAID_CALLS", flag)
     payload = provider_status()
-    assert {entry["name"] for entry in payload} == {"anthropic", "bionemo", "ollama", "openai"}
+    assert {entry["name"] for entry in payload} == {"anthropic", "ollama", "openai"}
     status = next(entry for entry in payload if entry["name"] == "openai")
     assert status["available"] is False
     assert status["disabled_by"] == (("KALOS_NO_PAID_CALLS",) if flag == "true"
@@ -231,7 +208,7 @@ def test_providers_route_returns_all(monkeypatch):
     body = resp.json()
     assert "providers" in body
     names = {entry["name"] for entry in body["providers"]}
-    assert names == {"anthropic", "bionemo", "ollama", "openai"}
+    assert names == {"anthropic", "ollama", "openai"}
     anthropic_entry = next(e for e in body["providers"] if e["name"] == "anthropic")
     assert anthropic_entry["available"] is True
     # a live key must never leak into the response, even though it's set

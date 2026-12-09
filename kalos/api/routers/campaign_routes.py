@@ -166,6 +166,8 @@ class _StartBody(BaseModel):
     (the shape `_annotate`'s proposals already carry), at most
     `MAX_RECIPES_PER_START` per call."""
 
+    model_config = ConfigDict(extra="forbid")
+
     recipes: list[_Proposal] = Field(max_length=MAX_RECIPES_PER_START)
 
 
@@ -174,6 +176,8 @@ class _ResultBody(BaseModel):
     and numeric strings are refused); a non-finite value is refused by the
     store with its own message. `reason` is required when the run already has
     a recorded value (a correction), and optional for the first value."""
+
+    model_config = ConfigDict(extra="forbid")
 
     id: Annotated[str, StringConstraints(min_length=1, max_length=MAX_STRING_CHARS)]
     value: Annotated[float, _Strict()]

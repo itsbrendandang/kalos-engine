@@ -1,0 +1,11 @@
+{
+  "legacy_raw_sql_calls": {
+    "kalos/api/routers/exports.py": 1,
+    "kalos/campaigns/campaign.py": 9,
+    "kalos/campaigns/campaign_list.py": 6,
+    "kalos/campaigns/campaign_settings.py": 3,
+    "kalos/campaigns/clone_registry.py": 12,
+    "kalos/campaigns/prediction_history.py": 11,
+    "kalos/campaigns/stages.py": 9
+  }
+}

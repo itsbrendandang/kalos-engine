@@ -1,0 +1,25 @@
+{
+  "legacy_bare_kalos_env_reads": {
+    "kalos/analysis/pipeline.py": 1,
+    "kalos/analysis/run_record.py": 1,
+    "kalos/analysis/stages/trust.py": 4,
+    "kalos/api/__main__.py": 3,
+    "kalos/api/app.py": 2,
+    "kalos/api/auth.py": 2,
+    "kalos/bench/amii.py": 1,
+    "kalos/bench/faults/bases.py": 1,
+    "kalos/bench/faults/runner.py": 1,
+    "kalos/bench/real_data.py": 2,
+    "kalos/campaigns/campaign.py": 1,
+    "kalos/ingest/uploads.py": 2,
+    "kalos/jobs/runner.py": 1,
+    "kalos/jobs/worker.py": 1,
+    "kalos/providers/info.py": 1,
+    "kalos/providers/ollama_provider.py": 2,
+    "kalos/providers/openai_compatible_provider.py": 2,
+    "kalos/runtime/engine_lock.py": 1,
+    "kalos/runtime/limits.py": 1,
+    "kalos/scale/readout.py": 1,
+    "kalos/storage/migrate.py": 1
+  }
+}
