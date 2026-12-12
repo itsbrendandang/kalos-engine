@@ -83,7 +83,7 @@ MAX_NAME_CHARS = 120
 RUN_ID_PATTERN = re.compile(r"[0-9a-f]{32}")
 # Multipart uploads to a campaign get the upload-sized body cap. Only a
 # well-formed campaign id qualifies; anything else keeps the small default cap.
-CAMPAIGN_UPLOAD_PATH = re.compile(r"/api/campaigns/cmp_[0-9a-f]{32}/upload/?")
+CAMPAIGN_UPLOAD_PATH = re.compile(r"/api/campaigns/cmp_[0-9a-f]{32}/(?:upload|harmonize)/?")
 
 _RUN_NOT_FOUND_BODY = {"error": "run not found", "code": "not_found"}
 
