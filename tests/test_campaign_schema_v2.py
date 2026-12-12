@@ -17,6 +17,8 @@ import json
 import re
 import shutil
 import sqlite3
+import subprocess
+import sys
 import threading
 from pathlib import Path
 
@@ -443,6 +445,16 @@ def test_cli_up_down_status(tmp_path, capsys):
     assert "schema version: v8" in capsys.readouterr().out
     assert migrate.main(["down", "--to", "1", "--state-dir", str(tmp_path)]) == 0
     assert "result: rolled_back" in capsys.readouterr().out
+
+
+def test_cli_module_entry_point(tmp_path):
+    CampaignStore(tmp_path).close()
+    result = subprocess.run(
+        [sys.executable, "-m", "kalos.portal.migrate", "status", "--state-dir", str(tmp_path)],
+        capture_output=True, text=True, timeout=30, check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    assert f"schema version: v{migrate.SCHEMA_VERSION}" in result.stdout
 
 
 # --- isolation --------------------------------------------------------------- #

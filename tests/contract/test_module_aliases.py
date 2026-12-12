@@ -9,8 +9,8 @@ Two parts:
    old import name` works; reload keeps the identity.
 2. The registry (`kalos._moved.MOVED`): every entry's old path imports as the
    very module at its new path, every submodule of a moved package does too,
-   the file left at the old path is a pure two-line shim, and no shim exists
-   without a registry entry. Empty until the first Phase 2 move.
+   and no shim exists without a registry entry. Shims are pure two-line files,
+   except for the migration CLI, which delegates when run as `__main__`.
 """
 from __future__ import annotations
 
@@ -142,9 +142,16 @@ def _shim_files() -> dict[str, Path]:
 def test_every_shim_is_registered_and_pure() -> None:
     shims = _shim_files()
     assert sorted(set(shims) - set(_moved.MOVED)) == [], "shim files without a MOVED entry"
-    for path in shims.values():
+    for name, path in shims.items():
         tree = ast.parse(path.read_text(encoding="utf-8"))
         body = [n for n in tree.body if not (isinstance(n, ast.Expr) and isinstance(n.value, ast.Constant))]
+        if name == "kalos.portal.migrate":
+            assert [ast.unparse(node) for node in body] == [
+                "from kalos._moved import alias",
+                "from kalos.storage.migrate import main",
+                "if __name__ == '__main__':\n    raise SystemExit(main())\nelse:\n    alias(__name__)",
+            ], path
+            continue
         assert len(body) == 2, f"{path}: a shim is exactly `from kalos._moved import alias` + `alias(__name__)`"
         imp, call = body
         assert isinstance(imp, ast.ImportFrom) and imp.module == "kalos._moved", path
