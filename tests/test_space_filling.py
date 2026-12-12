@@ -16,7 +16,6 @@ from kalos.core.space_filling import (
 from kalos.envconfig import ConfigError
 from kalos.portal.config import (
     check_env_settings,
-    cv_workers_setting,
     space_filling_small_n_setting,
 )
 
@@ -157,26 +156,17 @@ def test_space_filling_categorical_balance_and_short_batch_notice():
     assert set(short.X[:, 0].astype(int)) == {1, 2}
 
 
-def test_space_filling_and_cv_workers_config_flags(monkeypatch):
+def test_space_filling_config_flag(monkeypatch):
     monkeypatch.delenv("KALOS_SPACE_FILLING_SMALL_N", raising=False)
-    monkeypatch.delenv("KALOS_CV_WORKERS", raising=False)
     assert space_filling_small_n_setting() is False
-    assert cv_workers_setting() == 1
     check_env_settings()
 
     monkeypatch.setenv("KALOS_SPACE_FILLING_SMALL_N", "1")
-    monkeypatch.setenv("KALOS_CV_WORKERS", "4")
     assert space_filling_small_n_setting() is True
-    assert cv_workers_setting() == 4
     check_env_settings()
 
     monkeypatch.setenv("KALOS_SPACE_FILLING_SMALL_N", "maybe")
     with pytest.raises(ConfigError, match="KALOS_SPACE_FILLING_SMALL_N"):
-        check_env_settings()
-
-    monkeypatch.setenv("KALOS_SPACE_FILLING_SMALL_N", "0")
-    monkeypatch.setenv("KALOS_CV_WORKERS", "9")
-    with pytest.raises(ConfigError, match="KALOS_CV_WORKERS"):
         check_env_settings()
 
 

@@ -41,7 +41,6 @@ from kalos.analysis.parts.trust_gate import clears_floor as trust_clears_floor
 from kalos.analysis.stages.prepare import PreparedAnalysis
 from kalos.analysis.verdict import model_verdict, refusal_for
 from kalos.config.settings import (
-    cv_workers_setting,
     feas_onehot_cat_setting,
     frontier_engine_setting,
 )
@@ -261,11 +260,10 @@ def evaluate_trust(
         (lambda: _FrontierCVSurrogate(seed=ANALYZE_SEED)) if _use_frontier_cv else None
     )
 
-    cv_workers = cv_workers_setting()
     progress("fitting", 0.15)
     rep = grouped_cv_report(
         X, y, groups=groups, n_splits=5, bounds=bounds, cat_dims=cat_dims,
-        n_repeats=CV_N_REPEATS, n_workers=cv_workers,
+        n_repeats=CV_N_REPEATS,
         surrogate_factory=cv_surrogate_factory,
     )
     primary_basis = (
@@ -283,7 +281,7 @@ def evaluate_trust(
         ),
         lambda g: grouped_cv_report(
             X, y, groups=g, n_splits=5, bounds=bounds, cat_dims=cat_dims,
-            n_repeats=CV_N_REPEATS, n_workers=cv_workers,
+            n_repeats=CV_N_REPEATS,
             surrogate_factory=cv_surrogate_factory,
         ),
         n_exact_recipes=len(set(np.asarray(recipe_key).tolist())),
