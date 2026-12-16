@@ -307,7 +307,7 @@ def calibrate_differential_evolution(problem: CalibrationProblem, budget: int, s
                                      n_init: int | None = None) -> CalibrationResult:
     """scipy differential evolution (best1bin, no polish) whose initial population is the
     shared initial design; stopped at exactly `budget` evaluations."""
-    from scipy.optimize import differential_evolution
+    from scipy.optimize import Bounds, differential_evolution
 
     t0 = time.perf_counter()
     c = _Counter(problem, budget)
@@ -316,7 +316,7 @@ def calibrate_differential_evolution(problem: CalibrationProblem, budget: int, s
     msg, conv = "", False
     try:
         res = differential_evolution(
-            c.loss, bounds=[(float(b[0]), float(b[1])) for b in problem.bounds], init=pop, seed=int(seed), polish=False,
+            c.loss, bounds=Bounds(problem.bounds[:, 0], problem.bounds[:, 1]), init=pop, seed=int(seed), polish=False,
             tol=1e-10, atol=0.0, maxiter=10 * budget, updating="immediate",
         )
         msg, conv = str(res.message), bool(res.success)
@@ -333,11 +333,12 @@ def _log_loss(history_losses: list[float]) -> np.ndarray:
 
 
 def calibrate_kalos_bo(problem: CalibrationProblem, budget: int, seed: int, *,
-                       n_init: int | None = None, q: int = 4, num_restarts: int = 4,
+                       n_init: int | None = None, q: int = 1, num_restarts: int = 4,
                        raw_samples: int = 128) -> CalibrationResult:
     """Bayesian optimisation through `kalos.core`: a GP (`Surrogate`) on log(loss)
     over the box and batches of `q` qLogNEI proposals (`propose_batch`, minimising),
-    after the shared Sobol initial design.
+    after the shared Sobol initial design. Default q=1 (fully sequential): in a pilot on
+    oscillator seeds 0-1, q=4 batches lost most of the adaptivity at a 60-evaluation budget.
 
     A failed GP fit or proposal step stops the run with `converged=False` and the
     reason; the best design-point so far is still returned and labelled as such.
@@ -375,7 +376,7 @@ def calibrate_kalos_bo(problem: CalibrationProblem, budget: int, seed: int, *,
 
 
 def calibrate_baybe_bo(problem: CalibrationProblem, budget: int, seed: int, *,
-                       n_init: int | None = None, q: int = 4) -> CalibrationResult:
+                       n_init: int | None = None, q: int = 1) -> CalibrationResult:
     """BayBE `Campaign` with its default recommender on log(loss) (minimised), seeded
     with the shared initial design. Returns an explicit unavailable result
     (`available=False`, `theta_hat=None`) when BayBE cannot be imported."""
