@@ -68,6 +68,11 @@ PLACEMENT: dict[str, str] = {
     "kalos.core": "core",
     "kalos.features": "core",
     "kalos.versions": "core",
+    # Kalos 2.0 numerical packages: HTTP-, storage- and LLM-free, same rules as core.
+    "kalos.surrogates": "core",
+    "kalos.optimization": "core",
+    "kalos.reliability": "core",
+    "kalos.twins": "core",
     "kalos.normalize": "libs",
     "kalos.domains": "libs",
     "kalos.validation": "libs",
