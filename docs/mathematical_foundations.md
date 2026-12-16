@@ -455,4 +455,37 @@ system cannot look better only by declining hard cases.
 
 ## Dynamic systems and calibration (kalos.twins)
 
-Filled in by the lead from the implementation.
+The full derivations and the measured studies are in [digital_twins.md](digital_twins.md); this
+is the summary of what `kalos.twins` computes.
+
+**Models.** Continuous `ds/dt = f(t, s, u(t), theta)`, `y = h(s, theta)`; discrete
+`s[k+1] = f(s[k], a[k], theta)`. Shipped systems: damped oscillator
+`x'' = -damping x' - stiffness x + u`, pendulum, thermal 1R1C and 2R2C (interior temperature only).
+
+**Calibration loss.** `r(theta) = concat_e (yhat_e(theta) - y_e) / s`, `L(theta) = sqrt(mean(r^2))`,
+`s = 1` (`rmse`) or the pooled per-channel standard deviation (`nrmse`). One budget unit is one
+evaluation of `L`; finite-difference probes count. All calibrators share box, data, budget and
+initial design. `kalos_bo` fits a GP to `log L` and proposes with qLogNEI; a failed fit stops it
+with a reason and is never replaced by random search.
+
+**Local uncertainty.** With `J = dr/dtheta` at `theta_hat`, `n` residuals, `p` parameters:
+
+```
+sigma^2 = r'r / (n - p)      FIM = J'J / sigma^2      Cov = sigma^2 (J'J)^-1
+CI_j    = theta_j +/- t_{n-p, 0.975} sqrt(Cov_jj)
+```
+
+Identifiability verdict from `cond(J_s'J_s)`, `J_s = J diag(|theta_hat|)`: not identifiable if
+`cond > 1e8` or `n <= p`; weakly identifiable if `cond > 1e4` or a relative CI half-width exceeds
+50 %; otherwise identifiable. The thresholds are conventions. These intervals come from a local
+linearisation under i.i.d. Gaussian noise and a correct model; they are not called calibrated, and
+they are meaningless at a non-converged `theta_hat` (measured coverage is reported in
+digital_twins.md).
+
+**Hybrid model.** `ds/dt = f_physics(s, u, theta) + g(s, u)` with `g` a ridge regression on degree-3
+polynomial features, fitted to estimated derivative residuals. Requires full-state observations.
+
+**Design.** `F(x) = S'S / sigma^2` with `S = dy/dlog(theta)` at `theta_hat`;
+`IG(x) = 1/2 [logdet(F_prior + F(x)) - logdet(F_prior)]`; plug-in improvement `I(x)`;
+`A(x) = lambda minmax(I) + (1 - lambda) minmax(IG)`, optionally divided by cost. `I` is not an
+expected improvement and `F` is evaluated at the plug-in estimate.

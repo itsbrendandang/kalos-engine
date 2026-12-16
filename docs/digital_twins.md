@@ -238,7 +238,28 @@ experiment, then one chosen experiment per round; **10 seeds**. Median relative 
 Seed 0 selections: `improvement`: ['free x0=0.5 short', 'free x0=1.0 short']; `information`: ['free x0=1.0 long']; `mixed`: ['free x0=1.0 long']; `random`: ['free x0=0.5 long', 'sine A=0.5 w=3.0 short', 'sine A=0.5 w=4.5 long', 'sine A=1.0 w=1.0 long', 'sine A=1.0 w=3.0 short'].
 
 Plot: `benchmarks/results/twins/active_learning_design.png`. Raw: `active_learning_design.json`.
-<!--INTERP-->
+### 3.4 Reading of these results
+
+- **A gradient-based least-squares solver is the right tool for these problems, not Bayesian
+  optimisation.** Multi-start trust-region least squares reached the noise floor on both systems
+  (training RMSE 0.0487 at sigma 0.05; 0.0972 at sigma 0.1), was the cheapest in wall time, and was
+  the only method whose Laplace intervals covered near the nominal 95 % (0.93 and 0.94).
+- **Kalos BO beat the other derivative-free baselines on the oscillator and lost to BayBE.** Against
+  L-BFGS-B, differential evolution and random search the paired intervals on parameter error and
+  out-of-sample RMSE exclude zero in Kalos's favour. BayBE's default recommender was better than
+  Kalos BO on both metrics (parameter error -0.262 [-0.455, -0.0746]) at about 2.4x the runtime.
+- **On the 2R2C network neither BO method calibrated the model.** Kalos BO and BayBE stopped at a
+  training RMSE of 1.34 and 1.33, which is the error of the misspecified 1R1C fit (1.330): at 80
+  evaluations in four dimensions both found the one-time-constant basin and not the true
+  parameters. BayBE's parameter error was lower than Kalos BO's (-1.14 [-1.69, -0.619]); on
+  parameter error Kalos BO was also worse than L-BFGS-B and differential evolution, while better
+  than them on out-of-sample RMSE. BayBE took 51 s per run against 19 s.
+- **Laplace intervals away from the optimum are not usable.** Coverage for every method other than
+  least squares was 0.10 to 0.42. The `converged` flag of the global calibrators means "budget
+  spent without error", not "optimum reached", so it cannot be used to trust those intervals.
+- **Information-driven design worked on this toy problem.** After six experiments the `information`
+  and `mixed` strategies had lower parameter error than random selection with intervals excluding
+  zero; pure `improvement` did not (interval includes zero). Ten seeds, 24 candidates, one system.
 <!--RESULTS-END-->
 
 ## 4. Limitations
