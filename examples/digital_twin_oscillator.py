@@ -102,7 +102,8 @@ def main() -> None:
     fits = {r["method"]: r for r in rows if r["seed"] == 0}
     ls_theta = np.array(fits["least_squares"]["theta_hat"])
     ident = analyze_identifiability(problem, ls_theta)
-    prof = profile_likelihood(problem, ls_theta, 0, grid=np.linspace(0.2, 0.6, 21))
+    half = 4.0 * float(ident.std_errors[0])  # profile grid spans +/- 4 Laplace standard errors
+    prof = profile_likelihood(problem, ls_theta, 0, grid=np.linspace(max(0.0, ls_theta[0] - half), ls_theta[0] + half, 21))
     band = propagate_uncertainty(case.system, ls_theta, ident.covariance, [-1.5, 1.0], T, 200, 0)
     clean = case.heldout_clean[0].observations
     band_cov = float(np.mean((clean >= band.lower) & (clean <= band.upper)))

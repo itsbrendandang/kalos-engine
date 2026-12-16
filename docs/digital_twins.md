@@ -1,0 +1,262 @@
+# Digital twins and system identification (`kalos.twins`)
+
+> **Status and honesty statement.** Every dataset on this page is **SYNTHETIC**: trajectories are
+> generated from a known reference model with seeded Gaussian noise. **No physical hardware
+> validation has been done.** The numbers below are measured outputs of the commands printed next
+> to them, on one machine; they describe these small synthetic problems and nothing else.
+
+`kalos.twins` is an optional, domain-agnostic package (numpy + scipy; torch/BoTorch and BayBE are
+imported lazily, only inside the two Bayesian-optimisation calibrators). It lives in the `core`
+import layer and imports only `kalos.core`.
+
+## 1. Interfaces
+
+| Module | Public API |
+|---|---|
+| `systems.py` | `DynamicSystem` (ABC: `state_names`, `param_names`, `param_bounds`, `rhs(t, s, u, theta)`, `observe(s, theta)`, `physical_checks(t, states, theta, forced=)`, `validate_theta`), `DampedOscillator`, `NonlinearOscillator` (cubic stiffness + smoothed Coulomb friction, used as a synthetic truth), `Pendulum`, `ThermalRC(order=1\|2)`, `DiscreteStateSpace`; typed errors `TwinError` > `ParameterError`, `IntegrationError`, `DataError`, `BudgetError` |
+| `simulate.py` | `Trajectory(t, observations, kind, states, s0, u, label, meta)`, `simulate(system, theta, s0, t_eval, u=None, method="RK45"\|"LSODA", rtol, atol)`, `add_measurement_noise`, `synthetic_reference` |
+| `calibrate.py` | `CalibrationProblem(system, trajectories_measured, loss="rmse"\|"nrmse", param_bounds, theta0)`, `calibrate(problem, budget, seed, method=...) -> CalibrationResult`, `CALIBRATORS`, `initial_design` |
+| `identifiability.py` | `analyze_identifiability`, `residual_jacobian`, `profile_likelihood`, `parametric_bootstrap`, `propagate_uncertainty` |
+| `hybrid.py` | `HybridResidualModel`, `estimate_derivatives`, `compare_hybrid_to_physics` |
+| `evaluate.py` | `rollout_rmse`, `one_step_error`, `error_vs_horizon`, `stability_check`, `physical_consistency`, `discrepancy_summary`, `evaluate_twin` |
+| `design.py` | `CandidateExperiment`, `expected_fisher_information`, `information_gain`, `score_candidates`, `run_design_loop` |
+| `study.py` | `StudyCase`, `run_study`, `summarise`, `paired_bootstrap` (the seeded benchmark harness used by the examples) |
+
+### Provenance is mandatory
+
+`Trajectory.kind` must be one of `"measured"`, `"simulated"`, `"predicted"`, `"synthetic_reference"`.
+Noise added to a synthetic reference keeps it `synthetic_reference`; `Trajectory.relabel("measured")`
+on anything that is not already measured raises `DataError`; `simulate()` cannot emit `measured`.
+`Trajectory.to_dict()` always carries `kind` and a `synthetic` flag, `CalibrationResult.data_kinds`
+records what a fit was trained on, and uncertainty bands are always `kind="predicted"`.
+
+### Typed failures
+
+Invalid parameters (NaN, wrong length, outside the box) raise `ParameterError` before integration.
+A solver failure, non-finite state, or a state beyond `state_limit` raises `IntegrationError`;
+`simulate` never returns numbers from a failed integration. Inside a calibrator a failed simulation
+is counted against the budget, recorded as `inf` in the history, reported in `n_failed_sims`, and
+shown to the optimiser as a large finite penalty.
+
+## 2. Mathematics
+
+**State-space forms.** Continuous: `ds/dt = f(t, s, u(t), theta)`, `y = h(s, theta)`. Discrete:
+`s[k+1] = f(s[k], a[k], theta)`.
+
+- Damped oscillator, `theta = (damping, stiffness) = (c/m, k/m)`: `x'' = -damping x' - stiffness x + u`.
+  The alternative `(m, c, k)` parametrisation is provided because, unforced, it is structurally
+  unidentifiable (only the two ratios enter).
+- Pendulum: `phi'' = -damping phi' - g_over_l sin(phi) + u`.
+- Thermal 1R1C: `C dT/dt = (T_amb - T)/R + u`. Thermal 2R2C:
+  `C_i dT_i/dt = (T_e - T_i)/R_i + u`, `C_e dT_e/dt = (T_i - T_e)/R_i + (T_amb - T_e)/R_e`; only `T_i` is observed.
+
+**Loss.** With experiments `e`, observations `y_e` and simulations `yhat_e(theta)`, the scaled
+residual vector is `r(theta) = concat_e (yhat_e - y_e)/s` (`s = 1` for `rmse`, the pooled per-channel
+standard deviation of the data for `nrmse`) and `L(theta) = sqrt(mean(r^2))`.
+
+**Budget.** One simulator evaluation = one evaluation of `L` at one `theta` (all experiments of the
+problem simulated once). Finite-difference probes of `least_squares` and `lbfgs` are counted. A
+calibrator is stopped when it asks for evaluation `budget + 1`. `history[i]` is the best loss in
+evaluations `0..i`.
+
+**Calibrators** (same box, data, budget and initial design: `theta0` followed by scrambled Sobol
+points from the seed): `least_squares` (scipy TRF, multi-start over the design rows), `lbfgs`
+(L-BFGS-B, forward-difference gradients), `differential_evolution` (scipy, population initialised
+with the design), `random_search`, `kalos_bo` (GP on `log L` via `kalos.core.surrogate.Surrogate`
+and qLogNEI via `kalos.core.optimize.propose_batch`), `baybe_bo` (BayBE `Campaign`, default
+recommender, target `log L` minimised). A failed GP fit stops `kalos_bo` with `converged=False`
+and the reason; it is never replaced by random search. If BayBE cannot be imported `baybe_bo`
+returns `available=False`, `theta_hat=None`.
+
+**Laplace covariance and Fisher information.** At `theta_hat`, with `J = dr/dtheta` (central
+differences), `n` residuals and `p` parameters:
+
+```
+sigma^2 = r'r / (n - p)        FIM = J'J / sigma^2        Cov = sigma^2 (J'J)^-1
+CI_j    = theta_j +/- t_{n-p, 0.975} sqrt(Cov_jj)
+```
+
+The verdict uses the eigenvalues of the log-parameter information `J_s'J_s`, `J_s = J diag(|theta_hat|)`,
+with `cond = lambda_max / lambda_min`: **not identifiable** if `cond > 1e8` or `n <= p` (no
+covariance, infinite CIs, and the unidentifiable parameter combination is named); **weakly
+identifiable** if `cond > 1e4` or any relative CI half-width exceeds 50 %; otherwise
+**identifiable**. The thresholds are conventions. `profile_likelihood` re-optimises the other
+parameters on a grid and keeps values with `n log(RSS/RSS_min) <= chi2_1(0.95)`, flagging an
+interval that runs into the grid edge as open. `parametric_bootstrap` refits noisy re-simulations.
+`propagate_uncertainty` samples `theta ~ N(theta_hat, Cov)`, simulates each draw and returns
+pointwise quantile bands (`kind="predicted"`, with method and caveat text).
+
+These are approximate intervals from a local linearisation that assumes i.i.d. Gaussian residuals
+and a correct model structure. We do not call them calibrated; the measured coverage on the
+synthetic studies is reported below.
+
+**Hybrid residual model.** `ds/dt = f_physics(s, u, theta) + g(s, u)`, with `g` a ridge regression
+on polynomial features (degree 3) of the standardised `(s, u)`, fitted to
+`ds/dt_estimated - f_physics` where the derivative comes from a cubic smoothing spline (smoothing
+`n sigma^2`) or central differences. It needs full-state observations (no state estimator exists
+here) and is judged only on held-out trajectories. **Neural ODEs are deliberately not implemented.**
+
+**Design acquisition.** For candidate `x`, sensitivities `S(x) = dy/dlog(theta)` at `theta_hat`:
+
+```
+F(x)  = S'S / sigma^2
+IG(x) = 1/2 [ logdet(F_prior + F(x)) - logdet(F_prior) ]        (D-optimal information gain)
+I(x)  = max(0, outcome(yhat(x; theta_hat)) - best_observed_outcome)
+A(x)  = lambda * minmax(I)(x) + (1 - lambda) * minmax(IG)(x)     [ / cost(x) if use_cost ]
+```
+
+Both terms are min-max normalised over the candidate set. `I(x)` is a plug-in improvement (no
+predictive uncertainty), not an expected improvement; `F(x)` is evaluated at the plug-in `theta_hat`.
+
+## 3. Measured results (SYNTHETIC data only)
+
+All commands were run from the repository root with `KALOS_NO_PAID_CALLS=1`; each writes raw
+per-seed JSON and PNG plots to `benchmarks/results/twins/`. Tables show the median over seeds with
+the interquartile range in brackets. "param rel. error" is `sqrt(mean(((theta_hat - theta_true)/theta_true)^2))`;
+"out-of-sample RMSE" is the open-loop rollout error on unseen experiments against the noise-free
+synthetic reference; "95% CI coverage" is the fraction of Laplace intervals (all parameters, all
+seeds) that contain the true value, with the number of intervals in parentheses.
+
+<!--RESULTS-BEGIN-->
+### 3.1 Damped oscillator (SYNTHETIC)
+
+Command: `KALOS_NO_PAID_CALLS=1 .venv/bin/python examples/digital_twin_oscillator.py --seeds 20 --budget 40` (wall time 104 s, 3 processes).
+Reference `theta_true = [0.4, 9.0]` (hidden from calibrators), deliberately wrong initial simulator
+`[2.0, 30.0]`, noise sigma 0.05, two training trajectories, three unseen
+test experiments (two initial conditions, one sinusoidal input). **20 seeds, budget 40
+simulator evaluations per method**, BO proposals fully sequential (q = 1).
+
+| method | param rel. error | train RMSE | out-of-sample RMSE | evals used | runtime s | 95% CI coverage (n) |
+|---|---|---|---|---|---|---|
+| least_squares | 0.0111 [0.00542, 0.0192] | 0.0487 [0.0475, 0.0511] | 0.00484 [0.00313, 0.00758] | 40 [40, 40] | 0.65 [0.64, 0.66] | 0.93 (40) |
+| lbfgs | 0.983 [0.296, 1.68] | 0.232 [0.212, 0.251] | 0.252 [0.225, 0.277] | 40 [40, 40] | 0.52 [0.50, 0.54] | 0.10 (40) |
+| differential_evolution | 1.23 [0.33, 2.59] | 0.188 [0.122, 0.238] | 0.204 [0.115, 0.268] | 40 [40, 40] | 0.67 [0.66, 0.73] | 0.20 (40) |
+| random_search | 1.6 [0.98, 2.64] | 0.219 [0.182, 0.243] | 0.234 [0.191, 0.273] | 40 [40, 40] | 0.76 [0.72, 0.79] | 0.23 (40) |
+| kalos_bo | 0.318 [0.121, 0.667] | 0.105 [0.0671, 0.155] | 0.104 [0.0595, 0.166] | 40 [40, 40] | 2.89 [2.59, 3.17] | 0.20 (40) |
+| baybe_bo | 0.0669 [0.0178, 0.244] | 0.0543 [0.0503, 0.0806] | 0.0298 [0.0145, 0.0673] | 40 [40, 40] | 6.86 [6.35, 7.78] | 0.38 (40) |
+
+Median best-so-far training RMSE (noise sigma = 0.05):
+
+| method | after 10 evals | after 20 evals | after 30 evals | after 40 evals |
+|---|---|---|---|---|
+| least_squares | 0.225 | 0.101 | 0.0487 | 0.0487 |
+| lbfgs | 0.286 | 0.278 | 0.264 | 0.232 |
+| differential_evolution | 0.271 | 0.239 | 0.223 | 0.188 |
+| random_search | 0.271 | 0.263 | 0.24 | 0.219 |
+| kalos_bo | 0.271 | 0.221 | 0.163 | 0.105 |
+| baybe_bo | 0.271 | 0.214 | 0.109 | 0.0543 |
+
+Paired differences versus Kalos BO over seeds (5000-resample percentile bootstrap; negative = lower than Kalos BO):
+
+| method minus kalos_bo | param_rel_error: mean diff [95% CI] | oos_rmse: mean diff [95% CI] | runtime_s: mean diff [95% CI] |
+|---|---|---|---|
+| least_squares | -0.473 [-0.7, -0.269] | -0.104 [-0.134, -0.0765] | -2.27 [-2.43, -2.11] |
+| lbfgs | 0.737 [0.255, 1.26] | 0.12 [0.0736, 0.163] | -2.4 [-2.56, -2.23] |
+| differential_evolution | 1.09 [0.42, 1.79] | 0.0829 [0.0356, 0.129] | -2.23 [-2.39, -2.08] |
+| random_search | 1.29 [0.821, 1.78] | 0.118 [0.0738, 0.161] | -2.17 [-2.33, -2.01] |
+| baybe_bo | -0.262 [-0.455, -0.0746] | -0.0569 [-0.0877, -0.024] | 4.22 [3.54, 5.02] |
+
+Identifiability verdicts at each method's `theta_hat`: `least_squares`: identifiable x20 (converged flag 20/20); `lbfgs`: identifiable x20 (converged flag 0/20); `differential_evolution`: identifiable x19, weakly identifiable x1 (converged flag 20/20); `random_search`: identifiable x20 (converged flag 20/20); `kalos_bo`: identifiable x20 (converged flag 20/20); `baybe_bo`: identifiable x20 (converged flag 20/20).
+
+Seed 0, `least_squares`: verdict **identifiable** (condition number 53.1; all relative 95% CI half-widths <= 3.8%); 95 % CI damping
+[0.4017, 0.4334], stiffness [8.9314, 9.0253];
+profile-likelihood interval for damping [0.420, 0.420] (grid step 0.02);
+the pointwise 95 % predicted band on the first unseen initial condition contains the noise-free reference at
+49% of time points for this one seed (parameter-only band; see the
+seeded Monte-Carlo test for the average over seeds).
+
+Plots: `benchmarks/results/twins/oscillator_trajectories.png`, `oscillator_best_so_far.png`. Raw: `oscillator_calibration.json`.
+
+**Hybrid residual model (SYNTHETIC truth `x'' = -0.3 x' - 4 x - 3 x^3 (SYNTHETIC)`).** Physics-only (linear oscillator fitted by least squares,
+`theta_hat = [0.467, 6.399]`) held-out rollout RMSE [0.3735, 0.4759];
+hybrid (ridge, 10 polynomial features, 471 derivative samples) held-out rollout RMSE
+[0.0071, 0.0067] on 2 unseen initial conditions; `hybrid_beats_physics = True`.
+This is one seed, low noise (sigma 0.005), full-state observations, and held-out states inside the training range.
+
+### 3.2 Thermal RC network (SYNTHETIC)
+
+Command: `KALOS_NO_PAID_CALLS=1 .venv/bin/python examples/digital_twin_thermal_rc.py --seeds 12 --budget 80 --bo-batch 3` (wall time 313 s, 3 processes -
+longer than the 4-minute target for a demo; BayBE accounts for most of it).
+Truth 2R2C `theta_true = [0.5, 2.0, 2.0, 20.0]` (R_i, R_e, C_i, C_e), wrong initial simulator `[2.0, 5.0, 10.0, 100.0]`,
+noise sigma 0.1, only the interior temperature observed. **12 seeds, budget 80**;
+both BO calibrators propose q = 3 points per model refit here (time box).
+
+| method | param rel. error | train RMSE | out-of-sample RMSE | evals used | runtime s | 95% CI coverage (n) |
+|---|---|---|---|---|---|---|
+| least_squares | 0.00682 [0.00453, 0.0101] | 0.0972 [0.0927, 0.104] | 0.0111 [0.00858, 0.0148] | 80 [80, 80] | 0.44 [0.42, 0.44] | 0.94 (48) |
+| lbfgs | 3.18 [3.17, 3.24] | 4.11 [4.09, 4.19] | 1.52 [1.44, 1.65] | 80 [80, 80] | 0.52 [0.45, 0.60] | 0.42 (48) |
+| differential_evolution | 3.55 [2.24, 3.88] | 2.23 [2.13, 2.42] | 1.95 [1.67, 2.06] | 80 [80, 80] | 0.26 [0.24, 0.27] | 0.35 (48) |
+| random_search | 2.69 [2.19, 3.54] | 2.67 [2.3, 3.8] | 1.48 [1.34, 2.24] | 80 [80, 80] | 0.22 [0.21, 0.22] | 0.35 (48) |
+| kalos_bo | 3.25 [3.21, 4.35] | 1.34 [1.33, 1.64] | 1.45 [1.44, 1.51] | 80 [80, 80] | 18.71 [17.61, 22.62] | 0.35 (48) |
+| baybe_bo | 3.17 [2.43, 3.2] | 1.33 [1.23, 1.35] | 1.43 [1.27, 1.44] | 80 [80, 80] | 51.44 [48.68, 54.05] | 0.31 (48) |
+
+Median best-so-far training RMSE (noise sigma = 0.1):
+
+| method | after 20 evals | after 40 evals | after 60 evals | after 80 evals |
+|---|---|---|---|---|
+| least_squares | 0.567 | 0.0988 | 0.0972 | 0.0972 |
+| lbfgs | 4.22 | 4.14 | 4.11 | 4.11 |
+| differential_evolution | 3.91 | 3.37 | 2.4 | 2.23 |
+| random_search | 3.91 | 3.88 | 3.49 | 2.67 |
+| kalos_bo | 3.53 | 1.76 | 1.39 | 1.34 |
+| baybe_bo | 2.99 | 1.45 | 1.34 | 1.33 |
+
+Paired differences versus Kalos BO:
+
+| method minus kalos_bo | param_rel_error: mean diff [95% CI] | oos_rmse: mean diff [95% CI] | runtime_s: mean diff [95% CI] |
+|---|---|---|---|
+| least_squares | -3.71 [-4.13, -3.33] | -1.45 [-1.48, -1.44] | -19 [-20.9, -17.1] |
+| lbfgs | -0.708 [-1.39, -0.17] | 0.154 [0.0159, 0.371] | -18.9 [-20.8, -17] |
+| differential_evolution | -0.738 [-1.57, -0.00562] | 0.439 [0.264, 0.616] | -19.2 [-21, -17.2] |
+| random_search | -0.767 [-1.95, 0.373] | 0.399 [-0.028, 0.895] | -19.2 [-21.1, -17.3] |
+| baybe_bo | -1.14 [-1.69, -0.619] | -0.217 [-0.406, -0.0588] | 33.8 [29.7, 38.4] |
+
+Identifiability verdicts at each method's `theta_hat`: `least_squares`: identifiable x12 (converged flag 9/12); `lbfgs`: weakly identifiable x12 (converged flag 0/12); `differential_evolution`: identifiable x1, weakly identifiable x11 (converged flag 12/12); `random_search`: identifiable x2, weakly identifiable x10 (converged flag 12/12); `kalos_bo`: weakly identifiable x12 (converged flag 12/12); `baybe_bo`: identifiable x2, weakly identifiable x10 (converged flag 12/12).
+Seed 0, 2R2C `least_squares`: **identifiable** (condition number 123; all relative 95% CI half-widths <= 3.8%).
+
+**Misspecified 1R1C fitted to the 2R2C data** (least squares, 80 evaluations, 12 seeds): median training RMSE
+1.330 and median out-of-sample RMSE 1.430 against noise sigma 0.1; identifiability verdicts
+{'identifiable': 12}; discrepancy verdicts {'structured discrepancy': 12}. The 1R1C parameters are well determined by the data and
+still wrong for the system: identifiability says nothing about model adequacy, the discrepancy summary does.
+
+Plots: `benchmarks/results/twins/thermal_rc_trajectories.png`, `thermal_rc_best_so_far.png`. Raw: `thermal_rc_calibration.json`.
+
+### 3.3 Information-driven design (SYNTHETIC)
+
+Command: `KALOS_NO_PAID_CALLS=1 .venv/bin/python examples/active_learning_design.py --seeds 10 --rounds 5` (wall time 166 s, 3 processes).
+Hidden oscillator `[0.4, 9.0]`, noise sigma 0.05, 24 candidate experiments, one weak initial
+experiment, then one chosen experiment per round; **10 seeds**. Median relative parameter error and median log CI volume
+(`-1/2 logdet F`, log-parameters) versus number of experiments run; paired bootstrap of the final values against random selection.
+
+| strategy | err after 1 | err after 2 | err after 3 | err after 4 | err after 5 | err after 6 | log vol after 1 | log vol after 6 | final err minus random [95% CI] | final log vol minus random [95% CI] |
+|---|---|---|---|---|---|---|---|---|---|---|
+| improvement | 0.716 | 0.0283 | 0.0131 | 0.0144 | 0.0157 | 0.00919 | 6.36 | -9.47 | -0.0175 [-0.0422, 0.0025] | -1.23 [-2.03, -0.52] |
+| information | 0.716 | 0.0219 | 0.0121 | 0.0094 | 0.00796 | 0.0045 | 6.36 | -11.18 | -0.0237 [-0.0487, -0.0049] | -2.89 [-3.78, -2.07] |
+| mixed | 0.716 | 0.0203 | 0.0109 | 0.0103 | 0.00932 | 0.00699 | 6.36 | -11.18 | -0.0229 [-0.0489, -0.0035] | -2.90 [-3.81, -2.07] |
+| random | 0.716 | 0.145 | 0.042 | 0.027 | 0.0191 | 0.0157 | 6.36 | -8.66 | - | - |
+
+Seed 0 selections: `improvement`: ['free x0=0.5 short', 'free x0=1.0 short']; `information`: ['free x0=1.0 long']; `mixed`: ['free x0=1.0 long']; `random`: ['free x0=0.5 long', 'sine A=0.5 w=3.0 short', 'sine A=0.5 w=4.5 long', 'sine A=1.0 w=1.0 long', 'sine A=1.0 w=3.0 short'].
+
+Plot: `benchmarks/results/twins/active_learning_design.png`. Raw: `active_learning_design.json`.
+<!--INTERP-->
+<!--RESULTS-END-->
+
+## 4. Limitations
+
+- **No hardware validation.** Everything here is synthetic; real rigs bring unmodelled dynamics,
+  coloured noise, sensor bias, actuator limits and timing jitter that these studies do not contain.
+- **MuJoCo (or any other physics engine) is not integrated.** Only the small ODE models in
+  `systems.py` and user-defined `DynamicSystem` subclasses are supported.
+- **No neural ODE.** The hybrid model is ridge regression on polynomial features, requires
+  full-state observations, and extrapolates poorly outside the training state region.
+- **No state estimation.** There is no Kalman filter / EKF; hidden states are never estimated, so
+  one-step errors and the hybrid model are refused for partially observed systems.
+- **Uncertainty is local and model-conditional.** Laplace intervals assume the optimum was found,
+  Gaussian i.i.d. noise and a correct model; at a non-converged `theta_hat` or under model
+  discrepancy they are not meaningful, and the measured coverage for the global calibrators at
+  these budgets shows exactly that.
+- **Design is locally optimal.** Fisher information is evaluated at the current estimate, the
+  improvement term is plug-in, and the candidate set is finite.
+- **Small problems, one machine.** 2-4 parameters, 2 states, millisecond simulators. Rankings may
+  differ for expensive, noisy or non-differentiable simulators; that regime was not measured here.
+- Runtimes include Python overhead of `solve_ivp` and are indicative only.
