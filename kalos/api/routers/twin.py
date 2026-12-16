@@ -10,7 +10,9 @@ plate, microbioreactor, shake flask, then bench, pilot and production bioreactor
 `kalos.twins.vessels`); the response's `progression`
 lists every stage in order, ending in the Phase 1 clinical trial stage, which is not
 modelled. `scale_up_check: true` predicts the runs in the latest vessel from the
-runs in earlier vessels. The work is `kalos.twins.service.bioprocess_twin_report`.
+runs in earlier vessels. A run or proposed run may also name its `instrument`
+(`kalos.twins.instruments`): catalogue metadata about software access, never a driver;
+nothing is sent to an instrument and no prediction changes. The work is `kalos.twins.service.bioprocess_twin_report`.
 
 - Nothing is written: the runs are used for one response and discarded. The tenant
   is `principal.tenant` and is only used to charge the analysis slot.
@@ -58,6 +60,11 @@ _Series = Annotated[list[_Num], Field(min_length=MIN_POINTS_PER_RUN, max_length=
 _Vessel = Literal[
     "well_plate_6", "microbioreactor", "shake_flask", "bench_bioreactor", "pilot_bioreactor", "production_bioreactor"
 ]
+# Must equal kalos.twins.instruments.INSTRUMENT_KEYS (tests/twins/test_twins_instruments.py checks it).
+_Instrument = Literal[
+    "beckman_coulter_biolector_xt", "sartorius_ambr_15_cell_culture", "getinge_micro_matrix",
+    "pioreactor_pioreactor_20ml", "sartorius_ambr_250_high_throughput", "eppendorf_dasbox_mini_bioreactor_system",
+]
 
 
 class _Feed(BaseModel):
@@ -86,6 +93,7 @@ class _Run(BaseModel):
     product_g_l: _Series
     feed: _Feed
     vessel: _Vessel | None = None
+    instrument: _Instrument | None = None
 
 
 class _Candidate(BaseModel):
@@ -99,6 +107,7 @@ class _Candidate(BaseModel):
     duration_h: _Num
     feed: _Feed
     vessel: _Vessel | None = None
+    instrument: _Instrument | None = None
 
 
 class _TwinBody(BaseModel):

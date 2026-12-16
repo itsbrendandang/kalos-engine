@@ -416,6 +416,34 @@ this shortfall is the band being too narrow after a three-run fit, not a scale e
 evidence about real scale-up in either direction: no real culture, oxygen limitation or mixing effect
 has been tested.
 
+### 3.8 Instrument named on a run (`kalos.twins.instruments`)
+
+A run or a proposed run may name the instrument it is made on. This is reference metadata, not a
+driver: Kalos sends nothing to any instrument and has tested none of the routes below.
+
+| key | instrument | filed under (Kalos) | software access (catalogue) | evidence on hardware (catalogue) |
+|---|---|---|---|---|
+| `beckman_coulter_biolector_xt` | Beckman Coulter (m2p-labs) BioLector XT | microbioreactor | vendor remote API | an outcome was measured |
+| `sartorius_ambr_15_cell_culture` | Sartorius ambr 15 cell culture | microbioreactor | vendor software only | vendor claim only |
+| `getinge_micro_matrix` | Getinge (Applikon) micro-Matrix | microbioreactor | vendor software only | none found |
+| `pioreactor_pioreactor_20ml` | Pioreactor 20ml | microbioreactor | open driver | vendor claim only |
+| `sartorius_ambr_250_high_throughput` | Sartorius ambr 250 high throughput | bench bioreactor | vendor remote API | an outcome was measured |
+| `eppendorf_dasbox_mini_bioreactor_system` | Eppendorf DASbox Mini Bioreactor System | bench bioreactor | vendor remote API | a command was accepted |
+
+- The maker, model, device type, the two catalogue columns and one source link per entry are copied
+  unchanged from the OpenRSI Instrument Hall inventory (MIT; `THIRD_PARTY.md` names the commit). They
+  are the six entries that inventory types as a bioreactor, out of 775. **Kalos has not checked any
+  of these claims.**
+- The "filed under" column is Kalos's own judgement; the catalogue does not make it. It is never
+  used to fill in a vessel: a run that names an instrument and no vessel stays "not stated", and a
+  stated vessel that differs gets a one-sentence note (`instruments.stated[].vessel_notes`).
+- **Naming an instrument changes no number** (`tests/twins/test_twins_instruments.py` compares the
+  whole response with and without it).
+- The response's `instruments.stated` lists only the instruments named in the request, each with
+  the runs and proposed runs that named it and a `handoff_note`: either the catalogue lists a route
+  another program could call (which Kalos does not use), or only the vendor's software is known and
+  the run has to be entered by hand.
+
 ## 4. Limitations
 
 - **No hardware validation.** Everything here is synthetic; real rigs bring unmodelled dynamics,

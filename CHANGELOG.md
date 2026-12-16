@@ -4,6 +4,22 @@ Newest first.
 
 ## Unreleased
 
+### Added - instrument named on a bioprocess twin run, and a run sheet in the demo
+
+A run or proposed run sent to `POST /api/twin/bioprocess` may name one of six bioreactor instruments
+(`kalos.twins.instruments`). The response's `instruments` block gives, for each instrument named, what
+a public catalogue says about driving it from software and the evidence it found on real hardware,
+with a hand-off note. The entries are copied from the OpenRSI Instrument Hall inventory (MIT, see
+`THIRD_PARTY.md`); Kalos has not checked them, ships no driver, sends nothing to an instrument, and a
+named instrument changes no prediction (tested). Which vessel stage each instrument is filed under is
+Kalos's own judgement and never fills in a vessel. Manifest `docs/openapi.json` regenerated.
+
+In the demo site the Bioprocess twin's first tab is now a run sheet for the selected proposed run:
+the predicted final product against the highest last-sample product among the fitted runs, the set-up
+as it was sent (vessel, instrument, volumes, feed), what to expect at the end, and how the run reaches
+the instrument. Fit details and parameters moved to a Model tab. Two proposed runs in the
+microbioreactor example name an instrument; that is the page's statement of a plan, not data.
+
 ### Added - Bioprocess twin workspace in the demo site
 
 `site/` gains a fourth workspace that draws the engine's own output for three synthetic requests

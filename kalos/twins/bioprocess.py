@@ -198,6 +198,7 @@ class RunPrediction:
     final_volume_l: float | None = None
     volume_l: np.ndarray | None = None  # V(t) of the central trajectory: V0 plus the feed, no uncertainty
     vessel: str | None = None
+    instrument: str | None = None  # a `kalos.twins.instruments` key the caller stated; changes no number
     extrapolation: list[str] = field(default_factory=list)
     n_used: int = 0
     n_rejected: int = 0
@@ -218,6 +219,7 @@ class RunPrediction:
                 "observation_names": list(OBSERVED), "t": arr(self.t), "median": arr(self.median),
                 "lower": arr(self.lower), "upper": arr(self.upper), "final": self.final,
                 "final_volume_l": self.final_volume_l, "volume_l": arr(self.volume_l), "vessel": self.vessel,
+                "instrument": self.instrument,
                 "extrapolation": list(self.extrapolation),
                 "n_used": self.n_used, "n_rejected": self.n_rejected, "method": self.method,
                 "caveat": self.caveat}
@@ -513,6 +515,7 @@ class BioprocessTwin:
                  for i, c in enumerate(candidates)]
         for p, c in zip(preds, candidates, strict=True):
             p.vessel = c.get("vessel")  # a not-judged result still says which vessel was asked about
+            p.instrument = c.get("instrument")
         ok = sorted((p for p in preds if p.status == "predicted"), key=lambda p: -p.final[by]["central"])
         return ok + [p for p in preds if p.status != "predicted"]
 

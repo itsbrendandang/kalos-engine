@@ -456,6 +456,25 @@
           "feed": {
             "$ref": "#/components/schemas/_Feed"
           },
+          "instrument": {
+            "anyOf": [
+              {
+                "enum": [
+                  "beckman_coulter_biolector_xt",
+                  "sartorius_ambr_15_cell_culture",
+                  "getinge_micro_matrix",
+                  "pioreactor_pioreactor_20ml",
+                  "sartorius_ambr_250_high_throughput",
+                  "eppendorf_dasbox_mini_bioreactor_system"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instrument"
+          },
           "label": {
             "maxLength": 80,
             "minLength": 1,
@@ -1258,6 +1277,25 @@
           },
           "feed": {
             "$ref": "#/components/schemas/_Feed"
+          },
+          "instrument": {
+            "anyOf": [
+              {
+                "enum": [
+                  "beckman_coulter_biolector_xt",
+                  "sartorius_ambr_15_cell_culture",
+                  "getinge_micro_matrix",
+                  "pioreactor_pioreactor_20ml",
+                  "sartorius_ambr_250_high_throughput",
+                  "eppendorf_dasbox_mini_bioreactor_system"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instrument"
           },
           "kind": {
             "enum": [

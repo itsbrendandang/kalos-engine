@@ -10,9 +10,9 @@ needs and raises `DataError` with the run index, never the caller's label):
     {"s_feed_g_l": 400.0,
      "runs": [{"label", "kind": "measured" | "synthetic_reference", "v0_l",
                "t_h": [...], "biomass_g_l": [...], "substrate_g_l": [...],
-               "product_g_l": [...], "feed": <feed>, "vessel"?: <vessel>}],
+               "product_g_l": [...], "feed": <feed>, "vessel"?: <vessel>, "instrument"?: <instrument>}],
      "candidates": [{"label", "x0_g_l", "s0_g_l", "p0_g_l", "v0_l", "duration_h",
-                     "feed": <feed>, "vessel"?: <vessel>}],
+                     "feed": <feed>, "vessel"?: <vessel>, "instrument"?: <instrument>}],
      "validate": false, "scale_up_check": false}
 
 `<vessel>` is a key of `kalos.twins.vessels.VESSELS` (6-well plate to production
@@ -21,6 +21,11 @@ default. The response's `progression` lists every stage in order with the runs s
 in it, ending in the Phase 1 clinical trial stage, which the twin does not model.
 `scale_up_check: true` holds out the runs in the latest vessel and predicts them from
 a fit to the runs in earlier vessels (one extra fit).
+
+`<instrument>` is a key of `kalos.twins.instruments.INSTRUMENTS`: reference metadata
+copied from a public catalogue. It is stated by the caller, never inferred, changes no
+prediction, and Kalos sends nothing to the instrument. The response's `instruments`
+holds the catalogue entry of each instrument named in the request.
 
 `<feed>` is one of
 
@@ -53,6 +58,13 @@ from kalos.twins.bioprocess import (
     exponential_feed,
     run_from_measurements,
     scale_up_check_blocker,
+)
+from kalos.twins.instruments import (
+    CATALOGUE,
+    CATALOGUE_NOTE,
+    INSTRUMENT_KEYS,
+    instrument_record,
+    vessel_mismatch,
 )
 from kalos.twins.simulate import simulate
 from kalos.twins.systems import DataError
@@ -164,6 +176,32 @@ def _vessel(spec: Mapping[str, Any], where: str) -> str | None:
     return raw
 
 
+def _instrument(spec: Mapping[str, Any], where: str) -> str | None:
+    raw = spec.get("instrument")
+    if raw is None:
+        return None
+    if not isinstance(raw, str) or raw not in INSTRUMENT_KEYS:
+        raise DataError(f"{where}: 'instrument' must be one of {list(INSTRUMENT_KEYS)}, or left out")
+    return raw
+
+
+def _instruments(summaries: Sequence[Mapping[str, Any]], candidates: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Catalogue entries of the instruments named in the request, with who named them."""
+    stated = []
+    for key in INSTRUMENT_KEYS:
+        runs = [s for s in summaries if s.get("instrument") == key]
+        proposed = [c for c in candidates if c.get("instrument") == key]
+        if not runs and not proposed:
+            continue
+        notes = sorted({n for n in (vessel_mismatch(key, x.get("vessel")) for x in (*runs, *proposed)) if n})
+        stated.append({**instrument_record(key), "runs": [s["label"] for s in runs],
+                       "proposed": [c["label"] for c in proposed], "vessel_notes": notes})
+    return {"stated": stated,
+            "n_runs_unstated": sum(1 for s in summaries if s.get("instrument") is None),
+            "proposed_unstated": [c["label"] for c in candidates if c.get("instrument") is None],
+            "catalogue": dict(CATALOGUE), "note": CATALOGUE_NOTE}
+
+
 def _progression(summaries: Sequence[Mapping[str, Any]], candidates: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """Every stage in order, with the runs sent in it. Counts and volumes are from the request."""
     stages: list[dict[str, Any]] = []
@@ -224,7 +262,7 @@ def _build_runs(specs: Sequence[Mapping[str, Any]]) -> tuple[list[Any], list[dic
         runs.append(run)
         summaries.append({"label": label, "kind": kind, "n_points": int(tt.shape[0]),
                           "duration_h": float(tt[-1] - tt[0]), "v0_l": float(run.meta["v0"]),
-                          "vessel": vessel,
+                          "vessel": vessel, "instrument": _instrument(spec, where),
                           "peak_feed_l_h": _peak_feed(feed, float(tt[0]), float(tt[-1]))})
     return runs, summaries
 
@@ -243,7 +281,8 @@ def _build_candidates(specs: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]
             raise DataError(f"{where}: starting concentrations must be >= 0 and the volume > 0")
         out.append({"label": str(spec.get("label") or where), "s0": s0,
                     "t_eval": np.linspace(0.0, duration, PREDICTION_POINTS),
-                    "feed": build_feed(spec.get("feed"), where), "vessel": _vessel(spec, where)})
+                    "feed": build_feed(spec.get("feed"), where), "vessel": _vessel(spec, where),
+                    "instrument": _instrument(spec, where)})
     return out
 
 
@@ -284,6 +323,7 @@ def bioprocess_twin_report(request: Mapping[str, Any], *, budget: int = FIT_BUDG
                   "units": {"X": "g/L", "S": "g/L", "P": "g/L", "t": "h"}},
         "runs": summaries,
         "progression": _progression(summaries, candidates),
+        "instruments": _instruments(summaries, candidates),
         "data_kinds": kinds,
         "fitted": _fitted_curves(twin),
         "predictions": predictions,

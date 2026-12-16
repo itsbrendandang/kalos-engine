@@ -26,6 +26,7 @@ from kalos.twins.calibrate import (
     calibrate,
     initial_design,
 )
+from kalos.twins.instruments import INSTRUMENT_KEYS, INSTRUMENT_LABEL
 from kalos.twins.simulate import (
     KINDS,
     Trajectory,
@@ -51,6 +52,8 @@ from kalos.twins.vessels import VESSEL_KEYS, VESSEL_LABEL
 
 __all__ = [
     "CALIBRATORS",
+    "INSTRUMENT_KEYS",
+    "INSTRUMENT_LABEL",
     "KINDS",
     "VESSEL_KEYS",
     "VESSEL_LABEL",

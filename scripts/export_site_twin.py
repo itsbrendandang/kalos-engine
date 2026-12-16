@@ -50,9 +50,12 @@ def _run(label: str, t: np.ndarray, y: np.ndarray, v0: float, rate: float, start
             "vessel": vessel}
 
 
-def _candidate(label: str, v0: float, rate: float, vessel: str, duration: float) -> dict[str, Any]:
+def _candidate(label: str, v0: float, rate: float, vessel: str, duration: float,
+               instrument: str | None = None) -> dict[str, Any]:
+    """A proposed run. `instrument` is the page's statement of where it is planned, not data."""
+    extra = {"instrument": instrument} if instrument else {}
     return {"label": label, "x0_g_l": 0.3, "s0_g_l": 18.0, "p0_g_l": 0.0, "v0_l": v0, "duration_h": duration,
-            "feed": {"profile": "constant", "rate_l_h": rate, "start_h": 9.0}, "vessel": vessel}
+            "feed": {"profile": "constant", "rate_l_h": rate, "start_h": 9.0}, "vessel": vessel, **extra}
 
 
 def bench_request() -> dict[str, Any]:
@@ -81,8 +84,10 @@ def microbioreactor_request() -> dict[str, Any]:
         y = np.clip(y + (REL_NOISE * np.abs(y) + ABS_NOISE) * rng.standard_normal(y.shape), 0.0, None)
         runs.append(_run(f"microbioreactor run {i + 1}", T, y, v0, rate * scale, start, "microbioreactor"))
     return {"s_feed_g_l": S_FEED, "runs": runs,
-            "candidates": [_candidate("A: 0.108 mL/h from 9 h", v0, 0.018 * scale, "microbioreactor", 30.0),
-                           _candidate("B: 0.168 mL/h from 9 h", v0, 0.028 * scale, "microbioreactor", 30.0),
+            "candidates": [_candidate("A: 0.108 mL/h from 9 h", v0, 0.018 * scale, "microbioreactor", 30.0,
+                                      "sartorius_ambr_15_cell_culture"),
+                           _candidate("B: 0.168 mL/h from 9 h", v0, 0.028 * scale, "microbioreactor", 30.0,
+                                      "pioreactor_pioreactor_20ml"),
                            _candidate("C: B in a 2 L bench bioreactor", 2.0, 0.028, "bench_bioreactor", 30.0)],
             "validate": True, "scale_up_check": True}
 
