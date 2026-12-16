@@ -1,0 +1,13 @@
+n=20   kalos_baseline     ask median=0.1255478750099428
+n=20   baybe_default      ask median=0.12176995900517795
+n=20   botorch_reference  ask median=0.17518329199810978
+n=50   kalos_baseline     ask median=0.15710979099094402
+n=50   baybe_default      ask median=0.2528873340052087
+n=50   botorch_reference  ask median=0.19946108399017248
+n=100  kalos_baseline     ask median=0.17568312499497551
+n=100  baybe_default      ask median=0.22483399999327958
+n=100  botorch_reference  ask median=0.2365357920061797
+n=200  kalos_baseline     ask median=0.2124695829988923
+n=200  baybe_default      ask median=0.23513616700074635
+n=200  botorch_reference  ask median=0.3050652079982683
+benchmarks/results/kalos2/latency.json

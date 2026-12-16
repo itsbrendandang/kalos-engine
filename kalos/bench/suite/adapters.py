@@ -197,9 +197,14 @@ class KalosBaselineOptimizer(_DataOptimizer):
 class KalosCampaignOptimizer(_DataOptimizer):
     """The new public API `kalos.optimization.Campaign(strategy=...)`.
 
-    Imported lazily. If the package (or the expected entry points) is missing the
-    adapter raises `AdapterUnavailable` and the runner records the unit as
-    "unavailable" - nothing is substituted.
+    Imported lazily. If the package (or `Campaign`) is missing the adapter raises
+    `AdapterUnavailable` and the runner records the unit as "unavailable" - nothing is
+    substituted. The campaign is built with `Objective.minimize("y")`, `seed=seed`,
+    `noise=None` (unknown, inferred) and no strategy options: library defaults only.
+    Continuous dims become `continuous=`, categorical dims `categorical=` with string
+    levels, a-priori linear constraints `LinearConstraint(..., "<=")`. Failed
+    evaluations are reported to the campaign as `failed=True` rows (the API supports it).
+    A short batch (fewer rows than requested) is recorded as a failure of the unit.
     """
 
     strategy = "auto"
@@ -208,38 +213,54 @@ class KalosCampaignOptimizer(_DataOptimizer):
         super().__init__(space, seed, budget)
         try:
             mod = importlib.import_module("kalos.optimization")
+            campaign_cls, space_cls, objective_cls = mod.Campaign, mod.SearchSpace, mod.Objective
+            linear_cls = mod.LinearConstraint
         except Exception as e:
             raise AdapterUnavailable(f"kalos.optimization is not importable: {type(e).__name__}: {e}") from e
-        self._campaign = _build_kalos_campaign(mod, space, self.strategy, self.seed)
+        self._names = [f"x{i}" for i in range(space.dim)]
+        cont = {self._names[i]: (float(space.bounds[0, i]), float(space.bounds[1, i])) for i in space.cont_dims}
+        cat = {self._names[i]: [f"L{k}" for k in range(card)]
+               for i, card in zip(space.cat_dims, space.cardinalities, strict=True)}
+        cons = [linear_cls({self._names[i]: float(v) for i, v in zip(c.indices, c.coefficients, strict=True)},
+                           float(c.rhs), "<=") for c in space.constraints]
+        self._campaign = campaign_cls(
+            search_space=space_cls(continuous=cont or None, categorical=cat or None, constraints=cons or None),
+            objective=objective_cls.minimize("y"), strategy=self.strategy, seed=self.seed)
+
+    def _rows(self, X: Array) -> list[dict[str, Any]]:
+        return [{nm: (f"L{int(round(x[i]))}" if i in self.space.cat_dims else float(x[i]))
+                 for i, nm in enumerate(self._names)} for x in np.atleast_2d(np.asarray(X, float))]
 
     def tell(self, X: Array, y: Array) -> None:
         super().tell(X, y)
-        _kalos_campaign_tell(self._campaign, self.space, np.atleast_2d(np.asarray(X, float)),
-                             np.asarray(y, float).reshape(-1))
+        rows = self._rows(X)
+        for r, v in zip(rows, np.asarray(y, float).reshape(-1), strict=True):
+            r["y"] = float(v)
+        self._campaign.add_observations(rows)
+
+    def discard(self, X: Array) -> None:
+        rows = self._rows(X)
+        for r in rows:
+            r["y"] = float("nan")
+            r["failed"] = True
+        self._campaign.add_observations(rows)
 
     def ask(self, q: int, pending: Array) -> Array:
         self.round += 1
-        P = _kalos_campaign_ask(self._campaign, self.space, q, pending)
-        if P.shape != (q, self.space.dim):
-            raise RuntimeError(f"kalos.optimization Campaign returned shape {P.shape}, wanted {(q, self.space.dim)}")
-        return self._snap(P)
-
-
-def _build_kalos_campaign(mod: Any, space: SearchSpace, strategy: str, seed: int) -> Any:
-    """Construct `kalos.optimization.Campaign` for a box (+ categorical) minimisation problem."""
-    if not hasattr(mod, "Campaign"):
-        raise AdapterUnavailable("kalos.optimization has no `Campaign` yet")
-    raise AdapterUnavailable(
-        "kalos.optimization.Campaign exists but this adapter has not been bound to its signature yet"
-    )
-
-
-def _kalos_campaign_tell(campaign: Any, space: SearchSpace, X: Array, y: Array) -> None:
-    raise AdapterUnavailable("kalos.optimization adapter not bound")
-
-
-def _kalos_campaign_ask(campaign: Any, space: SearchSpace, q: int, pending: Array) -> Array:
-    raise AdapterUnavailable("kalos.optimization adapter not bound")
+        rec = self._campaign.recommend(batch_size=q, pending=self._rows(pending) if pending.size else None)
+        info = getattr(self._campaign, "last_recommendation_info", {}) or {}
+        timings = info.get("timings") or {}
+        self.last_fit_s = timings.get("fit_s")
+        self.last_acq_s = None if "total_s" not in timings else timings["total_s"] - timings.get("fit_s", 0.0)
+        self.last_strategy = (info.get("strategy") or {}).get("name") if isinstance(info.get("strategy"), dict) else None
+        if len(rec) != q:
+            raise RuntimeError(f"kalos.optimization Campaign returned {len(rec)} of {q} requested points: "
+                               f"{info.get('short_batch_reason')}")
+        out = np.empty((q, self.space.dim))
+        for i, nm in enumerate(self._names):
+            col = rec[nm]
+            out[:, i] = [float(str(v)[1:]) for v in col] if i in self.space.cat_dims else col.to_numpy(float)
+        return self._snap(out)
 
 
 class KalosAutoOptimizer(KalosCampaignOptimizer):

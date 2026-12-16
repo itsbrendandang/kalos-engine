@@ -1,0 +1,23 @@
+         385233 function calls (374476 primitive calls) in 0.270 seconds
+
+   Ordered by: cumulative time
+   List reduced from 987 to 15 due to restriction <15>
+
+   ncalls  tottime  percall  cumtime  percall filename:lineno(function)
+        1    0.000    0.000    0.270    0.270 adapters.py:176(ask)
+        2    0.000    0.000    0.245    0.122 timeout.py:20(minimize_with_timeout)
+        2    0.000    0.000    0.239    0.119 _minimize.py:54(minimize)
+        2    0.001    0.000    0.238    0.119 _lbfgsb_py.py:272(_minimize_lbfgsb)
+      137    0.000    0.000    0.232    0.002 _differentiable_functions.py:360(_update_fun)
+      134    0.001    0.000    0.232    0.002 _util.py:542(__call__)
+      135    0.000    0.000    0.232    0.002 _differentiable_functions.py:409(fun_and_grad)
+      268    0.002    0.000    0.232    0.001 _optimize.py:71(_compute_if_needed)
+      134    0.000    0.000    0.231    0.002 _optimize.py:78(__call__)
+        1    0.000    0.000    0.141    0.141 surrogate.py:547(fit)
+        1    0.000    0.000    0.139    0.139 surrogate.py:222(_fit_mll_with_retry)
+        1    0.000    0.000    0.139    0.139 fit.py:76(fit_gpytorch_mll)
+        1    0.000    0.000    0.139    0.139 fit.py:150(_fit_fallback)
+        1    0.000    0.000    0.139    0.139 fit.py:46(fit_gpytorch_mll_scipy)
+        1    0.000    0.000    0.138    0.138 core.py:59(scipy_minimize)
+
+

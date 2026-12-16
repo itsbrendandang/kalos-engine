@@ -40,6 +40,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     r.add_argument("--iters", type=int)
     r.add_argument("--q", type=int)
     r.add_argument("--workers", type=int, default=6)
+    r.add_argument("--part", help="append to <tier>.part-<PART>.jsonl instead of <tier>.jsonl "
+                                  "(lets two pools run at once; `report` merges the parts)")
     p = sub.add_parser("report", help="write tables/figures for a tier and refresh docs/benchmark_results.md")
     p.add_argument("--tier", choices=sorted(TIERS), default="main")
     p.add_argument("--no-doc", action="store_true", help="write tables/figures only")
@@ -60,7 +62,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         overrides = {} if a.iters is not None else t["overrides"]
         assert isinstance(overrides, dict)
         units = plan_units(problems, methods, range(a.seed_start, a.seed_start + n_seeds), n_iter, q, overrides)
-        counts = run_pool(units, RESULTS_DIR / f"{a.tier}.jsonl", workers=a.workers)
+        out = RESULTS_DIR / (f"{a.tier}.part-{a.part}.jsonl" if a.part else f"{a.tier}.jsonl")
+        counts = run_pool(units, out, workers=a.workers)
         print(json.dumps(counts))  # noqa: T201
         return 0
     if a.cmd == "report":
