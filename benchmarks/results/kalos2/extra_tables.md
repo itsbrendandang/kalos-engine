@@ -28,19 +28,19 @@ Unit status counts (method: status=n): baybe_default: ok=10; baybe_default: unsu
 
 | problem | kalos_baseline | baybe_default | botorch_reference | optuna_tpe | random | sobol | lhs |
 |---|---|---|---|---|---|---|---|
-| constrained_branin | 4 / 0.30 | **6 / 0.40** | 4 / 0.30 | 10 / 0.10 | 3 / 0.10 | 15 / 0.30 | 10 / 0.30 |
+| constrained_branin | 4 / 0.30 | 6 / 0.40 | 4 / 0.30 | 10 / 0.10 | 3 / 0.10 | 15 / 0.30 | 10 / 0.30 |
 
 **Ask latency per recommendation, seconds: median / p90 (5-6 benchmark processes sharing the machine)**
 
 | problem | kalos_baseline | baybe_default | botorch_reference | optuna_tpe | random | sobol | lhs |
 |---|---|---|---|---|---|---|---|
-| constrained_branin | 0.408 / 0.475 | **0.000346 / 0.33** | 0.603 / 0.678 | 0.000412 / 0.000551 | 1.03e-05 / 2.99e-05 | 1.14e-05 / 2.02e-05 | 1.16e-05 / 6.96e-05 |
+| constrained_branin | 0.408 / 0.475 | 0.000346 / 0.33 | 0.603 / 0.678 | 0.000412 / 0.000551 | 1.03e-05 / 2.99e-05 | 1.14e-05 / 2.02e-05 | 1.16e-05 / 6.96e-05 |
 
 **Peak RSS of the single-unit worker process, MB (median; includes interpreter + library imports)**
 
 | problem | kalos_baseline | baybe_default | botorch_reference | optuna_tpe | random | sobol | lhs |
 |---|---|---|---|---|---|---|---|
-| constrained_branin | 484 | **484** | 485 | 485 | 485 | 485 | 485 |
+| constrained_branin | 484 | 484 | 485 | 485 | 485 | 485 | 485 |
 
 **Paired on shared seeds: method minus `kalos_baseline`, final simple regret** (negative difference = the method beats `kalos_baseline`; W/T/L counted for the method; Holm across problems within each method)
 

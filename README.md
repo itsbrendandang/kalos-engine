@@ -60,6 +60,53 @@ The response includes `verdict` (`reliable` / `not_yet` / `refused`), `proposals
 
 ---
 
+## Kalos 2.0: Python framework (preview)
+
+Branch `feat/kalos-2.0` adds a domain-agnostic Python layer next to the bioprocess service. It is
+additive: nothing in the served API changes. [Live demo](https://itsbrendandang.github.io/kalos-engine/)
+(a static page; small in-browser re-implementations on synthetic data, not the engine).
+
+```python
+from kalos import Campaign, SearchSpace, Objective
+
+space = SearchSpace(continuous={"damping": (0.1, 2.0), "stiffness": (1.0, 20.0)})
+campaign = Campaign(search_space=space, objective=Objective.minimize("trajectory_error"), seed=0)
+
+recommendations = campaign.recommend(batch_size=4)       # DataFrame of valid rows
+recommendations["trajectory_error"] = run(recommendations)  # your experiment or simulator
+campaign.add_observations(recommendations)
+```
+
+See [`docs/python_api.md`](docs/python_api.md) for the exact signatures and
+[`examples/quickstart_campaign.py`](examples/quickstart_campaign.py) for a runnable loop.
+
+| Package | What it is | Doc |
+|---|---|---|
+| `kalos.optimization` | Search spaces, constraints, objectives, campaign loop, strategies | [`python_api.md`](docs/python_api.md) |
+| `kalos.surrogates` | One interface over GP variants and classical models, selection | [`surrogates.md`](docs/surrogates.md) |
+| `kalos.reliability` | Calibration metrics, conformal intervals, decision states | [`uncertainty_and_validation.md`](docs/uncertainty_and_validation.md) |
+| `kalos.twins` | ODE models, calibration, identifiability, experiment design | [`digital_twins.md`](docs/digital_twins.md) |
+| `kalos.bench.suite` | Paired benchmark against BayBE, BoTorch, Optuna, random, Sobol, LHS | [`benchmark_methodology.md`](docs/benchmark_methodology.md) |
+
+**Measured, on synthetic problems, one machine** ([`docs/benchmark_results.md`](docs/benchmark_results.md)):
+
+- BayBE's default recommender beat Kalos. Over 10 problems and 30 paired seeds it was significantly
+  better than the Kalos served strategy on 5 problems and worse on none.
+- The Kalos served strategy matched a plain BoTorch loop on all 10 problems and beat Optuna TPE on
+  6 and random, Sobol and LHS on all 10.
+- The new `turbo` strategy improved on the served strategy on 3 problems; the `auto` rule did not
+  improve on it and was worse in 20 dimensions.
+- On the constrained problem no model-based method, Kalos included, was distinguishable from
+  random search. No multi-objective comparison was run.
+- For calibrating small ODE models, least squares was far better than Bayesian optimisation
+  (Kalos or BayBE).
+
+Not built: transfer learning, multi-fidelity, a CLI, notebooks. Status and gaps:
+[`docs/implementation_status.md`](docs/implementation_status.md), [`docs/limitations.md`](docs/limitations.md),
+[`docs/competitive_audit.md`](docs/competitive_audit.md), [`docs/roadmap.md`](docs/roadmap.md).
+
+---
+
 ## Open-Source Data, Models & Provenance
 
 Kalos separates open-source code, synthetic fixtures, and external benchmark datasets cleanly:

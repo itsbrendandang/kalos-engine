@@ -4,6 +4,44 @@ Newest first.
 
 ## Unreleased
 
+### Added - Kalos 2.0 numerical packages (additive; no served path changes)
+
+Nothing here changes what the API returns: the new packages are not wired into `/api/run` or any
+other route, so no ML behaviour flag or `trust_golden` scoreboard applies yet. All numbers quoted
+are from SYNTHETIC problems on one machine; `docs/implementation_status.md` lists what was not built.
+
+- **Python API.** `from kalos import Campaign, SearchSpace, Objective` (also `MultiObjective`,
+  `LinearConstraint`, `NonlinearConstraint`, `Forbidden`, `ConditionalConstraint`), lazily exported
+  so `import kalos` still does not load torch. `kalos.optimization`: continuous, integer, categorical
+  and conditional variables, constraints, single- and multi-objective campaigns, strategies `sobol`,
+  `lhs`, `random`, `qlognei` (identical to the served `propose_batch`), `logei`, `ucb`, `thompson`,
+  `turbo`, `qlognehvi` and a rule-based `auto`. `docs/python_api.md`.
+- **Surrogates.** `kalos.surrogates`: one interface (fit, predict, posterior, sample, update,
+  evaluate, serialize, load) over GP variants and classical models, a registry and cross-validated
+  selection. `docs/surrogates.md`.
+- **Reliability.** `kalos.reliability`: calibration metrics, split / normalised / CV+ conformal
+  intervals, diagnostics, risk-coverage curves and a decision layer with four states (`reliable`,
+  `exploratory`, `insufficient_evidence`, `refused`), each with reasons.
+  `docs/uncertainty_and_validation.md`.
+- **Digital twins.** `kalos.twins`: ODE and discrete systems (oscillator, pendulum, thermal RC),
+  six calibrators under one evaluation budget, Laplace / profile-likelihood / bootstrap
+  identifiability, a ridge hybrid residual model, Fisher-information experiment design.
+  `docs/digital_twins.md`.
+- **Benchmark suite.** `python -m kalos.bench.suite run|report|latency`: Kalos, BayBE, a plain
+  BoTorch reference, Optuna TPE, random, Sobol and LHS on the same problems, initial designs, seeds
+  and budgets, with paired bootstrap intervals, Wilcoxon tests and Holm correction. Raw per-unit
+  results are in `benchmarks/results/kalos2/`. `docs/benchmark_methodology.md`,
+  `docs/benchmark_results.md`.
+- **Docs.** `docs/competitive_audit.md`, `mathematical_foundations.md`, `limitations.md`,
+  `roadmap.md`, `implementation_status.md`.
+- **Examples.** `examples/quickstart_campaign.py`, `constrained_mixed_campaign.py`,
+  `multiobjective_campaign.py`, `reliability_report.py`, `digital_twin_oscillator.py`,
+  `digital_twin_thermal_rc.py`, `active_learning_design.py`.
+- **Packaging and CI.** Optional extra `compare` (BayBE, Optuna, matplotlib) for the benchmark
+  comparators only; `uv.lock` is not regenerated for it. `.github/workflows/benchmarks.yml` (manual
+  and weekly) and `.github/workflows/pages.yml`, which publishes the static demo in `site/` to
+  GitHub Pages. `kalos.config.env.set_offline_worker_defaults()` for benchmark worker processes.
+
 ### Added - prediction history and the prospective track record (schema v8, BRE-32)
 
 - A fold no longer loses a run's recorded prediction, band or run id, and an analysis is no longer overwritten without a trace. Schema v8 adds three append-only tables (UPDATE/DELETE triggers, like `gate_decisions`): `analysis_snapshots` (every published analysis, byte for byte, with its sha256 and round), `run_predictions` (each run's prediction recorded at start: mean, sd, 90%/95% intervals with method and coverage basis, the global conformal band, engine version, round, analysis sha256 and snapshot id) and `run_folds` (the value and `run_results` version each fold wrote into the model). Result versions and corrections stay in `run_results` (v5).

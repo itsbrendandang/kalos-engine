@@ -13,18 +13,38 @@ Nothing here is marked `done` on the strength of a plan.
 
 ## Phase checklist
 
-| Phase | Item | Status | Evidence |
+| Phase | Item | Status | Evidence / gap |
 | --- | --- | --- | --- |
-| 0 | Repository inspection, layer placement for new packages | done | `scripts/import_layers.py` |
-| 0 | Existing test baseline | done | see "Test baseline" below |
-| 1 | Competitive audit, math foundations, limitations, roadmap | done | `docs/competitive_audit.md`, `docs/mathematical_foundations.md`, `docs/limitations.md`, `docs/roadmap.md` |
-| 1 | Shared benchmark framework (`kalos/bench/suite`) | in progress | |
-| 2 | Modular surrogate interface (`kalos/surrogates`) | in progress | |
-| 2/3 | Public `Campaign` / `SearchSpace` / `Objective` API (`kalos/optimization`) | in progress | |
-| 4 | Reliability decision states and calibration metrics (`kalos/reliability`) | in progress | |
-| 5 | Digital twins and system identification (`kalos/twins`) | in progress | |
-| 6 | Docs, examples, CI, README, CHANGELOG | not started | |
-| 6 | Demo site on GitHub Pages | done | https://itsbrendandang.github.io/kalos-engine/ (`site/`, `.github/workflows/pages.yml`) |
+| 0 | Repository inspection, layer placement | done | `scripts/import_layers.py`; `tests/contract` passes |
+| 0 | Existing test baseline | done | "Test baseline" below |
+| 1 | Competitive audit, maths, limitations, roadmap | done | `docs/competitive_audit.md`, `mathematical_foundations.md`, `limitations.md`, `roadmap.md` |
+| 1 | Benchmark framework (`kalos/bench/suite`) | partial | 10 single-objective problems x 10 methods x 30 seeds executed. `baybe_tuned` never run; batch and constrained tiers at 10 seeds; no multi-objective adapter for any model-based method; no real dataset |
+| 2 | Surrogate interface (`kalos/surrogates`) | partial | GP variants and classical models behind one interface. MultiTaskGP, SVGP and deep ensembles not implemented. The selection rule picked a linear/quadratic model on Hartmann-6 in 9 of 10 seeds where the GP was best in 8 (`docs/surrogates.md`) |
+| 2/3 | `Campaign` / `SearchSpace` / `Objective` (`kalos/optimization`) | partial | Mixed variables, constraints, multi-objective, 10 strategies. `auto` does not improve on `qlognei` and is worse in 20-D. No CLI |
+| 3 | Improved BO strategies | partial | `turbo` significantly better than the served strategy on 3 of 10 problems, worse on none. Nothing beat BayBE's default |
+| 4 | Reliability (`kalos/reliability`) | done for synthetic evidence | Four decision states; conformal coverage measured. Coverage at BO proposals is below nominal (GP 0.45, conformal 0.70 on Hartmann-6), reported in `docs/uncertainty_and_validation.md` |
+| 4 | Transfer learning, multi-fidelity | not started | |
+| 5 | Digital twins (`kalos/twins`) | done for synthetic systems | Oscillator, thermal RC, design demo executed. No hardware data, no MuJoCo, no neural ODE, no state estimator. `kalos/twins/calibrate.py` lazily imports BayBE for the comparison calibrator |
+| 5 | Performance work | not started | Latency and a cProfile were measured; no optimisation was made |
+| 6 | Docs, examples, README, CHANGELOG | done | Jupyter notebooks not written |
+| 6 | CI | partial | `.github/workflows/benchmarks.yml` (manual, weekly) and `pages.yml` added; the benchmark workflow has not been run on GitHub. The existing CI workflow was not changed |
+| 6 | Demo site on GitHub Pages | done | https://itsbrendandang.github.io/kalos-engine/ ; independently reviewed, blockers fixed (`docs/design-review/site/`) |
+| - | Wiring into served paths | not started | None of the new packages is used by the API, so no settings flag or `trust_golden` scoreboard exists for them |
+
+Known deviations from the requested deliverables: `docs/architecture.md` is the existing
+`docs/ARCHITECTURE.md` with a 2.0 section appended (same file on a case-insensitive filesystem,
+upper-case name on GitHub); `uv.lock` was not regenerated for the `compare` extra.
+
+## Final verification (integrated tree, with the same uncommitted non-2.0 edits present)
+
+- `ruff check` on every new package, test directory and example: clean. `mypy`: no issues in 238 source files.
+- `KALOS_TORCH_THREADS=1 pytest -n 5 -m "not serial"` (benchmark running on the same machine):
+  **3874 passed, 14 failed, 109 errors, 8 skipped, 2 xfailed** in 824 s. The 109 errors and 13 of
+  the 14 failures are the same auth / LLM-provider tests as the baseline below. The 14th,
+  `tests/test_jobs_api.py::test_a_running_job_does_not_stop_the_same_tenant_submitting_another`,
+  passed when re-run alone (49 passed for that file and `test_security_and_memory_fixes.py`), so it
+  is treated as load-dependent; that is an inference, not a diagnosis.
+- `pytest -m serial`: 6 passed, 6 skipped, 1 xpassed.
 
 ## Test baseline (before any 2.0 module is imported by existing code)
 
