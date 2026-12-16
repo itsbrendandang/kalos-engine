@@ -4,6 +4,15 @@ Newest first.
 
 ## Unreleased
 
+### Added - `POST /api/twin/bioprocess`
+
+The bioprocess twin as a stateless JSON route (`kalos/api/routers/twin.py`, `kalos/twins/service.py`,
+`write` scope): past fed-batch runs and proposed runs in; fit status, predicted time courses with a
+model band, the ranking and, with `validate: true`, the leave-one-run-out check out. `kind` has no
+default, predictions are `wet_lab_verified: false`, unusable data is a 422 that names the run by
+position, non-finite numbers are sent as `null`, nothing is stored. All three manifests regenerated.
+23 tests in `tests/twins/test_twins_api.py`. See `docs/digital_twins.md` section 3.6.
+
 ### Added - bioprocess digital twin (`kalos.twins.bioprocess`)
 
 - `FedBatchBioreactor` (Monod growth, Luedeking-Piret product formation, fed-batch dilution) and

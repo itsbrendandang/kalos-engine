@@ -864,6 +864,19 @@
     "response_model": null
   },
   {
+    "method": "POST",
+    "path": "/api/twin/bioprocess",
+    "module": "kalos.api.routers.twin",
+    "endpoint": "bioprocess_twin",
+    "scopes": [
+      "write"
+    ],
+    "auth": "required",
+    "in_schema": true,
+    "status_code": null,
+    "response_model": null
+  },
+  {
     "method": "GET",
     "path": "/healthz",
     "module": "kalos.api.app",

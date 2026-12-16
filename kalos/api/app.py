@@ -70,6 +70,7 @@ from kalos.api.routers.jobs import JobUploadAuthPrecheck, JobUploadSizeLimit
 from kalos.api.routers.jobs import router as _jobs_router
 from kalos.api.routers.scale import router as _scale_router
 from kalos.api.routers.setup import router as _setup_router
+from kalos.api.routers.twin import router as _twin_router
 from kalos.campaigns.campaign import CampaignError, CampaignStore, get_campaign_store
 from kalos.campaigns.publish import publish_upload_analysis
 from kalos.campaigns.setup import setup_for_analysis
@@ -1038,6 +1039,7 @@ app.include_router(_gates_router)  # /api/campaigns/{id}/stages|gates (kalos.api
 app.include_router(_clones_router)  # /api/campaigns/{id}/clones* (kalos.api.routers.clones)
 app.include_router(_harmonize_router)  # /api/harmonize/* + /api/campaigns/{id}/harmonize
 app.include_router(_history_router)  # track record + prediction/analysis history (kalos.api.routers.history)
+app.include_router(_twin_router)  # POST /api/twin/bioprocess, stateless (kalos.api.routers.twin)
 
 
 _CAMPAIGN_BODY_FIELDS = frozenset(

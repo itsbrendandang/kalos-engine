@@ -446,6 +446,51 @@
         "title": "_CQAConstraintIn",
         "type": "object"
       },
+      "_Candidate": {
+        "additionalProperties": false,
+        "properties": {
+          "duration_h": {
+            "title": "Duration H",
+            "type": "number"
+          },
+          "feed": {
+            "$ref": "#/components/schemas/_Feed"
+          },
+          "label": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "p0_g_l": {
+            "title": "P0 G L",
+            "type": "number"
+          },
+          "s0_g_l": {
+            "title": "S0 G L",
+            "type": "number"
+          },
+          "v0_l": {
+            "title": "V0 L",
+            "type": "number"
+          },
+          "x0_g_l": {
+            "title": "X0 G L",
+            "type": "number"
+          }
+        },
+        "required": [
+          "label",
+          "x0_g_l",
+          "s0_g_l",
+          "p0_g_l",
+          "v0_l",
+          "duration_h",
+          "feed"
+        ],
+        "title": "_Candidate",
+        "type": "object"
+      },
       "_CmcPackageBody": {
         "additionalProperties": false,
         "properties": {
@@ -784,6 +829,122 @@
         "title": "_EvidenceIn",
         "type": "object"
       },
+      "_Feed": {
+        "additionalProperties": false,
+        "properties": {
+          "f0_l_h": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "F0 L H"
+          },
+          "growth_per_h": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Growth Per H"
+          },
+          "max_rate_l_h": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Rate L H"
+          },
+          "profile": {
+            "enum": [
+              "none",
+              "constant",
+              "exponential",
+              "sampled"
+            ],
+            "title": "Profile",
+            "type": "string"
+          },
+          "rate_l_h": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate L H"
+          },
+          "rates_l_h": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 60,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rates L H"
+          },
+          "start_h": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start H"
+          },
+          "stop_h": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stop H"
+          },
+          "t_h": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "number"
+                },
+                "maxItems": 60,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T H"
+          }
+        },
+        "required": [
+          "profile"
+        ],
+        "title": "_Feed",
+        "type": "object"
+      },
       "_FillBody": {
         "additionalProperties": false,
         "properties": {
@@ -1062,6 +1223,80 @@
           "instruction"
         ],
         "title": "_ReviseBody",
+        "type": "object"
+      },
+      "_Run": {
+        "additionalProperties": false,
+        "properties": {
+          "biomass_g_l": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 60,
+            "minItems": 3,
+            "title": "Biomass G L",
+            "type": "array"
+          },
+          "feed": {
+            "$ref": "#/components/schemas/_Feed"
+          },
+          "kind": {
+            "enum": [
+              "measured",
+              "synthetic_reference"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "product_g_l": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 60,
+            "minItems": 3,
+            "title": "Product G L",
+            "type": "array"
+          },
+          "substrate_g_l": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 60,
+            "minItems": 3,
+            "title": "Substrate G L",
+            "type": "array"
+          },
+          "t_h": {
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 60,
+            "minItems": 3,
+            "title": "T H",
+            "type": "array"
+          },
+          "v0_l": {
+            "title": "V0 L",
+            "type": "number"
+          }
+        },
+        "required": [
+          "label",
+          "kind",
+          "v0_l",
+          "t_h",
+          "biomass_g_l",
+          "substrate_g_l",
+          "product_g_l",
+          "feed"
+        ],
+        "title": "_Run",
         "type": "object"
       },
       "_RunResultBody": {
@@ -1429,6 +1664,43 @@
           }
         },
         "title": "_SuggestBody",
+        "type": "object"
+      },
+      "_TwinBody": {
+        "additionalProperties": false,
+        "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/_Candidate"
+            },
+            "maxItems": 6,
+            "title": "Candidates",
+            "type": "array"
+          },
+          "runs": {
+            "items": {
+              "$ref": "#/components/schemas/_Run"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Runs",
+            "type": "array"
+          },
+          "s_feed_g_l": {
+            "title": "S Feed G L",
+            "type": "number"
+          },
+          "validate": {
+            "default": false,
+            "title": "Validate",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "s_feed_g_l",
+          "runs"
+        ],
+        "title": "_TwinBody",
         "type": "object"
       }
     }
@@ -5828,6 +6100,60 @@
           }
         },
         "summary": "Run Single"
+      }
+    },
+    "/api/twin/bioprocess": {
+      "post": {
+        "operationId": "bioprocess_twin_api_twin_bioprocess_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/_TwinBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Bioprocess Twin"
       }
     },
     "/healthz": {

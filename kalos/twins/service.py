@@ -1,0 +1,234 @@
+"""Bioprocess twin as one stateless call: plain data in, plain JSON-safe data out.
+
+`bioprocess_twin_report(request)` is what `POST /api/twin/bioprocess` runs
+(`kalos.api.routers.twin`). It builds the runs, fits `BioprocessTwin`, predicts the
+proposed runs and, when asked, runs the leave-one-run-out check. Nothing is stored.
+
+Request (already shape-checked by the route; this module re-checks what the model
+needs and raises `DataError` with the run index, never the caller's label):
+
+    {"s_feed_g_l": 400.0,
+     "runs": [{"label", "kind": "measured" | "synthetic_reference", "v0_l",
+               "t_h": [...], "biomass_g_l": [...], "substrate_g_l": [...],
+               "product_g_l": [...], "feed": <feed>}],
+     "candidates": [{"label", "x0_g_l", "s0_g_l", "p0_g_l", "v0_l", "duration_h",
+                     "feed": <feed>}],
+     "validate": false}
+
+`<feed>` is one of
+
+    {"profile": "none"}
+    {"profile": "constant", "rate_l_h", "start_h", "stop_h"?}
+    {"profile": "exponential", "f0_l_h", "growth_per_h", "start_h", "stop_h"?, "max_rate_l_h"?}
+    {"profile": "sampled", "t_h": [...], "rates_l_h": [...]}
+
+`sampled` is a logged feed rate: the rate at time t is the value at the last sample
+at or before t (the first value before the first sample). Nothing is interpolated.
+
+Honesty rules (see `kalos.twins.bioprocess`): `kind` has no default, predictions are
+`kind="predicted"` and `wet_lab_verified=False`, a fit that cannot support a
+prediction answers `not_judged` with a reason and a fix, and a non-finite number is
+sent as `null`, never as a made-up value.
+"""
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping, Sequence
+from typing import Any
+
+import numpy as np
+
+from kalos.twins.bioprocess import (
+    OBSERVED,
+    BioprocessTwin,
+    FeedFn,
+    constant_feed,
+    exponential_feed,
+    run_from_measurements,
+)
+from kalos.twins.simulate import simulate
+from kalos.twins.systems import DataError
+
+MAX_RUNS = 8
+MIN_POINTS_PER_RUN = 3
+MAX_POINTS_PER_RUN = 60
+MAX_CANDIDATES = 6
+MAX_DURATION_H = 2000.0
+PREDICTION_POINTS = 49  # time points of a predicted trajectory, evenly spaced over the duration
+RUN_KINDS = ("measured", "synthetic_reference")
+LEVEL = 0.9
+SEED = 0
+FIT_BUDGET = 600
+N_SAMPLES = 200
+
+MODEL_NOTE = (
+    "Fed-batch model: Monod growth, Luedeking-Piret product formation, known feed. It has no oxygen "
+    "limitation, product or substrate inhibition, pH or temperature effect."
+)
+
+
+def json_safe(value: Any) -> Any:
+    """`value` with numpy types converted and every non-finite float replaced by None."""
+    if isinstance(value, Mapping):
+        return {str(k): json_safe(v) for k, v in value.items()}
+    if isinstance(value, np.ndarray):
+        return json_safe(value.tolist())
+    if isinstance(value, (list, tuple)):
+        return [json_safe(v) for v in value]
+    if isinstance(value, (bool, np.bool_)):
+        return bool(value)
+    if isinstance(value, (int, np.integer)):
+        return int(value)
+    if isinstance(value, (float, np.floating)):
+        f = float(value)
+        return f if math.isfinite(f) else None
+    return value
+
+
+def _num(spec: Mapping[str, Any], key: str, where: str, *, default: float | None = None) -> float:
+    raw = spec.get(key)
+    if raw is None:
+        if default is None:
+            raise DataError(f"{where}: '{key}' is required")
+        return default
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not math.isfinite(float(raw)):
+        raise DataError(f"{where}: '{key}' must be a finite number")
+    return float(raw)
+
+
+def sampled_feed(t_h: Sequence[float], rate_l_h: Sequence[float]) -> FeedFn:
+    """Logged feed rate, held from each sample until the next one."""
+    t = np.asarray(t_h, float).reshape(-1)
+    r = np.asarray(rate_l_h, float).reshape(-1)
+    if t.shape[0] != r.shape[0] or t.shape[0] < 1:
+        raise DataError("a sampled feed needs one rate per time point")
+    if not (np.isfinite(t).all() and np.isfinite(r).all()) or (r < 0).any():
+        raise DataError("a sampled feed needs finite times and finite rates >= 0")
+    if (np.diff(t) <= 0).any():
+        raise DataError("sampled feed times must be strictly increasing")
+
+    def feed(x: float) -> float:
+        i = int(np.searchsorted(t, x, side="right")) - 1
+        return float(r[max(i, 0)])
+
+    return feed
+
+
+def build_feed(spec: Mapping[str, Any] | None, where: str) -> FeedFn | None:
+    if not isinstance(spec, Mapping):
+        raise DataError(f"{where}: 'feed' is required; use {{\"profile\": \"none\"}} for a batch run")
+    profile = spec.get("profile")
+    try:
+        if profile == "none":
+            return None
+        if profile == "constant":
+            return constant_feed(_num(spec, "rate_l_h", where), start=_num(spec, "start_h", where),
+                                 stop=_num(spec, "stop_h", where, default=math.inf))
+        if profile == "exponential":
+            return exponential_feed(_num(spec, "f0_l_h", where), _num(spec, "growth_per_h", where),
+                                    start=_num(spec, "start_h", where),
+                                    stop=_num(spec, "stop_h", where, default=math.inf),
+                                    max_rate=_num(spec, "max_rate_l_h", where, default=math.inf))
+        if profile == "sampled":
+            return sampled_feed(spec.get("t_h") or [], spec.get("rates_l_h") or [])
+    except DataError as exc:
+        raise DataError(str(exc) if str(exc).startswith(where) else f"{where}: {exc}") from None
+    raise DataError(f"{where}: feed profile must be none, constant, exponential or sampled")
+
+
+def _peak_feed(feed: FeedFn | None, t0: float, t1: float) -> float:
+    return 0.0 if feed is None else max(float(feed(float(x))) for x in np.linspace(t0, t1, 200))
+
+
+def _build_runs(specs: Sequence[Mapping[str, Any]]) -> tuple[list[Any], list[dict[str, Any]]]:
+    if not 1 <= len(specs) <= MAX_RUNS:
+        raise DataError(f"send between 1 and {MAX_RUNS} runs")
+    runs, summaries = [], []
+    for i, spec in enumerate(specs):
+        where = f"run {i + 1}"
+        kind = spec.get("kind")
+        if kind not in RUN_KINDS:
+            raise DataError(f"{where}: 'kind' must be stated as one of {list(RUN_KINDS)}; it has no default")
+        t = spec.get("t_h") or []
+        if not MIN_POINTS_PER_RUN <= len(t) <= MAX_POINTS_PER_RUN:
+            raise DataError(f"{where}: needs between {MIN_POINTS_PER_RUN} and {MAX_POINTS_PER_RUN} time points")
+        tt = np.asarray(t, float)
+        if not np.isfinite(tt).all() or (np.diff(tt) <= 0).any():
+            raise DataError(f"{where}: times must be finite and strictly increasing")
+        label = str(spec.get("label") or where)
+        feed = build_feed(spec.get("feed"), where)
+        try:
+            run = run_from_measurements(tt, spec.get("biomass_g_l") or [], spec.get("substrate_g_l") or [],
+                                        spec.get("product_g_l") or [], v0=_num(spec, "v0_l", where),
+                                        kind=str(kind), feed=feed, label=label)
+        except DataError as exc:
+            raise DataError(str(exc) if str(exc).startswith(where) else f"{where}: {exc}") from None
+        if (run.observations < 0).any():
+            raise DataError(f"{where}: concentrations must be >= 0")
+        runs.append(run)
+        summaries.append({"label": label, "kind": kind, "n_points": int(tt.shape[0]),
+                          "duration_h": float(tt[-1] - tt[0]), "v0_l": float(run.meta["v0"]),
+                          "peak_feed_l_h": _peak_feed(feed, float(tt[0]), float(tt[-1]))})
+    return runs, summaries
+
+
+def _build_candidates(specs: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    if len(specs) > MAX_CANDIDATES:
+        raise DataError(f"send at most {MAX_CANDIDATES} proposed runs")
+    out = []
+    for i, spec in enumerate(specs):
+        where = f"proposed run {i + 1}"
+        duration = _num(spec, "duration_h", where)
+        if not 0 < duration <= MAX_DURATION_H:
+            raise DataError(f"{where}: 'duration_h' must be > 0 and at most {MAX_DURATION_H:g}")
+        s0 = tuple(_num(spec, k, where) for k in ("x0_g_l", "s0_g_l", "p0_g_l", "v0_l"))
+        if min(s0[:3]) < 0 or s0[3] <= 0:
+            raise DataError(f"{where}: starting concentrations must be >= 0 and the volume > 0")
+        out.append({"label": str(spec.get("label") or where), "s0": s0,
+                    "t_eval": np.linspace(0.0, duration, PREDICTION_POINTS),
+                    "feed": build_feed(spec.get("feed"), where)})
+    return out
+
+
+def _fitted_curves(twin: BioprocessTwin) -> list[dict[str, Any]]:
+    """The fitted model on each run's own time points (a fit, not a prediction of a new run)."""
+    if twin.result is None or twin.result.theta_hat is None:
+        return []
+    curves: list[dict[str, Any]] = []
+    for run in twin.runs:
+        try:
+            sim = simulate(twin.system, twin.result.theta_hat, run.s0, run.t, run.u, kind="predicted",
+                           method="LSODA", rtol=1e-7, atol=1e-9)
+        except Exception:  # noqa: BLE001 - a run the fitted model cannot integrate has no curve
+            curves.append({"label": run.label, "t": None, "fit": None})
+            continue
+        curves.append({"label": run.label, "t": run.t, "fit": sim.observations})
+    return curves
+
+
+def bioprocess_twin_report(request: Mapping[str, Any], *, budget: int = FIT_BUDGET,
+                           n_samples: int = N_SAMPLES) -> dict[str, Any]:
+    """Fit, predict and (optionally) validate. Raises `DataError` for input the model cannot use."""
+    s_feed = _num(request, "s_feed_g_l", "request")
+    if s_feed <= 0:
+        raise DataError("request: 's_feed_g_l' (substrate concentration of the feed, g/L) must be > 0")
+    runs, summaries = _build_runs(request.get("runs") or [])
+    candidates = _build_candidates(request.get("candidates") or [])
+
+    twin = BioprocessTwin(s_feed=s_feed, level=LEVEL, n_samples=n_samples, seed=SEED).fit(runs, budget=budget)
+    predictions = [p.to_dict() for p in twin.rank_candidates(candidates)] if candidates else []
+    validation = twin.validate().to_dict() if request.get("validate") else None
+    kinds = sorted({r.kind for r in runs})
+    return json_safe({
+        "twin": twin.status(),
+        "model": {"name": twin.system.name, "note": MODEL_NOTE, "s_feed_g_l": s_feed, "level": LEVEL,
+                  "seed": SEED, "n_samples": n_samples, "observation_names": list(OBSERVED),
+                  "units": {"X": "g/L", "S": "g/L", "P": "g/L", "t": "h"}},
+        "runs": summaries,
+        "data_kinds": kinds,
+        "fitted": _fitted_curves(twin),
+        "predictions": predictions,
+        "ranked_by": "P",
+        "validation": validation,
+        "validation_requested": bool(request.get("validate")),
+    })

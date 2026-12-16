@@ -345,6 +345,32 @@ Reading:
   inhibition, death, induction), pH or temperature effects, sparse or irregular sampling, offline
   assay delay, more than one feed.
 
+### 3.6 HTTP route: `POST /api/twin/bioprocess`
+
+The twin is served as one stateless JSON route (`kalos/api/routers/twin.py`, `write` scope, work in
+`kalos.twins.service.bioprocess_twin_report`). The kalos-web "Digital twin" page calls it.
+
+- Request: `s_feed_g_l`, 1 to 8 `runs` (each with `label`, `kind`, `v0_l`, `t_h`, `biomass_g_l`,
+  `substrate_g_l`, `product_g_l` and a `feed`), up to 6 `candidates` (`x0_g_l`, `s0_g_l`, `p0_g_l`,
+  `v0_l`, `duration_h`, `feed`) and `validate` (default false). A feed is `none`, `constant`,
+  `exponential`, or `sampled` (a logged rate held from each sample to the next, nothing interpolated).
+- `kind` has no default: the caller states `measured` or `synthetic_reference`.
+- Response: `twin` (what the fit supports), `runs`, `fitted` (the fitted model on each run's own time
+  points), `predictions` ordered by predicted final product, and `validation` when requested. Each
+  prediction carries `kind: "predicted"`, `wet_lab_verified: false`, `level`, `method` and `caveat`.
+  A non-finite number is sent as `null`.
+- Data the model cannot use answers 422 `invalid_runs`, naming the run by position and never echoing
+  labels or values. A fit that cannot support a prediction is a 200 whose predictions are `not_judged`
+  with a reason and a fix. No free analysis slot answers 503 `engine_busy`.
+- Nothing is stored.
+
+Measured on the five-run synthetic example (16 time points each, 3 proposed runs, one machine, one
+run): 200 in 58.5 s with `validate: true`; fit about 8 s, ranking about 4 s and the leave-one-run-out
+check about 42 s when timed separately. The check is therefore opt-in.
+
+Known limit: the band adds symmetric Gaussian noise, so its lower edge can fall below zero for a
+concentration near zero. The route sends it as computed and the web page says so under the chart.
+
 ## 4. Limitations
 
 - **No hardware validation.** Everything here is synthetic; real rigs bring unmodelled dynamics,

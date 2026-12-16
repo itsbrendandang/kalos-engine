@@ -1,0 +1,125 @@
+"""Kalos portal - `POST /api/twin/bioprocess`: the bioprocess digital twin.
+
+A stateless JSON route, `write` scope like the stateless scale readout: send past
+fed-batch runs (time courses of biomass, substrate and product, the starting
+volume and the feed profile) plus proposed runs, get back what the fit supports,
+a predicted time course and end-of-run values with a model band for each proposed
+run (ordered by predicted final product), and, with `validate: true`, the
+leave-one-run-out check. The work is `kalos.twins.service.bioprocess_twin_report`.
+
+- Nothing is written: the runs are used for one response and discarded. The tenant
+  is `principal.tenant` and is only used to charge the analysis slot.
+- Every list in the request and the response is capped (`MAX_RUNS`,
+  `MAX_POINTS_PER_RUN`, `MAX_CANDIDATES`, `PREDICTION_POINTS`).
+- `kind` on a run has no default: the caller states `measured` or
+  `synthetic_reference`. Predictions are `kind: "predicted"`,
+  `wet_lab_verified: false`, and carry `level`, `method` and `caveat`.
+- Data the model cannot use answers 422 `{"error", "code": "invalid_runs"}`; the
+  message names the run by position, never by the caller's label or values. A fit
+  that cannot support a prediction is a 200 whose predictions are `not_judged`
+  with a reason and a fix.
+- 503 `engine_busy` with `Retry-After` when no analysis slot is free.
+"""
+from __future__ import annotations
+
+import functools
+import logging
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends
+from fastapi.responses import JSONResponse
+from pydantic import AllowInfNan, BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import Strict as _Strict
+
+from kalos.api.auth import WRITE, Principal, require_scope
+from kalos.runtime.busy import RETRY_AFTER_SECONDS, AnalysisBusy, run_in_slot
+from kalos.twins.service import (
+    MAX_CANDIDATES,
+    MAX_POINTS_PER_RUN,
+    MAX_RUNS,
+    MIN_POINTS_PER_RUN,
+    bioprocess_twin_report,
+)
+from kalos.twins.systems import DataError, TwinError
+
+log = logging.getLogger("kalos.portal")
+
+router = APIRouter()
+
+_Num = Annotated[float, AllowInfNan(False)]
+_Label = Annotated[str, _Strict(), StringConstraints(min_length=1, max_length=80)]
+_Series = Annotated[list[_Num], Field(min_length=MIN_POINTS_PER_RUN, max_length=MAX_POINTS_PER_RUN)]
+
+
+class _Feed(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    profile: Literal["none", "constant", "exponential", "sampled"]
+    rate_l_h: _Num | None = None
+    start_h: _Num | None = None
+    stop_h: _Num | None = None
+    f0_l_h: _Num | None = None
+    growth_per_h: _Num | None = None
+    max_rate_l_h: _Num | None = None
+    t_h: list[_Num] | None = Field(default=None, max_length=MAX_POINTS_PER_RUN)
+    rates_l_h: list[_Num] | None = Field(default=None, max_length=MAX_POINTS_PER_RUN)
+
+
+class _Run(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: _Label
+    kind: Literal["measured", "synthetic_reference"]
+    v0_l: _Num
+    t_h: _Series
+    biomass_g_l: _Series
+    substrate_g_l: _Series
+    product_g_l: _Series
+    feed: _Feed
+
+
+class _Candidate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    label: _Label
+    x0_g_l: _Num
+    s0_g_l: _Num
+    p0_g_l: _Num
+    v0_l: _Num
+    duration_h: _Num
+    feed: _Feed
+
+
+class _TwinBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    s_feed_g_l: _Num
+    runs: list[_Run] = Field(min_length=1, max_length=MAX_RUNS)
+    candidates: list[_Candidate] = Field(default_factory=list, max_length=MAX_CANDIDATES)
+    validate_runs: Annotated[bool, _Strict()] = Field(default=False, alias="validate")
+
+
+def _invalid(message: str) -> JSONResponse:
+    return JSONResponse({"error": message, "code": "invalid_runs"}, status_code=422)
+
+
+@router.post("/api/twin/bioprocess")
+async def bioprocess_twin(
+    body: _TwinBody,
+    principal: Principal = Depends(require_scope(WRITE)),
+) -> JSONResponse:
+    request = body.model_dump(by_alias=True, exclude_none=True)
+    try:
+        report = await run_in_slot(functools.partial(bioprocess_twin_report, request), tenant=principal.tenant)
+    except AnalysisBusy as busy:
+        return JSONResponse(
+            {"error": str(busy), "code": "engine_busy"}, status_code=503,
+            headers={"Retry-After": str(RETRY_AFTER_SECONDS)},
+        )
+    except DataError as exc:
+        return _invalid(str(exc))
+    except TwinError as exc:
+        # Type only: a solver message can quote the caller's numbers.
+        log.warning("bioprocess twin failed: %s", type(exc).__name__)
+        return _invalid("the model could not be fitted to these runs; check the units and the feed profile")
+    return JSONResponse(report, status_code=200)

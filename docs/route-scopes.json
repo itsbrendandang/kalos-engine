@@ -534,6 +534,14 @@
     "auth": "required"
   },
   {
+    "method": "POST",
+    "path": "/api/twin/bioprocess",
+    "scopes": [
+      "write"
+    ],
+    "auth": "required"
+  },
+  {
     "method": "GET",
     "path": "/healthz",
     "scopes": [],
