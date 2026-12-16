@@ -13,6 +13,7 @@ from kalos.twins.bioprocess import (
     BioprocessTwin,
     FedBatchBioreactor,
     RunPrediction,
+    ScaleUpCheck,
     TwinValidation,
     constant_feed,
     exponential_feed,
@@ -46,10 +47,13 @@ from kalos.twins.systems import (
     ThermalRC,
     TwinError,
 )
+from kalos.twins.vessels import VESSEL_KEYS, VESSEL_LABEL
 
 __all__ = [
     "CALIBRATORS",
     "KINDS",
+    "VESSEL_KEYS",
+    "VESSEL_LABEL",
     "BioprocessTwin",
     "BudgetError",
     "CalibrationProblem",
@@ -65,6 +69,7 @@ __all__ = [
     "Pendulum",
     "PhysicalCheck",
     "RunPrediction",
+    "ScaleUpCheck",
     "ThermalRC",
     "Trajectory",
     "TwinError",

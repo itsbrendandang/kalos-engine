@@ -4,6 +4,23 @@ Newest first.
 
 ## Unreleased
 
+### Added - vessel type and plate-to-clinic progression for the bioprocess twin
+
+`kalos/twins/vessels.py` defines the ordered stages (6-well plate, shake flask, bench, pilot and
+production bioreactor, then Phase 1 clinical trial). `POST /api/twin/bioprocess` accepts an optional
+`vessel` on each run and proposed run and a `scale_up_check` flag, and returns `progression` (every
+stage with the runs sent in it) and `scale_up_check`.
+
+- The vessel is stated, never inferred from the volume, and has no default.
+- It does not change a prediction: the model has no vessel term. A vessel with no fitted run is
+  reported in `extrapolation`.
+- The Phase 1 clinical trial stage is listed as `modelled: false`. The twin makes no clinical claim.
+- `scale_up_check` predicts the runs in the latest vessel from a fit to the runs in earlier vessels
+  and reports the measured band hit rate, or `not_judged` with a reason and a fix.
+- Predictions for requests without `vessel` are unchanged. Manifest `docs/openapi.json` regenerated.
+- 14 tests in `tests/twins/test_twins_vessels.py`. Synthetic evidence only; see
+  `docs/digital_twins.md` section 3.7.
+
 ### Added - `POST /api/twin/bioprocess`
 
 The bioprocess twin as a stateless JSON route (`kalos/api/routers/twin.py`, `kalos/twins/service.py`,

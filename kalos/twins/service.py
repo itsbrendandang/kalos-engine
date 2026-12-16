@@ -10,10 +10,17 @@ needs and raises `DataError` with the run index, never the caller's label):
     {"s_feed_g_l": 400.0,
      "runs": [{"label", "kind": "measured" | "synthetic_reference", "v0_l",
                "t_h": [...], "biomass_g_l": [...], "substrate_g_l": [...],
-               "product_g_l": [...], "feed": <feed>}],
+               "product_g_l": [...], "feed": <feed>, "vessel"?: <vessel>}],
      "candidates": [{"label", "x0_g_l", "s0_g_l", "p0_g_l", "v0_l", "duration_h",
-                     "feed": <feed>}],
-     "validate": false}
+                     "feed": <feed>, "vessel"?: <vessel>}],
+     "validate": false, "scale_up_check": false}
+
+`<vessel>` is a key of `kalos.twins.vessels.VESSELS` (6-well plate to production
+bioreactor). It is stated by the caller, never inferred from the volume, and has no
+default. The response's `progression` lists every stage in order with the runs sent
+in it, ending in the Phase 1 clinical trial stage, which the twin does not model.
+`scale_up_check: true` holds out the runs in the latest vessel and predicts them from
+a fit to the runs in earlier vessels (one extra fit).
 
 `<feed>` is one of
 
@@ -45,9 +52,21 @@ from kalos.twins.bioprocess import (
     constant_feed,
     exponential_feed,
     run_from_measurements,
+    scale_up_check_blocker,
 )
 from kalos.twins.simulate import simulate
 from kalos.twins.systems import DataError
+from kalos.twins.vessels import (
+    CLINICAL_KEY,
+    CLINICAL_LABEL,
+    CLINICAL_NOTE,
+    DEFINITION_NOTE,
+    ONE_PARAMETER_SET_NOTE,
+    VESSEL_KEYS,
+    VESSEL_LABEL,
+    VESSELS,
+    vessel_order,
+)
 
 MAX_RUNS = 8
 MIN_POINTS_PER_RUN = 3
@@ -136,6 +155,42 @@ def build_feed(spec: Mapping[str, Any] | None, where: str) -> FeedFn | None:
     raise DataError(f"{where}: feed profile must be none, constant, exponential or sampled")
 
 
+def _vessel(spec: Mapping[str, Any], where: str) -> str | None:
+    raw = spec.get("vessel")
+    if raw is None:
+        return None
+    if not isinstance(raw, str) or raw not in VESSEL_LABEL:
+        raise DataError(f"{where}: 'vessel' must be one of {list(VESSEL_KEYS)}, or left out when it is not known")
+    return raw
+
+
+def _progression(summaries: Sequence[Mapping[str, Any]], candidates: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """Every stage in order, with the runs sent in it. Counts and volumes are from the request."""
+    stages: list[dict[str, Any]] = []
+    for key, label in VESSELS:
+        here = [s for s in summaries if s["vessel"] == key]
+        vols = [float(s["v0_l"]) for s in here]
+        stages.append({"key": key, "label": label, "kind": "vessel", "modelled": True, "n_runs": len(here),
+                       "runs": [s["label"] for s in here],
+                       "v0_l_min": min(vols) if vols else None, "v0_l_max": max(vols) if vols else None,
+                       "proposed": [c["label"] for c in candidates if c.get("vessel") == key], "note": ""})
+    stages.append({"key": CLINICAL_KEY, "label": CLINICAL_LABEL, "kind": "clinical", "modelled": False,
+                   "n_runs": 0, "runs": [], "v0_l_min": None, "v0_l_max": None, "proposed": [],
+                   "note": CLINICAL_NOTE})
+    vessels = [s["vessel"] for s in summaries]
+    blocker = scale_up_check_blocker(vessels)
+    stated = sorted({v for v in vessels if v is not None}, key=vessel_order)
+    return {"stages": stages,
+            "n_runs_unstated": sum(1 for v in vessels if v is None),
+            "proposed_unstated": [c["label"] for c in candidates if c.get("vessel") is None],
+            "fitted_vessels": stated,
+            "scale_up_check": {"possible": blocker is None,
+                               "reason": blocker[0] if blocker else "",
+                               "fix": blocker[1] if blocker else "",
+                               "held_out_vessel": stated[-1] if blocker is None else None},
+            "note": ONE_PARAMETER_SET_NOTE, "definition_note": DEFINITION_NOTE}
+
+
 def _peak_feed(feed: FeedFn | None, t0: float, t1: float) -> float:
     return 0.0 if feed is None else max(float(feed(float(x))) for x in np.linspace(t0, t1, 200))
 
@@ -157,10 +212,11 @@ def _build_runs(specs: Sequence[Mapping[str, Any]]) -> tuple[list[Any], list[dic
             raise DataError(f"{where}: times must be finite and strictly increasing")
         label = str(spec.get("label") or where)
         feed = build_feed(spec.get("feed"), where)
+        vessel = _vessel(spec, where)
         try:
             run = run_from_measurements(tt, spec.get("biomass_g_l") or [], spec.get("substrate_g_l") or [],
                                         spec.get("product_g_l") or [], v0=_num(spec, "v0_l", where),
-                                        kind=str(kind), feed=feed, label=label)
+                                        kind=str(kind), feed=feed, label=label, vessel=vessel)
         except DataError as exc:
             raise DataError(str(exc) if str(exc).startswith(where) else f"{where}: {exc}") from None
         if (run.observations < 0).any():
@@ -168,6 +224,7 @@ def _build_runs(specs: Sequence[Mapping[str, Any]]) -> tuple[list[Any], list[dic
         runs.append(run)
         summaries.append({"label": label, "kind": kind, "n_points": int(tt.shape[0]),
                           "duration_h": float(tt[-1] - tt[0]), "v0_l": float(run.meta["v0"]),
+                          "vessel": vessel,
                           "peak_feed_l_h": _peak_feed(feed, float(tt[0]), float(tt[-1]))})
     return runs, summaries
 
@@ -186,7 +243,7 @@ def _build_candidates(specs: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]
             raise DataError(f"{where}: starting concentrations must be >= 0 and the volume > 0")
         out.append({"label": str(spec.get("label") or where), "s0": s0,
                     "t_eval": np.linspace(0.0, duration, PREDICTION_POINTS),
-                    "feed": build_feed(spec.get("feed"), where)})
+                    "feed": build_feed(spec.get("feed"), where), "vessel": _vessel(spec, where)})
     return out
 
 
@@ -218,6 +275,7 @@ def bioprocess_twin_report(request: Mapping[str, Any], *, budget: int = FIT_BUDG
     twin = BioprocessTwin(s_feed=s_feed, level=LEVEL, n_samples=n_samples, seed=SEED).fit(runs, budget=budget)
     predictions = [p.to_dict() for p in twin.rank_candidates(candidates)] if candidates else []
     validation = twin.validate().to_dict() if request.get("validate") else None
+    scale_up = twin.validate_scale_up().to_dict() if request.get("scale_up_check") else None
     kinds = sorted({r.kind for r in runs})
     return json_safe({
         "twin": twin.status(),
@@ -225,10 +283,13 @@ def bioprocess_twin_report(request: Mapping[str, Any], *, budget: int = FIT_BUDG
                   "seed": SEED, "n_samples": n_samples, "observation_names": list(OBSERVED),
                   "units": {"X": "g/L", "S": "g/L", "P": "g/L", "t": "h"}},
         "runs": summaries,
+        "progression": _progression(summaries, candidates),
         "data_kinds": kinds,
         "fitted": _fitted_curves(twin),
         "predictions": predictions,
         "ranked_by": "P",
         "validation": validation,
         "validation_requested": bool(request.get("validate")),
+        "scale_up_check": scale_up,
+        "scale_up_check_requested": bool(request.get("scale_up_check")),
     })

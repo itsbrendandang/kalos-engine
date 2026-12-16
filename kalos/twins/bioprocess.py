@@ -59,6 +59,7 @@ from kalos.twins.systems import (
     PhysicalCheck,
     _set_bounds,
 )
+from kalos.twins.vessels import VESSEL_KEYS, VESSEL_LABEL, vessel_names, vessel_order
 
 FloatArray = np.ndarray
 FeedFn = Callable[[float], float]
@@ -147,8 +148,12 @@ def exponential_feed(f0: float, growth: float, *, start: float = 0.0, stop: floa
 
 
 def run_from_measurements(t, biomass, substrate, product, *, v0: float, kind: str,
-                          feed: FeedFn | None = None, label: str = "") -> Trajectory:
+                          feed: FeedFn | None = None, label: str = "",
+                          vessel: str | None = None) -> Trajectory:
     """One run as a `Trajectory` for `FedBatchBioreactor`.
+
+    `vessel` is one of `kalos.twins.vessels.VESSEL_KEYS`, or None when it is not stated;
+    it is never inferred from the volume.
 
     `kind` has no default: say `"measured"` only for wet-lab data, `"synthetic_reference"`
     for simulated data. The initial state is the first row plus `v0` [L]; nothing is
@@ -168,9 +173,11 @@ def run_from_measurements(t, biomass, substrate, product, *, v0: float, kind: st
         arrs[name] = a
     if not np.isfinite(v0) or v0 <= 0:
         raise DataError("v0 (initial volume, L) must be finite and > 0")
+    if vessel is not None and vessel not in VESSEL_LABEL:
+        raise DataError(f"vessel must be one of {list(VESSEL_KEYS)}, or left out when it is not known")
     y = np.column_stack([arrs["biomass"], arrs["substrate"], arrs["product"]])
     return Trajectory(t=tt, observations=y, kind=kind, s0=np.append(y[0], float(v0)), u=feed, label=label,
-                      meta={"system": FedBatchBioreactor.name, "v0": float(v0)})
+                      meta={"system": FedBatchBioreactor.name, "v0": float(v0), "vessel": vessel})
 
 
 @dataclass
@@ -189,6 +196,7 @@ class RunPrediction:
     level: float = 0.9
     final: dict[str, dict[str, float]] = field(default_factory=dict)
     final_volume_l: float | None = None
+    vessel: str | None = None
     extrapolation: list[str] = field(default_factory=list)
     n_used: int = 0
     n_rejected: int = 0
@@ -208,7 +216,8 @@ class RunPrediction:
                 "kind": self.kind, "wet_lab_verified": self.wet_lab_verified, "level": self.level,
                 "observation_names": list(OBSERVED), "t": arr(self.t), "median": arr(self.median),
                 "lower": arr(self.lower), "upper": arr(self.upper), "final": self.final,
-                "final_volume_l": self.final_volume_l, "extrapolation": list(self.extrapolation),
+                "final_volume_l": self.final_volume_l, "vessel": self.vessel,
+                "extrapolation": list(self.extrapolation),
                 "n_used": self.n_used, "n_rejected": self.n_rejected, "method": self.method,
                 "caveat": self.caveat}
 
@@ -235,6 +244,47 @@ class TwinValidation:
 
     def to_dict(self) -> dict[str, Any]:
         return dict(self.__dict__)
+
+
+@dataclass
+class ScaleUpCheck:
+    """Leave-the-latest-vessel-out result. `status` "measured" or "not_judged"."""
+
+    status: str
+    reason: str = ""
+    fix: str = ""
+    held_out_vessel: str | None = None
+    fitted_vessels: list[str] = field(default_factory=list)
+    n_runs_fitted: int = 0
+    n_runs_held_out: int = 0
+    n_points: int = 0
+    level: float = 0.9
+    band_hit_rate: float | None = None
+    band_hit_rate_by_channel: dict[str, float] = field(default_factory=dict)
+    per_run: list[dict[str, Any]] = field(default_factory=list)
+    data_kinds: list[str] = field(default_factory=list)
+    note: str = ("The runs in the latest vessel were predicted from a fit to the runs in earlier vessels "
+                 "only. The hit rate is the measured fraction of those held-out observations inside the "
+                 "nominal band. It is evidence about this one step between vessels, for these runs; it "
+                 "says nothing about a later vessel.")
+
+    def to_dict(self) -> dict[str, Any]:
+        return dict(self.__dict__)
+
+
+def scale_up_check_blocker(vessels: Sequence[str | None]) -> tuple[str, str] | None:
+    """Why the leave-the-latest-vessel-out check cannot be run on runs with these vessels
+    (one entry per run, None = not stated), as (reason, fix); None when it can."""
+    unstated = sum(1 for v in vessels if v is None)
+    if unstated:
+        return (f"{unstated} of {len(vessels)} run(s) do not state a vessel type",
+                "state the vessel of every run")
+    kinds = {v for v in vessels if v is not None}
+    if len(kinds) < 2:
+        only = vessel_names(kinds) if kinds else "none"
+        return (f"every run is in one vessel type ({only}), so there is no earlier vessel to predict from",
+                "add runs made in an earlier or a later vessel")
+    return None
 
 
 class BioprocessTwin:
@@ -333,8 +383,16 @@ class BioprocessTwin:
 
     # -------------------------------------------------------------- predict
     def _extrapolation(self, s0: np.ndarray, t_eval: np.ndarray, feed: FeedFn | None,
-                       runs: Sequence[Trajectory]) -> list[str]:
+                       runs: Sequence[Trajectory], vessel: str | None = None) -> list[str]:
         notes: list[str] = []
+        if vessel is not None:
+            seen = {v for v in (r.meta.get("vessel") for r in runs) if v is not None}
+            if not seen:
+                notes.append(f"vessel {VESSEL_LABEL[vessel]}: the fitted runs do not state a vessel type, so "
+                             "nothing shows the fit carries to it")
+            elif vessel not in seen:
+                notes.append(f"vessel {VESSEL_LABEL[vessel]} is not among the fitted runs' vessels "
+                             f"({vessel_names(seen)})")
         s0s = np.array([r.s0 for r in runs])
         for j, nm in enumerate(self.system.state_names):
             lo, hi = float(s0s[:, j].min()), float(s0s[:, j].max())
@@ -356,7 +414,7 @@ class BioprocessTwin:
 
     def _predict(self, theta: np.ndarray, cov: np.ndarray, noise: np.ndarray | None, s0: np.ndarray,
                  t_eval: np.ndarray, feed: FeedFn | None, runs: Sequence[Trajectory], label: str,
-                 seed: int) -> RunPrediction:
+                 seed: int, vessel: str | None = None) -> RunPrediction:
         rng = np.random.default_rng(seed)
         # N(theta_hat, Cov) truncated to the parameter box by rejection: an estimate at a bound
         # (a Monod constant too small to resolve, say) would otherwise lose half its samples.
@@ -409,11 +467,18 @@ class BioprocessTwin:
         assert central.states is not None
         return RunPrediction("predicted", label=label, t=central.t, median=med, lower=lo, upper=hi,
                              level=self.level, final=final, final_volume_l=float(central.states[-1, 3]),
-                             extrapolation=self._extrapolation(s0, t_eval, feed, runs),
+                             vessel=vessel,
+                             extrapolation=self._extrapolation(s0, t_eval, feed, runs, vessel),
                              n_used=len(outs), n_rejected=self.n_samples - len(outs))
 
-    def predict_run(self, s0, t_eval, feed: FeedFn | None = None, *, label: str = "") -> RunPrediction:
-        """Predict a proposed run: `s0 = (X0, S0, P0, V0)`, times [h], feed rate function [L/h]."""
+    def predict_run(self, s0, t_eval, feed: FeedFn | None = None, *, label: str = "",
+                    vessel: str | None = None) -> RunPrediction:
+        """Predict a proposed run: `s0 = (X0, S0, P0, V0)`, times [h], feed rate function [L/h].
+
+        `vessel` (a `VESSEL_KEYS` entry) does not change the numbers: the model has no vessel
+        term. A vessel with no fitted run is reported in `extrapolation`."""
+        if vessel is not None and vessel not in VESSEL_LABEL:
+            raise DataError(f"vessel must be one of {list(VESSEL_KEYS)}, or left out when it is not known")
         s0a = np.asarray(s0, float).reshape(-1)
         tt = np.asarray(t_eval, float).reshape(-1)
         if s0a.shape[0] != 4 or not np.isfinite(s0a).all() or s0a[3] <= 0 or (s0a[:3] < 0).any():
@@ -434,7 +499,7 @@ class BioprocessTwin:
                 fix="add a run that excites the weak direction (for example a different feed rate or a "
                     "substrate-limited phase), or fix a parameter from prior knowledge")
         return self._predict(self.result.theta_hat, self.report.covariance, self.noise_sd, s0a, tt, feed,
-                             self.runs, label, self.seed)
+                             self.runs, label, self.seed, vessel)
 
     def rank_candidates(self, candidates: Sequence[dict[str, Any]], *, by: str = "P") -> list[RunPrediction]:
         """Predict each candidate (`{"s0", "t_eval", "feed"?, "label"?}`) and order the predicted
@@ -442,8 +507,11 @@ class BioprocessTwin:
         The order is the model's; overlapping bands mean the data do not separate the candidates."""
         if by not in OBSERVED:
             raise DataError(f"by must be one of {OBSERVED}")
-        preds = [self.predict_run(c["s0"], c["t_eval"], c.get("feed"), label=str(c.get("label", f"candidate {i}")))
+        preds = [self.predict_run(c["s0"], c["t_eval"], c.get("feed"), label=str(c.get("label", f"candidate {i}")),
+                                  vessel=c.get("vessel"))
                  for i, c in enumerate(candidates)]
+        for p, c in zip(preds, candidates, strict=True):
+            p.vessel = c.get("vessel")  # a not-judged result still says which vessel was asked about
         ok = sorted((p for p in preds if p.status == "predicted"), key=lambda p: -p.final[by]["central"])
         return ok + [p for p in preds if p.status != "predicted"]
 
@@ -475,7 +543,7 @@ class BioprocessTwin:
                 continue
             assert held.s0 is not None
             pred = self._predict(res.theta_hat, rep.covariance, noise, held.s0, held.t, held.u, rest,
-                                 row["run"], self.seed + 1 + i)
+                                 row["run"], self.seed + 1 + i, held.meta.get("vessel"))
             if pred.status != "predicted":
                 row.update(status="not_judged", reason=pred.reason)
                 per_run.append(row)
@@ -507,3 +575,62 @@ class BioprocessTwin:
             band_hit_rate=float(hits.sum() / (3 * n_pts)),
             band_hit_rate_by_channel={nm: float(hits[j] / n_pts) for j, nm in enumerate(OBSERVED)},
             final_product_abs_error=final_err, per_run=per_run, data_kinds=kinds)
+
+    # ------------------------------------------------------------- scale-up
+    def validate_scale_up(self, *, budget: int | None = None) -> ScaleUpCheck:
+        """Leave-the-latest-vessel-out: fit the runs in earlier vessels, predict every run in
+        the latest vessel. Needs every run to state its vessel and at least two vessel types."""
+        runs = self.runs
+        kinds = sorted({r.kind for r in runs})
+        vessels = [r.meta.get("vessel") for r in runs]
+        blocker = scale_up_check_blocker(vessels)
+        if blocker is not None:
+            return ScaleUpCheck("not_judged", reason=blocker[0], fix=blocker[1], level=self.level,
+                                data_kinds=kinds)
+        latest = max((str(v) for v in vessels), key=vessel_order)
+        held_runs = [r for r in runs if r.meta["vessel"] == latest]
+        rest = [r for r in runs if r.meta["vessel"] != latest]
+        fitted_vessels = sorted({str(r.meta["vessel"]) for r in rest}, key=vessel_order)
+
+        def result(status: str, **more: Any) -> ScaleUpCheck:
+            return ScaleUpCheck(status, held_out_vessel=latest, fitted_vessels=fitted_vessels,
+                                n_runs_fitted=len(rest), n_runs_held_out=len(held_runs), level=self.level,
+                                data_kinds=kinds, **more)
+
+        b = int(budget if budget is not None else getattr(self, "_budget", 600))
+        res, rep, noise, refusal = self._fit(rest, b)
+        if refusal is not None or rep is None or rep.covariance is None or res is None or res.theta_hat is None:
+            why = refusal[0] if refusal else (rep.reason if rep is not None else "fit failed")
+            return result("not_judged",
+                          reason=f"the runs in the earlier vessels alone do not support a fit: {why}",
+                          fix="add runs in the earlier vessels, made under different conditions")
+        per_run: list[dict[str, Any]] = []
+        hits = np.zeros(3)
+        n_pts = 0
+        for i, held in enumerate(held_runs):
+            row: dict[str, Any] = {"run": held.label or f"run {i}"}
+            assert held.s0 is not None
+            pred = self._predict(res.theta_hat, rep.covariance, noise, held.s0, held.t, held.u, rest,
+                                 row["run"], self.seed + 101 + i, latest)
+            if pred.status != "predicted":
+                row.update(status="not_judged", reason=pred.reason)
+                per_run.append(row)
+                continue
+            assert pred.lower is not None and pred.upper is not None
+            central = simulate(self.system, res.theta_hat, held.s0, held.t, held.u, kind="predicted",
+                               method="LSODA", rtol=1e-7, atol=1e-9).observations
+            inside = (held.observations >= pred.lower) & (held.observations <= pred.upper)
+            hits += inside.sum(axis=0)
+            n_pts += len(held.t)
+            row.update(status="predicted", band_hit_rate=float(inside.mean()),
+                       final_product_predicted=float(central[-1, 2]),
+                       final_product_observed=float(held.observations[-1, 2]),
+                       final_product_in_band=bool(inside[-1, 2]), extrapolation=pred.extrapolation)
+            per_run.append(row)
+        if n_pts == 0:
+            return result("not_judged", per_run=per_run,
+                          reason="no run in the latest vessel could be predicted from the earlier vessels",
+                          fix="see per_run for the reason each prediction was refused")
+        return result("measured", n_points=int(n_pts), per_run=per_run,
+                      band_hit_rate=float(hits.sum() / (3 * n_pts)),
+                      band_hit_rate_by_channel={nm: float(hits[j] / n_pts) for j, nm in enumerate(OBSERVED)})

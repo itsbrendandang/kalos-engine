@@ -5,7 +5,11 @@ fed-batch runs (time courses of biomass, substrate and product, the starting
 volume and the feed profile) plus proposed runs, get back what the fit supports,
 a predicted time course and end-of-run values with a model band for each proposed
 run (ordered by predicted final product), and, with `validate: true`, the
-leave-one-run-out check. The work is `kalos.twins.service.bioprocess_twin_report`.
+leave-one-run-out check. Each run and proposed run may state its `vessel` (6-well
+plate to production bioreactor, `kalos.twins.vessels`); the response's `progression`
+lists every stage in order, ending in the Phase 1 clinical trial stage, which is not
+modelled. `scale_up_check: true` predicts the runs in the latest vessel from the
+runs in earlier vessels. The work is `kalos.twins.service.bioprocess_twin_report`.
 
 - Nothing is written: the runs are used for one response and discarded. The tenant
   is `principal.tenant` and is only used to charge the analysis slot.
@@ -49,6 +53,8 @@ router = APIRouter()
 _Num = Annotated[float, AllowInfNan(False)]
 _Label = Annotated[str, _Strict(), StringConstraints(min_length=1, max_length=80)]
 _Series = Annotated[list[_Num], Field(min_length=MIN_POINTS_PER_RUN, max_length=MAX_POINTS_PER_RUN)]
+# Must equal kalos.twins.vessels.VESSEL_KEYS (tests/twins/test_twins_vessels.py checks it).
+_Vessel = Literal["well_plate_6", "shake_flask", "bench_bioreactor", "pilot_bioreactor", "production_bioreactor"]
 
 
 class _Feed(BaseModel):
@@ -76,6 +82,7 @@ class _Run(BaseModel):
     substrate_g_l: _Series
     product_g_l: _Series
     feed: _Feed
+    vessel: _Vessel | None = None
 
 
 class _Candidate(BaseModel):
@@ -88,6 +95,7 @@ class _Candidate(BaseModel):
     v0_l: _Num
     duration_h: _Num
     feed: _Feed
+    vessel: _Vessel | None = None
 
 
 class _TwinBody(BaseModel):
@@ -97,6 +105,7 @@ class _TwinBody(BaseModel):
     runs: list[_Run] = Field(min_length=1, max_length=MAX_RUNS)
     candidates: list[_Candidate] = Field(default_factory=list, max_length=MAX_CANDIDATES)
     validate_runs: Annotated[bool, _Strict()] = Field(default=False, alias="validate")
+    scale_up_check: Annotated[bool, _Strict()] = False
 
 
 def _invalid(message: str) -> JSONResponse:

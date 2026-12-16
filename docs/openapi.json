@@ -474,6 +474,24 @@
             "title": "V0 L",
             "type": "number"
           },
+          "vessel": {
+            "anyOf": [
+              {
+                "enum": [
+                  "well_plate_6",
+                  "shake_flask",
+                  "bench_bioreactor",
+                  "pilot_bioreactor",
+                  "production_bioreactor"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vessel"
+          },
           "x0_g_l": {
             "title": "X0 G L",
             "type": "number"
@@ -1284,6 +1302,24 @@
           "v0_l": {
             "title": "V0 L",
             "type": "number"
+          },
+          "vessel": {
+            "anyOf": [
+              {
+                "enum": [
+                  "well_plate_6",
+                  "shake_flask",
+                  "bench_bioreactor",
+                  "pilot_bioreactor",
+                  "production_bioreactor"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Vessel"
           }
         },
         "required": [
@@ -1689,6 +1725,11 @@
           "s_feed_g_l": {
             "title": "S Feed G L",
             "type": "number"
+          },
+          "scale_up_check": {
+            "default": false,
+            "title": "Scale Up Check",
+            "type": "boolean"
           },
           "validate": {
             "default": false,
