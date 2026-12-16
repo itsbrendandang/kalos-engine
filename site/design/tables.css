@@ -1,0 +1,7 @@
+table { width: 100%; border-collapse: collapse; font-size: 12px; }
+th { position: sticky; top: 0; z-index: 1; background: var(--surface); text-align: right; font-weight: 500; color: var(--text-muted); padding: 5px var(--space-3); border-bottom: 1px solid var(--edge); white-space: nowrap; }
+td { text-align: right; padding: 4px var(--space-3); border-bottom: 1px solid var(--line); white-space: nowrap; }
+th:first-child, td:first-child, th.l, td.l { text-align: left; }
+tbody tr[data-i] { cursor: default; }
+tbody tr:hover, tbody tr.hot { background: var(--hover); }
+tbody tr[data-act] { cursor: pointer; }

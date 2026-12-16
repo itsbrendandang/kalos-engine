@@ -1,0 +1,20 @@
+.rail { background: var(--nav); border-right: 1px solid var(--edge); display: flex; flex-direction: column; align-items: center; gap: var(--space-3); padding: var(--space-3) 0; }
+.rail nav { display: flex; flex-direction: column; gap: var(--space-1); }
+.rail .grow { flex: 1; }
+.rail button { width: 40px; height: 40px; display: grid; place-items: center; border: 0; background: none; color: var(--text-muted); border-radius: var(--radius-control); cursor: pointer; }
+.rail button:hover { background: var(--hover); color: var(--text); }
+.rail button[aria-current="page"] { background: var(--ink); color: var(--on-ink); }
+.rail svg, .icon-btn svg { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.list { list-style: none; margin: 0; padding: var(--space-1) var(--space-2); }
+.list button { width: 100%; display: flex; justify-content: space-between; gap: var(--space-2); align-items: baseline; text-align: left; border: 0; background: none; color: var(--text); font: inherit; padding: 6px var(--space-2); border-radius: var(--radius-control); cursor: pointer; }
+.list button:hover { background: var(--hover); }
+.list button[aria-current="true"] { background: var(--brand); color: var(--text); font-weight: 500; }
+.dark .list button[aria-current="true"] { color: var(--text); }
+.list .muted { font-size: 12px; white-space: nowrap; }
+.palette { position: fixed; inset: 0; z-index: var(--z-palette); display: grid; place-items: start center; padding-top: 14vh; background: color-mix(in srgb, var(--ink) 25%, transparent); }
+.palette[hidden] { display: none; }
+.palette > div { width: min(520px, 92vw); background: var(--surface); border: 1px solid var(--edge); border-radius: var(--radius-panel); box-shadow: var(--shadow-pop); overflow: hidden; }
+.palette input { width: 100%; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: var(--space-3) var(--space-4); height: auto; }
+.palette ul { list-style: none; margin: 0; padding: var(--space-1); max-height: 50vh; overflow: auto; }
+.palette li { display: flex; justify-content: space-between; padding: 7px var(--space-3); border-radius: var(--radius-control); cursor: pointer; }
+.palette li[aria-selected="true"] { background: var(--hover); }

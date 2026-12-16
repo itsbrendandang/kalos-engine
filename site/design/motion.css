@@ -1,0 +1,3 @@
+/* Motion is functional only: no decorative animation anywhere. */
+.btn, .icon-btn, .rail button, .list button { transition: background-color .12s ease, color .12s ease; }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

@@ -1,0 +1,31 @@
+/* Kalos demo tokens. The palette, spacing scale and radii are the agent-test design language
+   (github.com/itsbrendandang/agent-test, dashboard/src/design/index.css, MIT, team GLHF contributors).
+   Every view reads these; change a value here, never in a view. */
+:root {
+  color-scheme: light;
+  --bg: #f8f7f3;  --nav: #f0efe9;  --surface: #fdfcfa;  --hover: #e9e7df;
+  --text: #242421;  --ink: #242421;  --text-muted: #66655f;
+  --edge: #dedcd4;  --line: #e9e7e0;  --edge-strong: #8a8983;
+  --brand: #e7eb89;  --on-ink: #fdfcfa;  --focus: #242421;
+  --success: #0d5f37;  --success-bg: #cdf2dd;
+  --warning: #7a4300;  --warning-bg: #ffe3bd;
+  --danger: #9c1414;   --danger-bg: #ffd5d5;
+  --info: #1d4e8f;     --info-bg: #dce9fb;
+  --neutral: #55504a;  --neutral-bg: #e9e6dd;
+
+  --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 24px; --space-6: 32px;
+  --radius-control: 8px; --radius-panel: 12px; --radius-small: 4px;
+  --header-h: 48px; --rail-w: 56px;
+  --shadow-pop: 0 8px 24px rgba(36, 36, 33, 0.12); /* menus and dialogs only */
+
+  /* Data series. Measured is ink, the model is one blue, the proposal is the warning brown. */
+  --series-measured: var(--text);
+  --series-model: var(--info);
+  --series-band: color-mix(in srgb, var(--info) 14%, transparent);
+  --series-reference: var(--edge-strong);
+  --series-proposal: var(--warning);
+  --series-proposal-fill: color-mix(in srgb, var(--warning) 16%, transparent);
+
+  --z-drawer: 20; --z-palette: 40;
+  --bp-drawer: 1024px; /* below this the sidebar and inspector are drawers (media queries repeat the value) */
+}

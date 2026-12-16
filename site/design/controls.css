@@ -1,0 +1,24 @@
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.btn { font: 500 13px/18px var(--font-sans); height: 30px; padding: 0 var(--space-3); border-radius: var(--radius-control); border: 1px solid var(--edge-strong); background: var(--surface); color: var(--text); cursor: pointer; white-space: nowrap; }
+.btn:hover { background: var(--hover); }
+.btn.primary { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
+.btn.primary:hover { background: color-mix(in srgb, var(--ink) 86%, var(--bg)); }
+.btn:disabled { opacity: .5; cursor: not-allowed; }
+.icon-btn { width: 30px; height: 30px; display: grid; place-items: center; border: 0; background: none; color: var(--text-muted); border-radius: var(--radius-control); cursor: pointer; flex: none; }
+.icon-btn:hover { background: var(--hover); color: var(--text); }
+.icon-btn[aria-pressed="true"] { color: var(--text); }
+.link { border: 0; background: none; padding: 0; font: inherit; color: var(--text-muted); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
+.link:hover { color: var(--text); }
+kbd { font: 11px/16px var(--font-mono); color: var(--text-muted); border: 1px solid var(--edge); border-radius: var(--radius-small); padding: 0 4px; }
+input[type="search"], input[type="text"], select { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--edge-strong); border-radius: var(--radius-control); height: 30px; padding: 0 var(--space-2); width: 100%; }
+input[type="range"] { width: 100%; accent-color: var(--ink); margin: 0; }
+.field { display: grid; grid-template-columns: 1fr auto; gap: 2px var(--space-2); align-items: baseline; margin-bottom: var(--space-3); }
+.field input[type="range"], .field select { grid-column: 1 / -1; }
+.check { display: flex; gap: var(--space-2); align-items: center; margin-bottom: var(--space-2); }
+.status { font: 500 12px/18px var(--font-sans); padding: 1px 7px; border-radius: var(--radius-small); display: inline-block; }
+.status.success { background: var(--success-bg); color: var(--success); }
+.status.warning { background: var(--warning-bg); color: var(--warning); }
+.status.neutral { background: var(--neutral-bg); color: var(--neutral); }
+.num[data-copy] { cursor: copy; border-radius: var(--radius-small); }
+.num[data-copy]:hover { background: var(--hover); }
+.live { color: var(--text-muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 32ch; }

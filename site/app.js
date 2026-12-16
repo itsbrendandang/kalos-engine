@@ -1,0 +1,297 @@
+"use strict";
+/* Kalos demo workspace. Everything here is a small browser re-implementation on synthetic data;
+   it is not the Python engine. Looks come from design/*.css only. */
+
+const $ = id => document.getElementById(id);
+const REPO = "https://github.com/itsbrendandang/kalos-engine";
+const store = (() => { try { return JSON.parse(localStorage.getItem("kalos-demo") || "{}"); } catch (e) { return {}; } })();
+const S = Object.assign({ view: "optimize", theme: "system", side: "on", insp: "on", bottom: "on", sideW: 232, inspW: 340, bottomH: 220, precision: 3, truth: true }, store);
+const save = () => { try { localStorage.setItem("kalos-demo", JSON.stringify(S)); } catch (e) {} };
+const narrow = () => innerWidth < 1024;
+if (narrow()) { S.side = "off"; S.insp = "off"; }
+let tab = {}, hot = null, filter = "";
+
+/* ---------- numerics ---------- */
+function rng(seed) { let s = seed >>> 0; return () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const gauss = r => Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(2 * Math.PI * r());
+const sum = (a, f) => a.reduce((t, v, i) => t + f(v, i), 0);
+const pdf = z => Math.exp(-z * z / 2) / Math.sqrt(2 * Math.PI);
+const cdf = z => { const t = 1 / (1 + 0.2316419 * Math.abs(z)); const p = pdf(z) * t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429)))); return z > 0 ? 1 - p : p; };
+const Z90 = 1.6449;
+const fmt = v => Number.isFinite(v) ? v.toFixed(S.precision) : "—";
+const num = v => Number.isFinite(v) ? `<span class="num" data-copy="${v}" title="Click to copy ${v}">${fmt(v)}</span>` : `<span class="num">—</span>`;
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+
+/* ---------- 1. Optimize: GP (Matérn 5/2, fixed hyperparameters) + expected improvement, 1-D, maximize ---------- */
+const BO = (() => {
+  const G = 241, xs = Array.from({ length: G }, (_, i) => i / (G - 1)), ELL = 0.13, SF2 = 1;
+  const seeds = [7, 23, 101, 228, 512, 777, 1301, 4096], problems = new Map();
+  let cur = seeds[0];
+  const k = (a, b) => { const d = Math.abs(a - b) * Math.sqrt(5) / ELL; return SF2 * (1 + d + d * d / 3) * Math.exp(-d); };
+  function makeF(r) {
+    const a = Array.from({ length: 4 }, () => ({ w: 2 + 9 * r(), p: 6.283 * r(), s: 0.25 + 0.6 * r() }));
+    const raw = x => sum(a, c => c.s * Math.sin(c.w * x + c.p)) - 1.4 * (x - 0.55) ** 2;
+    const v = xs.map(raw), m = sum(v, c => c) / G, sd = Math.sqrt(sum(v, c => (c - m) ** 2) / G);
+    return x => (raw(x) - m) / sd;
+  }
+  function chol(A) { const n = A.length, L = A.map(r => r.map(() => 0));
+    for (let i = 0; i < n; i++) for (let j = 0; j <= i; j++) { let s = A[i][j]; for (let q = 0; q < j; q++) s -= L[i][q] * L[j][q]; L[i][j] = i === j ? Math.sqrt(Math.max(s, 1e-10)) : s / L[j][j]; }
+    return L; }
+  const fwd = (L, b) => { const y = []; for (let i = 0; i < b.length; i++) { let s = b[i]; for (let j = 0; j < i; j++) s -= L[i][j] * y[j]; y[i] = s / L[i][i]; } return y; };
+  const bwd = (L, y) => { const n = y.length, x = new Array(n); for (let i = n - 1; i >= 0; i--) { let s = y[i]; for (let j = i + 1; j < n; j++) s -= L[j][i] * x[j]; x[i] = s / L[i][i]; } return x; };
+  function fit(p) {
+    const { X, Y, noise } = p, n = X.length, ym = sum(Y, v => v) / n;
+    const L = chol(X.map((a, i) => X.map((b, j) => k(a, b) + (i === j ? noise * noise + 1e-6 : 0)))), alpha = bwd(L, fwd(L, Y.map(y => y - ym)));
+    const inc = Math.max(...X.map(a => ym + sum(X, (b, j) => k(a, b) * alpha[j]))); // incumbent: best posterior mean at a measured point
+    const mean = [], sd = [], ei = [];
+    xs.forEach(x => { const ks = X.map(b => k(x, b)), mu = ym + sum(ks, (v, j) => v * alpha[j]), v = fwd(L, ks), s = Math.sqrt(Math.max(SF2 - sum(v, c => c * c), 1e-12)), z = (mu - inc) / s;
+      mean.push(mu); sd.push(s); ei.push((mu - inc) * cdf(z) + s * pdf(z)); });
+    let b = 0; ei.forEach((e, i) => { if (e > ei[b]) b = i; });
+    p.post = { mean, sd, ei, nextI: b, inc };
+  }
+  function create(seed, noise) {
+    const r = rng(seed), f = makeF(r), p = { seed, r, f, noise, fOpt: Math.max(...xs.map(f)), X: [], Y: [], log: [] };
+    [0.08 + 0.1 * r(), 0.45 + 0.1 * r(), 0.82 + 0.1 * r()].forEach(x => { const y = f(x) + noise * gauss(r); p.X.push(x); p.Y.push(y); p.log.push({ x, y, kind: "initial design" }); });
+    fit(p); return p;
+  }
+  const get = () => { if (!problems.has(cur)) problems.set(cur, create(cur, 0.05)); return problems.get(cur); };
+  function measure(n = 1) {
+    const p = get();
+    for (let j = 0; j < n; j++) { const i = p.post.nextI, x = xs[i], mu = p.post.mean[i], sp = Math.sqrt(p.post.sd[i] ** 2 + p.noise ** 2), y = p.f(x) + p.noise * gauss(p.r);
+      p.X.push(x); p.Y.push(y); p.log.push({ x, y, mu, lo: mu - Z90 * sp, hi: mu + Z90 * sp, inside: Math.abs(y - mu) <= Z90 * sp, kind: "proposal" }); fit(p); }
+    say(n === 1 ? `Measured x = ${fmt(p.X.at(-1))}` : `Measured ${n} proposals`); render();
+  }
+  const best = p => Math.max(...p.X.map(p.f)); // true value at the measured points (known only because the function is synthetic)
+  const coverage = p => { const c = p.log.filter(l => l.kind === "proposal"); return { n: c.length, k: c.filter(l => l.inside).length }; };
+
+  function chart(el) {
+    const p = get(), W = el.clientWidth, H = plotH(el), m = { l: 48, r: 10, t: 24, b: 36 }, pw = W - m.l - m.r, ph = H - m.t - m.b, gap = 20, eh = Math.max(46, ph * 0.2), mh = ph - eh - gap;
+    if (pw < 80 || mh < 60) return "";
+    const lo = -3, hi = 3, sx = x => m.l + x * pw, sy = y => m.t + (hi - y) / (hi - lo) * mh, e0 = m.t + mh + gap, emax = Math.max(...p.post.ei, 1e-12), se = e => e0 + eh - e / emax * eh;
+    const path = f => xs.map((x, i) => (i ? "L" : "M") + sx(x).toFixed(1) + " " + f(i).toFixed(1)).join("");
+    const cl = v => Math.max(lo, Math.min(hi, v));
+    let g = "";
+    for (const t of [-2, 0, 2]) g += `<line class="grid" x1="${m.l}" x2="${m.l + pw}" y1="${sy(t)}" y2="${sy(t)}"/><text x="${m.l - 6}" y="${sy(t) + 4}" text-anchor="end">${t}</text>`;
+    for (const t of [0, 0.2, 0.4, 0.6, 0.8, 1]) g += `<line class="axis" x1="${sx(t)}" x2="${sx(t)}" y1="${e0 + eh}" y2="${e0 + eh + 4}"/><text x="${sx(t)}" y="${e0 + eh + 16}" text-anchor="middle">${t.toFixed(1)}</text>`;
+    g += `<path class="axis" d="M${m.l} ${m.t}V${m.t + mh}H${m.l + pw}M${m.l} ${e0}V${e0 + eh}H${m.l + pw}"/>`;
+    g += `<text class="lab" x="${m.l + pw / 2}" y="${H - 4}" text-anchor="middle">x (design variable, dimensionless)</text>`;
+    g += `<text class="lab" transform="translate(11 ${m.t + mh / 2}) rotate(-90)" text-anchor="middle">objective (standardized)</text>`;
+    g += `<text class="lab" x="${m.l + 6}" y="${e0 + 11}">expected improvement</text><text x="${m.l - 6}" y="${e0 + 4}" text-anchor="end">${emax.toExponential(1)}</text><text x="${m.l - 6}" y="${e0 + eh + 4}" text-anchor="end">0</text>`;
+    g += `<path class="band" d="${path(i => sy(cl(p.post.mean[i] + Z90 * p.post.sd[i])))}${xs.map((x, j) => { const i = G - 1 - j; return "L" + sx(xs[i]).toFixed(1) + " " + sy(cl(p.post.mean[i] - Z90 * p.post.sd[i])).toFixed(1); }).join("")}Z"/>`;
+    if (S.truth) g += `<path class="ref" d="${path(i => sy(cl(p.f(xs[i]))))}"/>`;
+    g += `<path class="model" d="${path(i => sy(cl(p.post.mean[i])))}"/>`;
+    g += `<path class="propfill" d="M${sx(0)} ${e0 + eh}${xs.map((x, i) => "L" + sx(x).toFixed(1) + " " + se(p.post.ei[i]).toFixed(1)).join("")}L${sx(1)} ${e0 + eh}Z"/>`;
+    const nx = sx(xs[p.post.nextI]);
+    g += `<line class="prop" x1="${nx}" x2="${nx}" y1="${m.t}" y2="${e0 + eh}"/><text class="proplab" x="${nx + (nx > m.l + pw - 90 ? -6 : 6)}" y="${m.t + 10}" text-anchor="${nx > m.l + pw - 90 ? "end" : "start"}">next x = ${xs[p.post.nextI].toFixed(3)}</text>`;
+    p.X.forEach((x, i) => { g += `<circle class="pt${hot === i ? " hot" : ""}" data-i="${i}" cx="${sx(x)}" cy="${sy(cl(p.Y[i]))}" r="${hot === i ? 5 : 3.5}"><title>#${i + 1}  x = ${x.toFixed(4)}  y = ${p.Y[i].toFixed(4)}</title></circle>`; });
+    return `<div class="legend"><span><i class="pt"></i>measured</span><span><i></i>posterior mean</span><span><i class="band"></i>90% interval</span>${S.truth ? '<span><i class="ref"></i>hidden objective</span>' : ""}<span><i class="prop"></i>proposal</span></div><svg role="img" aria-label="Gaussian-process posterior over the objective, with expected improvement below">${g}</svg>`;
+  }
+  function inspector(t) {
+    const p = get(), i = p.post.nextI, mu = p.post.mean[i], s = p.post.sd[i], sp = Math.sqrt(s * s + p.noise ** 2), c = coverage(p);
+    if (t === "Proposal") return `<div class="group"><div class="section">Next experiment</div><dl class="kv">
+        <dt>x</dt><dd>${num(xs[i])}</dd><dt>Predicted objective</dt><dd>${num(mu)}</dd>
+        <dt>90% predictive interval</dt><dd>${num(mu - Z90 * sp)} to ${num(mu + Z90 * sp)}</dd><dt>Expected improvement</dt><dd>${num(p.post.ei[i])}</dd></dl></div>
+      <div class="group"><div class="section">Progress</div><dl class="kv"><dt>Experiments</dt><dd class="num">${p.X.length}</dd><dt>Best measured point (true value)</dt><dd>${num(best(p))}</dd>
+        <dt>True optimum</dt><dd>${num(p.fOpt)}</dd><dt>Simple regret</dt><dd>${num(Math.max(p.fOpt - best(p), 0))}</dd></dl>
+        <p class="note">Regret is computable here only because the objective is a known synthetic function.</p></div>
+      <div class="group"><div class="section">Interval check</div><p>${c.n ? `<span class="num">${c.k}</span> of <span class="num">${c.n}</span> measured proposals fell inside their 90% predictive interval.` : "No proposal has been measured yet."}</p>
+        <p class="note">Proposals are chosen adaptively, so this fraction is not expected to equal 90%. The engine reports the same check and does not call these intervals calibrated.</p></div>`;
+    if (t === "Model") return `<div class="group"><div class="section">Surrogate</div><dl class="kv"><dt>Kernel</dt><dd>Matérn 5/2</dd><dt>Lengthscale</dt><dd class="num">${ELL}</dd><dt>Signal variance</dt><dd class="num">${SF2}</dd><dt>Acquisition</dt><dd>Expected improvement</dd></dl>
+        <p class="note">Hyperparameters are fixed in this demo, not fitted. The engine fits them by marginal likelihood and uses qLogNEI.</p></div>
+      <div class="group"><div class="field"><label for="noise">Observation noise σ</label><span class="num">${p.noise.toFixed(2)}</span><input id="noise" type="range" min="0" max="0.4" step="0.01" value="${p.noise}"></div>
+        <p class="note">Changing σ restarts this function from its three initial points.</p><p style="margin-top:8px"><button class="link" data-act="resetProblem">Restart this function</button></p></div>`;
+    if (t === "View") return viewTab(`<label class="check"><input type="checkbox" id="truth" ${S.truth ? "checked" : ""}> Show the hidden objective</label>`);
+    return about();
+  }
+  function table() {
+    const p = get(); let bestSoFar = -Infinity;
+    const rows = p.log.map((l, i) => { bestSoFar = Math.max(bestSoFar, p.f(l.x)); return { i, ...l, regret: p.fOpt - bestSoFar }; });
+    return { title: `Experiments · ${rows.length}`, cols: ["#", "x", "measured y", "predicted", "90% low", "90% high", "inside", "regret"], csv: rows.map(r => [r.i + 1, r.x, r.y, r.mu ?? "", r.lo ?? "", r.hi ?? "", r.kind === "proposal" ? r.inside : "", r.regret]),
+      html: rows.slice().reverse().map(r => `<tr data-i="${r.i}" class="${hot === r.i ? "hot" : ""}"><td class="num">${r.i + 1}</td><td>${num(r.x)}</td><td>${num(r.y)}</td>${r.kind === "proposal" ? `<td>${num(r.mu)}</td><td>${num(r.lo)}</td><td>${num(r.hi)}</td><td>${r.inside ? "yes" : "no"}</td>` : `<td class="muted" colspan="4" style="text-align:center">initial design</td>`}<td>${num(r.regret)}</td></tr>`).join("") };
+  }
+  return { tabs: ["Proposal", "Model", "View", "About"], title: "Optimize", subtitle: () => `Function ${cur} · maximize · n = ${get().X.length}`, sideTitle: "Synthetic objectives",
+    list: () => seeds.map(s => ({ id: s, label: `Function ${s}`, meta: problems.has(s) ? `n = ${problems.get(s).X.length}` : "", cur: s === cur })), pick: id => { cur = +id; },
+    actions: `<button class="btn" data-act="run10" title="Measure the next 10 proposals">Run 10</button><button class="btn primary" data-act="measure" title="Measure the proposed point (N)">Measure proposal</button>`,
+    chart, inspector, table, measure, reset: noise => { problems.set(cur, create(cur, noise ?? get().noise)); } };
+})();
+
+/* ---------- 2. Digital twin: damped oscillator x'' + c x' + k x = 0 (unit mass), least-squares calibration ---------- */
+const TW = (() => {
+  const N = 120, T = 10, ts = Array.from({ length: N }, (_, i) => i * T / (N - 1)), S0 = [1, 0], S1 = [-0.6, 1.5], SIG = 0.04, LO = [0.05, 1], HI = [2, 20];
+  const seeds = [3, 11, 42, 97, 256, 613], systems = new Map(); let cur = seeds[0];
+  function sim(c, k, s0) { const out = [s0[0]]; let x = s0[0], v = s0[1]; const h = T / (N - 1) / 4, a = (x, v) => -c * v - k * x;
+    for (let i = 1; i < N; i++) { for (let j = 0; j < 4; j++) { const k1x = v, k1v = a(x, v), k2x = v + h / 2 * k1v, k2v = a(x + h / 2 * k1x, v + h / 2 * k1v), k3x = v + h / 2 * k2v, k3v = a(x + h / 2 * k2x, v + h / 2 * k2v), k4x = v + h * k3v, k4v = a(x + h * k3x, v + h * k3v);
+      x += h / 6 * (k1x + 2 * k2x + 2 * k3x + k4x); v += h / 6 * (k1v + 2 * k2v + 2 * k3v + k4v); } out.push(x); } return out; }
+  const rmse = (a, b) => Math.sqrt(sum(a, (v, i) => (v - b[i]) ** 2) / a.length);
+  function create(seed) { const r = rng(seed), truth = [0.15 + 0.9 * r(), 3 + 12 * r()];
+    return { seed, truth, yTrain: sim(truth[0], truth[1], S0).map(v => v + SIG * gauss(r)), yOut: sim(truth[0], truth[1], S1).map(v => v + SIG * gauss(r)), c: 1.6, k: 2, evals: 0, log: [], est: null, revealed: false }; }
+  const get = () => { if (!systems.has(cur)) systems.set(cur, create(cur)); return systems.get(cur); };
+  function calibrate() {                      // Levenberg–Marquardt, forward-difference Jacobian, 4 seeded starts; every simulator call is counted
+    const s = get(), r = rng(s.seed + 99); let bestRun = null;
+    const resid = p => { s.evals++; const y = sim(p[0], p[1], S0); return y.map((v, i) => v - s.yTrain[i]); };
+    const jac = (p, res) => [0, 1].map(j => { const q = p.slice(), h = 1e-5 * Math.max(1, Math.abs(q[j])); q[j] += h; const rq = resid(q); return rq.map((v, i) => (v - res[i]) / h); });
+    for (let st = 0; st < 4; st++) {
+      let p = st === 0 ? [s.c, s.k] : [LO[0] + r() * (HI[0] - LO[0]), LO[1] + r() * (HI[1] - LO[1])], res = resid(p), cost = sum(res, v => v * v), lam = 1e-2;
+      s.log.push({ start: st + 1, iter: 0, c: p[0], k: p[1], sse: cost, evals: s.evals });
+      for (let it = 1; it <= 40; it++) {
+        const J = jac(p, res), a = sum(J[0], v => v * v), b = sum(J[0], (v, i) => v * J[1][i]), d = sum(J[1], v => v * v), g0 = sum(J[0], (v, i) => v * res[i]), g1 = sum(J[1], (v, i) => v * res[i]);
+        const A = a * (1 + lam), D = d * (1 + lam), det = A * D - b * b; if (Math.abs(det) < 1e-18) break;
+        const q = [p[0] - (D * g0 - b * g1) / det, p[1] - (A * g1 - b * g0) / det].map((v, j) => Math.min(HI[j], Math.max(LO[j], v))), rq = resid(q), cq = sum(rq, v => v * v);
+        if (cq < cost) { const done = cost - cq < 1e-6 * cost; p = q; res = rq; cost = cq; lam = Math.max(lam / 4, 1e-8); s.log.push({ start: st + 1, iter: it, c: p[0], k: p[1], sse: cost, evals: s.evals }); if (done) break; }
+        else { lam *= 6; if (lam > 1e8) break; }
+      }
+      if (!bestRun || cost < bestRun.cost) bestRun = { p, cost, res };
+    }
+    // Gauss–Newton (Laplace) covariance at the estimate: sigma^2 (J'J)^-1 with sigma^2 = SSE / (N - 2)
+    const J = jac(bestRun.p, bestRun.res), a = sum(J[0], v => v * v), b = sum(J[0], (v, i) => v * J[1][i]), d = sum(J[1], v => v * v), det = a * d - b * b, s2 = bestRun.cost / (N - 2);
+    s.c = bestRun.p[0]; s.k = bestRun.p[1];
+    s.est = det > 1e-18 ? { c: s.c, k: s.k, se: [Math.sqrt(s2 * d / det), Math.sqrt(s2 * a / det)], corr: -b / Math.sqrt(a * d), sigma: Math.sqrt(s2) } : { c: s.c, k: s.k, se: null };
+    say(`Calibrated in ${s.evals} simulator evaluations`); render();
+  }
+  function chart(el) {
+    const s = get(), W = el.clientWidth, H = plotH(el), m = { l: 48, r: 10, t: 24, b: 36 }, pw = W - m.l - m.r, gap = 30, ph = (H - m.t - m.b - gap) / 2;
+    if (pw < 80 || ph < 50) return "";
+    const lo = -1.6, hi = 1.6, sx = t => m.l + t / T * pw, cl = v => Math.max(lo, Math.min(hi, v)); let g = "";
+    [[s.yTrain, sim(s.c, s.k, S0), "Training trajectory · x₀ = 1.0 m, v₀ = 0 m/s", m.t], [s.yOut, sim(s.c, s.k, S1), "Held-out trajectory · x₀ = −0.6 m, v₀ = 1.5 m/s · not used for fitting", m.t + ph + gap]].forEach(([y, f, title, top], pi) => {
+      const sy = v => top + (hi - v) / (hi - lo) * ph;
+      for (const t of [-1, 0, 1]) g += `<line class="grid" x1="${m.l}" x2="${m.l + pw}" y1="${sy(t)}" y2="${sy(t)}"/><text x="${m.l - 6}" y="${sy(t) + 4}" text-anchor="end">${t.toFixed(1)}</text>`;
+      g += `<path class="axis" d="M${m.l} ${top}V${top + ph}H${m.l + pw}"/><text class="title" x="${m.l + 6}" y="${top - 6}">${title}</text>`;
+      g += `<text class="lab" transform="translate(11 ${top + ph / 2}) rotate(-90)" text-anchor="middle">x (m)</text>`;
+      for (let t = 0; t <= T; t += 2) g += `<line class="axis" x1="${sx(t)}" x2="${sx(t)}" y1="${top + ph}" y2="${top + ph + 4}"/>` + (pi ? `<text x="${sx(t)}" y="${top + ph + 16}" text-anchor="middle">${t}</text>` : "");
+      y.forEach((v, i) => { g += `<circle class="pt s" cx="${sx(ts[i]).toFixed(1)}" cy="${sy(cl(v)).toFixed(1)}" r="1.8"/>`; });
+      g += `<path class="model" d="${f.map((v, i) => (i ? "L" : "M") + sx(ts[i]).toFixed(1) + " " + sy(cl(v)).toFixed(1)).join("")}"/>`;
+    });
+    g += `<text class="lab" x="${m.l + pw / 2}" y="${H - 4}" text-anchor="middle">t (s)</text>`;
+    return `<div class="legend"><span><i class="pt"></i>noisy reference (synthetic)</span><span><i></i>simulator</span></div><svg role="img" aria-label="Reference and simulated oscillator trajectories">${g}</svg>`;
+  }
+  function inspector(t) {
+    const s = get(), a = rmse(sim(s.c, s.k, S0), s.yTrain), b = rmse(sim(s.c, s.k, S1), s.yOut), ok = a <= 1.5 * SIG && b <= 1.5 * SIG;
+    if (t === "Parameters") {
+      const ci = (v, se, tr) => se ? `<dd>${num(v)} ± ${num(Z90 * se)}</dd>` + (s.revealed ? `<dt class="note">true value ${Math.abs(tr - v) <= Z90 * se ? "inside" : "outside"} the 90% interval</dt><dd>${num(tr)}</dd>` : "") : `<dd>${num(v)}</dd>`;
+      return `<div class="group"><div class="section">Simulator parameters</div>
+        <div class="field"><label for="twC">Damping c (s⁻¹)</label><span class="num">${s.c.toFixed(3)}</span><input id="twC" type="range" min="${LO[0]}" max="${HI[0]}" step="0.001" value="${s.c}"></div>
+        <div class="field"><label for="twK">Stiffness k (s⁻²)</label><span class="num">${s.k.toFixed(2)}</span><input id="twK" type="range" min="${LO[1]}" max="${HI[1]}" step="0.01" value="${s.k}"></div></div>
+        <div class="group"><div class="section">Least-squares estimate</div>${s.est ? `<dl class="kv"><dt>c (s⁻¹), 90% interval</dt>${ci(s.est.c, s.est.se && s.est.se[0], s.truth[0])}<dt>k (s⁻²), 90% interval</dt>${ci(s.est.k, s.est.se && s.est.se[1], s.truth[1])}
+          ${s.est.se ? `<dt>Correlation of c and k</dt><dd>${num(s.est.corr)}</dd><dt>Residual σ (m)</dt><dd>${num(s.est.sigma)}</dd>` : ""}</dl>
+          <p class="note">Intervals are a Gauss–Newton (Laplace) approximation at the estimate: σ²(JᵀJ)⁻¹.</p>` : `<p class="muted">Not calibrated yet. Fit by hand with the sliders, or run the calibrator.</p>`}
+          <p style="margin-top:8px">${s.revealed ? "" : '<button class="link" data-act="reveal">Reveal the true parameters</button>'}</p></div>`;
+    }
+    if (t === "Fit") return `<div class="group"><p class="verdict">${ok ? "The simulator reproduces both trajectories to within the measurement noise." : "The simulator does not match the reference yet."}</p>
+        <span class="status ${ok ? "success" : "warning"}">${ok ? "Within noise" : "Not fitted"}</span></div>
+      <div class="group"><dl class="kv"><dt>Training RMSE (m)</dt><dd>${num(a)}</dd><dt>Held-out RMSE (m)</dt><dd>${num(b)}</dd><dt>Measurement noise σ (m)</dt><dd class="num">${SIG}</dd><dt>Threshold, 1.5 σ (m)</dt><dd class="num">${(1.5 * SIG).toFixed(3)}</dd><dt>Simulator evaluations</dt><dd class="num">${s.evals}</dd></dl>
+        <p class="note">The held-out trajectory starts from an initial condition the calibrator never saw.</p></div>`;
+    if (t === "View") return viewTab("");
+    return about();
+  }
+  function table() { const s = get();
+    return { title: `Calibration steps · ${s.log.length}`, cols: ["start", "iteration", "c (s⁻¹)", "k (s⁻²)", "SSE (m²)", "evaluations"], csv: s.log.map(l => [l.start, l.iter, l.c, l.k, l.sse, l.evals]), empty: "No calibration has run. Each accepted Levenberg–Marquardt step will be listed here; select a row to load its parameters.",
+      html: s.log.map((l, j) => `<tr data-act="iter" data-j="${j}" title="Load these parameters"><td class="num">${l.start}</td><td class="num">${l.iter}</td><td>${num(l.c)}</td><td>${num(l.k)}</td><td>${num(l.sse)}</td><td class="num">${l.evals}</td></tr>`).reverse().join("") }; }
+  return { tabs: ["Parameters", "Fit", "View", "About"], title: "Digital twin", subtitle: () => `Oscillator ${cur} · x″ + c·x′ + k·x = 0`, sideTitle: "Synthetic systems",
+    list: () => seeds.map(s => ({ id: s, label: `Oscillator ${s}`, meta: systems.has(s) && systems.get(s).est ? "calibrated" : "", cur: s === cur })), pick: id => { cur = +id; },
+    actions: `<button class="btn primary" data-act="calibrate" title="Run least-squares calibration (C)">Calibrate</button>`, chart, inspector, table, calibrate, get };
+})();
+
+/* ---------- 3. Benchmarks: figures the Pages build copied from benchmarks/results/ ---------- */
+const BM = (() => {
+  let figs = null, cur = null;
+  fetch("figures.json").then(r => r.ok ? r.json() : []).then(l => { figs = Array.isArray(l) ? l : []; cur = figs[0] || null; if (S.view === "bench") render(); }).catch(() => { figs = []; if (S.view === "bench") render(); });
+  const name = f => f.replace(/^figures\//, "").replace(/\.png$/, "");
+  return { tabs: ["Figure", "About"], title: "Benchmarks", subtitle: () => figs === null ? "loading" : `${figs.length} figure${figs.length === 1 ? "" : "s"} from the repository's benchmark suite`, sideTitle: "Figures", noBottom: true,
+    list: () => (figs || []).map(f => ({ id: f, label: name(f), meta: "", cur: f === cur })), pick: id => { cur = id; }, actions: "",
+    chart: () => figs === null ? `<div class="empty"><span>Loading figures…</span></div>` : cur ? `<div class="figure"><img src="${esc(cur)}" alt="${esc(name(cur))}"></div>`
+      : `<div class="empty"><strong>No benchmark figures in this build</strong><span>Figures appear here once the suite's results are committed.</span><a href="${REPO}/blob/feat/kalos-2.0/docs/benchmark_results.md">Read the results document</a></div>`,
+    inspector: t => t === "About" ? about() : `<div class="group"><div class="section">Selected figure</div><p class="mono" style="word-break:break-all">${cur ? esc(name(cur)) : "—"}</p></div>
+      <div class="group"><div class="section">Sources</div><p><a href="${REPO}/blob/feat/kalos-2.0/docs/benchmark_results.md">Results, including losses</a></p><p><a href="${REPO}/blob/feat/kalos-2.0/docs/benchmark_methodology.md">Methodology and fairness contract</a></p><p><a href="${REPO}/tree/feat/kalos-2.0/benchmarks/results">Raw results</a></p></div>
+      <div class="group"><div class="section">Reproduce</div><pre class="cmd">python -m kalos.bench.suite run --tier main\npython -m kalos.bench.suite report --tier main</pre></div>`,
+    table: () => ({ title: "", cols: [], html: "", csv: [] }) };
+})();
+
+const plotH = el => el.clientHeight - (innerWidth < 600 ? 44 : 0); // below 600 px the legend sits above the plot, in flow
+const VIEWS = { optimize: BO, twin: TW, bench: BM };
+const viewTab = extra => `<div class="group"><div class="section">Display</div>${extra}<div class="field"><label for="prec">Decimal places</label><span></span><select id="prec">${[2, 3, 4, 5, 6].map(n => `<option ${n === S.precision ? "selected" : ""}>${n}</option>`).join("")}</select></div>
+  <p class="note">Click any number to copy it at full precision.</p></div>
+  <div class="group"><div class="section">Shortcuts</div><dl class="kv"><dt>Command palette</dt><dd><kbd>Ctrl/⌘ K</kbd></dd><dt>Measure proposal</dt><dd><kbd>N</kbd></dd><dt>Calibrate</dt><dd><kbd>C</kbd></dd><dt>Sidebar, inspector, history</dt><dd><kbd>[</kbd> <kbd>]</kbd> <kbd>\\</kbd></dd><dt>Workspaces</dt><dd><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dd></dl></div>`;
+const about = () => `<div class="group"><p>This page is a static demonstration. Both workspaces are small JavaScript re-implementations that run in your browser on synthetic data. They are not the Python engine, and nothing here was measured on physical hardware.</p></div>
+  <div class="group"><div class="section">The real thing</div><p><a href="${REPO}">kalos-engine</a>: the optimization, reliability and digital-twin code, with benchmarks.</p><p><a href="https://github.com/itsbrendandang/kalos-web">kalos-web</a>: the scientist-facing workbench (a server application, not hosted here).</p></div>
+  <div class="group"><div class="section">Python API</div><pre class="cmd">from kalos.optimization import Campaign, SearchSpace, Objective\n\nspace = SearchSpace(continuous={"damping": (0.1, 2.0), "stiffness": (1.0, 20.0)})\ncampaign = Campaign(search_space=space, objective=Objective.minimize("trajectory_error"), strategy="auto", seed=42)\ncampaign.add_observations(data)\nrecommendations = campaign.recommend(batch_size=4)\nreport = campaign.evaluate()</pre></div>`;
+
+/* ---------- shell ---------- */
+let sayTimer; function say(msg) { $("live").textContent = msg; clearTimeout(sayTimer); sayTimer = setTimeout(() => { $("live").textContent = ""; }, 4000); }
+function applyLayout() { const a = $("app"); a.dataset.side = S.side; a.dataset.insp = S.insp; a.dataset.bottom = S.bottom;
+  a.style.setProperty("--side-w", S.side === "off" ? "0px" : S.sideW + "px"); a.style.setProperty("--insp-w", S.insp === "off" ? "0px" : S.inspW + "px"); a.style.setProperty("--bottom-h", S.bottomH + "px"); }
+function drawChart() { const v = VIEWS[S.view], w = $("work"); w.innerHTML = `<div class="chart" id="chart"></div>`; const c = $("chart"); c.innerHTML = v.chart(c); }
+function render() {
+  const v = VIEWS[S.view]; applyLayout();
+  document.querySelectorAll(".rail [data-view]").forEach(b => b.toggleAttribute("aria-current", false) || (b.dataset.view === S.view && b.setAttribute("aria-current", "page")));
+  $("title").textContent = v.title; $("subtitle").textContent = v.subtitle(); $("actions").innerHTML = v.actions; $("sideTitle").textContent = v.sideTitle;
+  const items = v.list().filter(i => i.label.toLowerCase().includes(filter));
+  $("sideList").innerHTML = items.length ? items.map(i => `<li><button data-pick="${esc(i.id)}" ${i.cur ? 'aria-current="true"' : ""}><span>${esc(i.label)}</span><span class="muted">${esc(i.meta)}</span></button></li>`).join("") : `<li class="pad muted">Nothing matches.</li>`;
+  const t = v.tabs.includes(tab[S.view]) ? tab[S.view] : v.tabs[0];
+  $("tabs").innerHTML = v.tabs.map(n => `<button role="tab" aria-selected="${n === t}" data-tab="${n}">${n}</button>`).join("");
+  $("inspBody").innerHTML = v.inspector(t);
+  const tb = v.table(); $("bottom").hidden = !!v.noBottom; $("tableTitle").textContent = tb.title;
+  $("tableWrap").innerHTML = tb.html ? `<table><thead><tr>${tb.cols.map(c => `<th>${c}</th>`).join("")}</tr></thead><tbody>${tb.html}</tbody></table>` : `<p class="pad muted">${tb.empty || ""}</p>`;
+  drawChart();
+}
+function setHot(i) { if (hot === i) return; hot = i; if (S.view !== "optimize") return; drawChart(); document.querySelectorAll("#tableWrap tr[data-i]").forEach(r => r.classList.toggle("hot", +r.dataset.i === hot)); }
+function setTheme(t) { S.theme = t; save(); document.documentElement.classList.toggle("dark", t === "dark" || (t === "system" && matchMedia("(prefers-color-scheme: dark)").matches)); say(`Theme: ${t}`); }
+function downloadCsv() { const tb = VIEWS[S.view].table(); if (!tb.csv.length) { say("Nothing to download yet"); return; }
+  const blob = new Blob([[tb.cols.join(","), ...tb.csv.map(r => r.join(","))].join("\n")], { type: "text/csv" }), a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `kalos-demo-${S.view}.csv`; a.click(); URL.revokeObjectURL(a.href); say("CSV downloaded"); }
+const toggle = k => { S[k] = S[k] === "off" ? "on" : "off"; if (narrow() && S[k] === "on") S[k === "side" ? "insp" : "side"] = k === "bottom" ? S[k === "side" ? "insp" : "side"] : "off"; if (!narrow()) save(); render(); };
+const go = v => { S.view = v; hot = null; filter = ""; $("filter").value = ""; save(); render(); };
+
+const COMMANDS = [
+  ["Go to Optimize", "1", () => go("optimize")], ["Go to Digital twin", "2", () => go("twin")], ["Go to Benchmarks", "3", () => go("bench")],
+  ["Measure proposal", "N", () => { go("optimize"); BO.measure(1); }], ["Run 10 proposals", "", () => { go("optimize"); BO.measure(10); }], ["Calibrate oscillator", "C", () => { go("twin"); TW.calibrate(); }],
+  ["Toggle sidebar", "[", () => toggle("side")], ["Toggle inspector", "]", () => toggle("insp")], ["Toggle history panel", "\\", () => toggle("bottom")],
+  ["Download history as CSV", "", downloadCsv], ["Theme: light", "", () => setTheme("light")], ["Theme: dark", "", () => setTheme("dark")], ["Theme: follow system", "", () => setTheme("system")],
+];
+let palSel = 0, palItems = [];
+function drawPalette() { const q = $("paletteInput").value.toLowerCase(); palItems = COMMANDS.filter(c => c[0].toLowerCase().includes(q)); palSel = Math.min(palSel, Math.max(palItems.length - 1, 0));
+  $("paletteList").innerHTML = palItems.map((c, i) => `<li role="option" aria-selected="${i === palSel}" data-cmd="${i}"><span>${c[0]}</span>${c[1] ? `<kbd>${c[1]}</kbd>` : ""}</li>`).join("") || `<li class="muted">No command matches.</li>`; }
+function openPalette(open) { $("palette").hidden = !open; if (open) { $("paletteInput").value = ""; palSel = 0; drawPalette(); $("paletteInput").focus(); } }
+const runCmd = i => { const c = palItems[i]; openPalette(false); if (c) c[2](); };
+
+document.addEventListener("click", e => {
+  const el = e.target.closest("[data-view],[data-act],[data-pick],[data-tab],[data-copy],[data-cmd]"); if (!el) { if (e.target === $("palette")) openPalette(false); return; }
+  if (el.dataset.view) return go(el.dataset.view);
+  if (el.dataset.pick !== undefined) { VIEWS[S.view].pick(el.dataset.pick); hot = null; if (narrow()) S.side = "off"; return render(); }
+  if (el.dataset.tab) { tab[S.view] = el.dataset.tab; return render(); }
+  if (el.dataset.cmd !== undefined) return runCmd(+el.dataset.cmd);
+  if (el.dataset.copy !== undefined && !el.dataset.act) { const v = el.dataset.copy; (navigator.clipboard ? navigator.clipboard.writeText(v) : Promise.reject()).then(() => say(`Copied ${v}`), () => say(`Copy failed; value is ${v}`)); return; }
+  switch (el.dataset.act) {
+    case "measure": return BO.measure(1); case "run10": return BO.measure(10); case "calibrate": return TW.calibrate();
+    case "resetProblem": BO.reset(); say("Function restarted"); return render();
+    case "reveal": TW.get().revealed = true; return render();
+    case "iter": { const s = TW.get(), l = s.log[+el.dataset.j]; s.c = l.c; s.k = l.k; say(`Loaded step ${l.start}.${l.iter}`); return render(); }
+    case "side": case "insp": case "bottom": return toggle(el.dataset.act);
+    case "closeDrawers": S.side = "off"; S.insp = "off"; return render();
+    case "theme": return setTheme(document.documentElement.classList.contains("dark") ? "light" : "dark");
+    case "palette": return openPalette(true); case "csv": return downloadCsv();
+  }
+});
+document.addEventListener("input", e => { const t = e.target;
+  if (t.id === "filter") { filter = t.value.toLowerCase(); render(); t.focus(); }
+  else if (t.id === "noise") { BO.reset(+t.value); render(); $("noise").focus(); }
+  else if (t.id === "twC" || t.id === "twK") { const s = TW.get(); s[t.id === "twC" ? "c" : "k"] = +t.value; t.previousElementSibling.textContent = (+t.value).toFixed(t.id === "twC" ? 3 : 2); drawChart(); $("tableWrap").scrollTop = 0; }
+  else if (t.id === "prec") { S.precision = +t.value; save(); render(); }
+  else if (t.id === "truth") { S.truth = t.checked; save(); render(); }
+  else if (t.id === "paletteInput") { palSel = 0; drawPalette(); } });
+document.addEventListener("mouseover", e => { if (S.view !== "optimize") return; const el = e.target.closest && e.target.closest("[data-i]"); setHot(el ? +el.dataset.i : null); });
+document.addEventListener("keydown", e => {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); return openPalette($("palette").hidden); }
+  if (!$("palette").hidden) { if (e.key === "Escape") openPalette(false); else if (e.key === "ArrowDown") { palSel = Math.min(palSel + 1, palItems.length - 1); drawPalette(); e.preventDefault(); } else if (e.key === "ArrowUp") { palSel = Math.max(palSel - 1, 0); drawPalette(); e.preventDefault(); } else if (e.key === "Enter") runCmd(palSel); return; }
+  if (e.target.matches("input, select, textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === "1") go("optimize"); else if (k === "2") go("twin"); else if (k === "3") go("bench");
+  else if (k === "n" && S.view === "optimize") BO.measure(1); else if (k === "c" && S.view === "twin") TW.calibrate();
+  else if (k === "[") toggle("side"); else if (k === "]") toggle("insp"); else if (k === "\\") toggle("bottom"); else if (k === "escape" && narrow()) { S.side = "off"; S.insp = "off"; render(); }
+});
+// Resizable panels; sizes persist.
+document.addEventListener("pointerdown", e => { const h = e.target.closest(".resize"); if (!h) return; e.preventDefault(); h.classList.add("drag"); const k = h.dataset.resize, x0 = e.clientX, y0 = e.clientY, w0 = { side: S.sideW, insp: S.inspW, bottom: S.bottomH }[k];
+  const move = ev => { if (k === "side") S.sideW = Math.max(180, Math.min(360, w0 + ev.clientX - x0)); else if (k === "insp") S.inspW = Math.max(260, Math.min(480, w0 - (ev.clientX - x0))); else S.bottomH = Math.max(90, Math.min(innerHeight * 0.6, w0 - (ev.clientY - y0))); applyLayout(); drawChart(); };
+  const up = () => { h.classList.remove("drag"); removeEventListener("pointermove", move); removeEventListener("pointerup", up); save(); }; addEventListener("pointermove", move); addEventListener("pointerup", up); });
+new ResizeObserver(() => drawChart()).observe($("work"));
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => setTheme(S.theme));
+render();
+addEventListener("load", render); // sizes are final once styles and fonts have loaded

@@ -3,351 +3,77 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Kalos Engine — interactive demo</title>
-<meta name="description" content="Kalos Engine: Bayesian optimization, statistical reliability and digital-twin calibration. Interactive browser demo.">
-<style>
-  /* Tokens are the kalos-web design system (kalos-web/app/globals.css, DESIGN.md), quoted verbatim. */
-  @font-face { font-family: "Geist"; src: url("fonts/Geist-Variable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
-  @font-face { font-family: "Geist Mono"; src: url("fonts/GeistMono-Variable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
-  :root {
-    --bg: oklch(0.979 0 0); --surface: oklch(1 0 0); --subtle: oklch(0.956 0.003 286);
-    --border: oklch(0.935 0.004 286); --border-strong: oklch(0.884 0.008 286); --border-input: oklch(0.6 0.008 286);
-    --fg: oklch(0.298 0.002 68); --fg-muted: oklch(0.499 0.013 286);
-    --ink: oklch(0.298 0.002 68); --ink-fg: oklch(1 0 0);
-    --accent: oklch(0.48 0.16 285); --accent-hover: oklch(0.43 0.16 285); --accent-soft: oklch(0.95 0.024 285); --accent-fg: oklch(1 0 0);
-    --good: oklch(0.5 0.12 150); --good-soft: oklch(0.95 0.04 150);
-    --warn: oklch(0.52 0.11 70); --warn-soft: oklch(0.96 0.04 85);
-    --chart-2: oklch(0.64 0.14 65); --chart-band: oklch(0.48 0.16 285 / 0.14);
-    --sans: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
-    --mono: "Geist Mono", ui-monospace, Menlo, Consolas, monospace;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: oklch(0.17 0.006 270); --surface: oklch(0.2 0.006 270); --subtle: oklch(0.235 0.007 270);
-      --border: oklch(0.3 0.008 270); --border-strong: oklch(0.38 0.01 270); --border-input: oklch(0.56 0.01 270);
-      --fg: oklch(0.95 0.005 90); --fg-muted: oklch(0.72 0.01 270);
-      --ink: oklch(0.95 0.005 90); --ink-fg: oklch(0.17 0.006 270);
-      --accent: oklch(0.72 0.13 285); --accent-hover: oklch(0.78 0.11 285); --accent-soft: oklch(0.29 0.06 285); --accent-fg: oklch(0.17 0.02 285);
-      --good: oklch(0.76 0.13 150); --good-soft: oklch(0.28 0.05 150);
-      --warn: oklch(0.8 0.12 75); --warn-soft: oklch(0.29 0.045 75);
-      --chart-2: oklch(0.78 0.14 75); --chart-band: oklch(0.72 0.13 285 / 0.2);
-    }
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--fg); font: 400 14px/22px var(--sans); }
-  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-  .topbar { background: var(--surface); border-bottom: 1px solid var(--border); }
-  .topbar div { max-width: 1040px; margin: 0 auto; padding: 10px 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-  .topbar strong { font-size: 16px; font-weight: 600; margin-right: 14px; }
-  .topbar a { font: 500 13px/18px var(--sans); color: var(--fg-muted); text-decoration: none; padding: 6px 12px; border-radius: 999px; }
-  .topbar a:hover { background: var(--subtle); color: var(--fg); }
-  .topbar a.on { background: var(--ink); color: var(--ink-fg); }
-  .topbar .sp { flex: 1; }
-  main { max-width: 1040px; margin: 0 auto; padding: 40px 20px 72px; }
-  header h1 { font: 600 32px/38px var(--sans); letter-spacing: -0.015em; margin: 0 0 8px; }
-  header p.lede { font-size: 16px; line-height: 24px; color: var(--fg-muted); max-width: 68ch; margin: 0 0 18px; }
-  .links { display: flex; flex-wrap: wrap; gap: 8px; }
-  a { color: var(--accent); }
-  .btn, button { font: 500 13px/18px var(--sans); border: 1px solid var(--border-input); background: var(--surface); color: var(--fg);
-    padding: 7px 12px; border-radius: 8px; cursor: pointer; text-decoration: none; display: inline-block; }
-  .btn:hover, button:hover { background: var(--subtle); }
-  .btn.primary, button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
-  .btn.primary:hover, button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
-  section { margin-top: 44px; }
-  h2 { font: 600 22px/28px var(--sans); letter-spacing: -0.01em; margin: 0 0 4px; }
-  .sub { color: var(--fg-muted); margin: 0 0 14px; max-width: 76ch; }
-  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
-  canvas { width: 100%; height: auto; display: block; }
-  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 14px; }
-  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0; margin-top: 16px; border-top: 1px solid var(--border); }
-  .stat { padding: 12px 14px 2px 0; min-width: 0; }
-  .stat b { display: block; font: 600 28px/34px var(--sans); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-  .stat span { font: 500 13px/18px var(--sans); color: var(--fg-muted); }
-  label { font: 500 13px/18px var(--sans); color: var(--fg-muted); display: flex; flex-direction: column; gap: 4px; flex: 1 1 200px; min-width: 0; }
-  label output { color: var(--fg); font-variant-numeric: tabular-nums; }
-  input[type=range] { width: 100%; accent-color: var(--accent); }
-  .note { font: 400 13px/20px var(--sans); color: var(--fg); background: var(--warn-soft); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; margin-top: 18px; max-width: 86ch; }
-  .note b { color: var(--warn); font-weight: 600; }
-  .badge { display: inline-block; font: 500 12px/16px var(--sans); padding: 3px 9px; border-radius: 999px; background: var(--subtle); color: var(--fg-muted); }
-  .badge.good { background: var(--good-soft); color: var(--good); }
-  .badge.warn { background: var(--warn-soft); color: var(--warn); }
-  .verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; font: 600 16px/24px var(--sans); }
-  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; line-height: 16px; color: var(--fg-muted); margin-top: 10px; }
-  .legend i { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 6px; background: var(--fg); }
-  code { font: 13px/18px var(--mono); }
-  pre { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; overflow-x: auto; font: 13px/20px var(--mono); margin: 0; }
-  .gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
-  .gallery figure { margin: 0; background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 8px; min-width: 0; }
-  .gallery img { width: 100%; height: auto; display: block; }
-  .gallery figcaption { font: 12px/16px var(--mono); color: #555; padding: 6px 4px 2px; overflow-wrap: anywhere; }
-  footer { margin-top: 56px; font-size: 12px; line-height: 16px; color: var(--fg-muted); border-top: 1px solid var(--border); padding-top: 14px; }
-</style>
+<title>Kalos — demo workspace</title>
+<meta name="description" content="Kalos Engine demo workspace: Bayesian optimization, interval checks and digital-twin calibration on synthetic data, running in the browser.">
+<script>
+  // Theme before first paint: "light" | "dark" | "system" (default), stored with the layout.
+  try { const t = (JSON.parse(localStorage.getItem("kalos-demo") || "{}").theme) || "system";
+    if (t === "dark" || (t === "system" && matchMedia("(prefers-color-scheme: dark)").matches)) document.documentElement.classList.add("dark"); } catch (e) {}
+</script>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="design/tokens.css">
+<link rel="stylesheet" href="design/theme.css">
+<link rel="stylesheet" href="design/typography.css">
+<link rel="stylesheet" href="design/layout.css">
+<link rel="stylesheet" href="design/navigation.css">
+<link rel="stylesheet" href="design/controls.css">
+<link rel="stylesheet" href="design/tables.css">
+<link rel="stylesheet" href="design/inspector.css">
+<link rel="stylesheet" href="design/charts.css">
+<link rel="stylesheet" href="design/motion.css">
 </head>
 <body>
-<nav class="topbar"><div>
-  <strong>Kalos</strong>
-  <a class="on" href="#bo">Optimize</a><a href="#twin">Digital twin</a><a href="#api">Python API</a><a href="#results">Benchmarks</a>
-  <span class="sp"></span>
-  <a href="https://github.com/itsbrendandang/kalos-engine">Engine</a><a href="https://github.com/itsbrendandang/kalos-web">Workbench</a>
-</div></nav>
-<main>
-<header>
-  <h1>Kalos Engine</h1>
-  <p class="lede">Open-source Bayesian optimization with a statistical trust layer: it proposes the next experiments, quantifies how far its own predictions can be relied on, and calibrates simulators against measured trajectories.</p>
-  <div class="links">
-    <a class="btn primary" href="https://github.com/itsbrendandang/kalos-engine">Engine source</a>
-    <a class="btn" href="https://github.com/itsbrendandang/kalos-web">Workbench UI (kalos-web)</a>
-  </div>
-  <p class="note"><b>Example data.</b> The scientist-facing product UI is the <a href="https://github.com/itsbrendandang/kalos-web">kalos-web</a> workbench, a server application that this static page does not host. Both demos below run entirely in your browser as small JavaScript re-implementations for illustration. They use synthetic data and are not the Python engine; measured engine results are in the benchmark section and in the repository's <code>docs/</code>.</p>
-</header>
+<div class="app" id="app">
+  <aside class="rail">
+    <span class="wordmark" title="Kalos">K</span>
+    <nav aria-label="Workspaces">
+      <button data-view="optimize" title="Optimize (1)" aria-label="Optimize"><svg viewBox="0 0 24 24"><path d="M3 20h18M4 16c3 0 3-9 6-9s3 6 5 6 2-8 5-8"/></svg></button>
+      <button data-view="twin" title="Digital twin (2)" aria-label="Digital twin"><svg viewBox="0 0 24 24"><path d="M3 12c2-9 4-9 6 0s4 6 5 0 3-4 4 0 2 2 3 0"/></svg></button>
+      <button data-view="bench" title="Benchmarks (3)" aria-label="Benchmarks"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg></button>
+    </nav>
+    <span class="grow"></span>
+    <button data-act="palette" title="Command palette (Ctrl/⌘ K)" aria-label="Command palette"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg></button>
+    <button data-act="theme" title="Theme" aria-label="Switch theme"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4v16a8 8 0 0 0 0-16z" fill="currentColor"/></svg></button>
+  </aside>
 
-<section id="bo">
-  <h2>1 · Choosing the next experiment</h2>
-  <p class="sub">A Gaussian process (Matérn 5/2) is fitted to the observations of a hidden function. The shaded band is the 90% posterior interval. Expected improvement (lower strip) picks where to measure next. Step through and watch the uncertainty collapse where it matters.</p>
-  <div class="card">
-    <canvas id="boCanvas" width="1880" height="900" aria-label="Gaussian process posterior and acquisition function"></canvas>
-    <div class="legend">
-      <span><i style="background:var(--fg-muted);height:2px"></i>hidden objective (synthetic)</span>
-      <span><i style="background:var(--fg);height:7px;width:7px;border-radius:50%"></i>measured</span>
-      <span><i style="background:var(--accent)"></i>predicted mean</span>
-      <span><i style="background:var(--chart-band);height:10px"></i>90% interval (predicted)</span>
-      <span><i style="background:var(--chart-2)"></i>expected improvement / next point</span>
-    </div>
-    <div class="row">
-      <button class="primary" id="boStep">Run next experiment</button>
-      <button id="boAuto">Run 10</button>
-      <button id="boReset">New problem</button>
-      <label>Observation noise σ <output id="boNoiseOut">0.05</output>
-        <input type="range" id="boNoise" min="0" max="0.4" step="0.01" value="0.05"></label>
-    </div>
-    <div class="stats">
-      <div class="stat"><span>Experiments</span><b id="boN">–</b></div>
-      <div class="stat"><span>Best observed</span><b id="boBest">–</b></div>
-      <div class="stat"><span>True optimum</span><b id="boOpt">–</b></div>
-      <div class="stat"><span>Simple regret</span><b id="boRegret">–</b></div>
-    </div>
-  </div>
-</section>
+  <aside class="side" aria-label="Context">
+    <div class="bar"><span class="section" id="sideTitle"></span></div>
+    <div class="pad" style="padding-bottom:4px"><input type="search" id="filter" placeholder="Filter" aria-label="Filter the list"></div>
+    <div class="scroll"><ul class="list" id="sideList"></ul></div>
+    <div class="resize x" data-resize="side" role="separator" aria-orientation="vertical"></div>
+  </aside>
 
-<section id="twin">
-  <h2>2 · Calibrating a digital twin</h2>
-  <p class="sub">A damped oscillator <code>x″ + c·x′ + k·x = 0</code> generates a synthetic reference trajectory with measurement noise. The true parameters are hidden. Move the sliders to fit by hand, or let a least-squares calibrator recover them, then check the fit on an initial condition it never saw.</p>
-  <div class="card">
-    <div class="verdict"><span id="twVerdict"></span><span class="badge" id="twBadge"></span></div>
-    <canvas id="twCanvas" width="1880" height="760" aria-label="Reference and simulated oscillator trajectories"></canvas>
-    <div class="legend">
-      <span><i style="background:var(--fg);height:7px;width:7px;border-radius:50%"></i>noisy reference (synthetic)</span>
-      <span><i style="background:var(--accent)"></i>simulator, training initial condition</span>
-      <span><i style="background:var(--chart-2)"></i>simulator, unseen initial condition</span>
-    </div>
-    <div class="row">
-      <label>Damping c <output id="twCOut"></output><input type="range" id="twC" min="0.05" max="2" step="0.005"></label>
-      <label>Stiffness k <output id="twKOut"></output><input type="range" id="twK" min="1" max="20" step="0.02"></label>
-    </div>
-    <div class="row">
-      <button class="primary" id="twFit">Calibrate (least squares)</button>
-      <button id="twReveal">Reveal truth</button>
-      <button id="twReset">New system</button>
-    </div>
-    <div class="stats">
-      <div class="stat"><span>Train RMSE</span><b id="twRmse">–</b></div>
-      <div class="stat"><span>Unseen-condition RMSE</span><b id="twRmseOut">–</b></div>
-      <div class="stat"><span>Simulator evaluations</span><b id="twEvals">0</b></div>
-      <div class="stat"><span>True (c, k)</span><b id="twTruth">hidden</b></div>
-    </div>
-  </div>
-</section>
+  <main class="main">
+    <header class="header">
+      <button class="icon-btn" data-act="side" title="Toggle sidebar ([)" aria-label="Toggle sidebar"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></svg></button>
+      <div class="crumb"><h1 class="view-title" id="title"></h1><span class="muted" id="subtitle"></span></div>
+      <span class="live hide-s" id="live" aria-live="polite"></span>
+      <span class="status neutral hide-s" title="All data on this page is synthetic and generated in the browser.">Synthetic data</span>
+      <span id="actions" style="display:flex;gap:8px"></span>
+      <button class="icon-btn" data-act="insp" title="Toggle inspector (])" aria-label="Toggle inspector"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg></button>
+    </header>
+    <section class="work" id="work" aria-label="Workspace"></section>
+    <section class="bottom" id="bottom" aria-label="History">
+      <div class="resize y" data-resize="bottom" role="separator" aria-orientation="horizontal"></div>
+      <div class="bar"><span class="section" id="tableTitle"></span><span class="grow"></span>
+        <button class="link" data-act="csv">Download CSV</button>
+        <button class="icon-btn" data-act="bottom" title="Toggle history (\)" aria-label="Toggle history"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 14h18"/></svg></button></div>
+      <div class="scroll" id="tableWrap"></div>
+    </section>
+  </main>
 
-<section id="api">
-  <h2>3 · The Python API</h2>
-  <p class="sub">The same loop with the real engine.</p>
-<pre>from kalos.optimization import Campaign, SearchSpace, Objective
+  <aside class="insp" aria-label="Inspector">
+    <div class="tabs" role="tablist" id="tabs"></div>
+    <div class="scroll pad" id="inspBody"></div>
+    <div class="resize x" data-resize="insp" role="separator" aria-orientation="vertical"></div>
+  </aside>
+  <div class="scrim" data-act="closeDrawers"></div>
+</div>
 
-space = SearchSpace(continuous={"damping": (0.1, 2.0), "stiffness": (1.0, 20.0)})
-campaign = Campaign(search_space=space,
-                    objective=Objective.minimize("trajectory_error"),
-                    strategy="auto", seed=42)
-
-campaign.add_observations(data)               # measured rows
-recommendations = campaign.recommend(batch_size=4)
-report = campaign.evaluate()
-print(report.metrics, report.reliability)     # reliable / exploratory / insufficient_evidence / refused</pre>
-</section>
-
-<section id="results">
-  <h2>4 · Measured benchmark figures</h2>
-  <p class="sub">Generated by the repository's benchmark suite on synthetic problems and published as-is, including the cases where Kalos loses. Methodology, raw results and exact reproduce commands: <a href="https://github.com/itsbrendandang/kalos-engine/blob/feat/kalos-2.0/docs/benchmark_results.md">docs/benchmark_results.md</a>.</p>
-  <div class="gallery" id="gallery"><p class="sub" id="galleryEmpty">No figures have been published with this build yet.</p></div>
-</section>
-
-<footer>Kalos Engine · Apache-2.0 · All data on this page is synthetic. No physical-hardware validation is claimed.</footer>
-</main>
-
-<script>
-"use strict";
-const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-function rng(seed) { let s = seed >>> 0; return () => { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
-function gauss(r) { return Math.sqrt(-2 * Math.log(1 - r())) * Math.cos(2 * Math.PI * r()); }
-const fmt = (v, d = 3) => Number.isFinite(v) ? v.toFixed(d) : "–";
-
-/* ---------- 1. Gaussian-process Bayesian optimization (1-D, maximization) ---------- */
-const BO = (() => {
-  const cv = document.getElementById("boCanvas"), ctx = cv.getContext("2d");
-  const G = 240, xs = Array.from({ length: G }, (_, i) => i / (G - 1));
-  const ELL = 0.13, SF2 = 1.0;
-  let seed = 7, r, f, X, Y, noise = 0.05, fOpt, post;
-  const k = (a, b) => { const d = Math.abs(a - b) * Math.sqrt(5) / ELL; return SF2 * (1 + d + d * d / 3) * Math.exp(-d); };
-  function makeF(r) {
-    const a = Array.from({ length: 4 }, () => ({ w: 2 + 9 * r(), p: 6.283 * r(), s: 0.25 + 0.6 * r() }));
-    const raw = x => a.reduce((t, c) => t + c.s * Math.sin(c.w * x + c.p), 0) - 1.4 * (x - 0.55) ** 2;
-    const v = xs.map(raw), m = v.reduce((p, c) => p + c, 0) / G, sd = Math.sqrt(v.reduce((p, c) => p + (c - m) ** 2, 0) / G);
-    return x => (raw(x) - m) / sd;
-  }
-  function chol(A) {
-    const n = A.length, L = A.map(row => row.slice().fill(0));
-    for (let i = 0; i < n; i++) for (let j = 0; j <= i; j++) {
-      let s = A[i][j]; for (let q = 0; q < j; q++) s -= L[i][q] * L[j][q];
-      L[i][j] = i === j ? Math.sqrt(Math.max(s, 1e-10)) : s / L[j][j];
-    }
-    return L;
-  }
-  const fwd = (L, b) => { const y = []; for (let i = 0; i < b.length; i++) { let s = b[i]; for (let j = 0; j < i; j++) s -= L[i][j] * y[j]; y[i] = s / L[i][i]; } return y; };
-  const bwd = (L, y) => { const n = y.length, x = new Array(n); for (let i = n - 1; i >= 0; i--) { let s = y[i]; for (let j = i + 1; j < n; j++) s -= L[j][i] * x[j]; x[i] = s / L[i][i]; } return x; };
-  const pdf = z => Math.exp(-z * z / 2) / Math.sqrt(2 * Math.PI);
-  const cdf = z => { const t = 1 / (1 + 0.2316419 * Math.abs(z)); const p = pdf(z) * t * (0.319381530 + t * (-0.356563782 + t * (1.781477937 + t * (-1.821255978 + t * 1.330274429)))); return z > 0 ? 1 - p : p; };
-  function fit() {
-    const n = X.length, ym = Y.reduce((p, c) => p + c, 0) / n;
-    const K = X.map((a, i) => X.map((b, j) => k(a, b) + (i === j ? noise * noise + 1e-6 : 0)));
-    const L = chol(K), alpha = bwd(L, fwd(L, Y.map(y => y - ym)));
-    const mean = [], sd = [], ei = [];
-    // incumbent: best posterior mean at an observed point (noise-aware, not the raw noisy maximum)
-    const muObs = X.map(a => ym + X.reduce((t, b, j) => t + k(a, b) * alpha[j], 0)), inc = Math.max(...muObs);
-    xs.forEach(x => {
-      const ks = X.map(b => k(x, b)), mu = ym + ks.reduce((t, v, j) => t + v * alpha[j], 0);
-      const v = fwd(L, ks), s = Math.sqrt(Math.max(SF2 - v.reduce((t, c) => t + c * c, 0), 1e-12));
-      const z = (mu - inc) / s; mean.push(mu); sd.push(s); ei.push((mu - inc) * cdf(z) + s * pdf(z));
-    });
-    let best = 0; ei.forEach((e, i) => { if (e > ei[best]) best = i; });
-    post = { mean, sd, ei, next: xs[best] };
-  }
-  function reset(newSeed) {
-    if (newSeed) seed = (seed * 31 + 11) % 100003;
-    r = rng(seed); f = makeF(r); fOpt = Math.max(...xs.map(f));
-    X = [0.08 + 0.1 * r(), 0.45 + 0.1 * r(), 0.82 + 0.1 * r()]; Y = X.map(x => f(x) + noise * gauss(r));
-    fit(); draw();
-  }
-  function step() { const x = post.next; X.push(x); Y.push(f(x) + noise * gauss(r)); fit(); draw(); }
-  function draw() {
-    const W = cv.width, H = cv.height, P = 44, top = H * 0.70, eiTop = top + 46, eiH = H - eiTop - 36;
-    ctx.clearRect(0, 0, W, H);
-    const ink = css("--fg"), muted = css("--fg-muted"), acc = css("--accent"), soft = css("--chart-band"), warn = css("--chart-2"), line = css("--border");
-    const lo = -3.2, hi = 3.2, px = x => P + x * (W - 2 * P), py = y => P + (hi - y) / (hi - lo) * (top - P);
-    ctx.strokeStyle = line; ctx.lineWidth = 2; ctx.strokeRect(P, P, W - 2 * P, top - P); ctx.strokeRect(P, eiTop, W - 2 * P, eiH);
-    ctx.beginPath(); xs.forEach((x, i) => { const y = py(post.mean[i] + 1.645 * post.sd[i]); i ? ctx.lineTo(px(x), y) : ctx.moveTo(px(x), y); });
-    for (let i = G - 1; i >= 0; i--) ctx.lineTo(px(xs[i]), py(post.mean[i] - 1.645 * post.sd[i]));
-    ctx.closePath(); ctx.fillStyle = soft; ctx.fill();
-    ctx.setLineDash([10, 8]); ctx.strokeStyle = muted; ctx.lineWidth = 2.5; ctx.beginPath();
-    xs.forEach((x, i) => i ? ctx.lineTo(px(x), py(f(x))) : ctx.moveTo(px(x), py(f(x)))); ctx.stroke(); ctx.setLineDash([]);
-    ctx.strokeStyle = acc; ctx.lineWidth = 4; ctx.beginPath();
-    xs.forEach((x, i) => i ? ctx.lineTo(px(x), py(post.mean[i])) : ctx.moveTo(px(x), py(post.mean[i]))); ctx.stroke();
-    ctx.fillStyle = ink; X.forEach((x, i) => { ctx.beginPath(); ctx.arc(px(x), py(Y[i]), 9, 0, 7); ctx.fill(); });
-    const m = Math.max(...post.ei, 1e-12);
-    ctx.fillStyle = warn; ctx.globalAlpha = .28; ctx.beginPath(); ctx.moveTo(px(0), eiTop + eiH);
-    xs.forEach((x, i) => ctx.lineTo(px(x), eiTop + eiH - post.ei[i] / m * (eiH - 8))); ctx.lineTo(px(1), eiTop + eiH); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1;
-    ctx.strokeStyle = warn; ctx.lineWidth = 3; ctx.setLineDash([6, 6]); ctx.beginPath(); ctx.moveTo(px(post.next), P); ctx.lineTo(px(post.next), eiTop + eiH); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = muted; ctx.font = "500 26px Geist, system-ui"; ctx.fillText("objective", P + 12, P + 34); ctx.fillText("expected improvement", P + 12, eiTop + 32);
-    const best = Math.max(...X.map(f));
-    document.getElementById("boN").textContent = X.length;
-    document.getElementById("boBest").textContent = fmt(best);
-    document.getElementById("boOpt").textContent = fmt(fOpt);
-    document.getElementById("boRegret").textContent = fmt(Math.max(fOpt - best, 0));
-  }
-  document.getElementById("boStep").onclick = step;
-  document.getElementById("boAuto").onclick = () => { for (let i = 0; i < 10; i++) step(); };
-  document.getElementById("boReset").onclick = () => reset(true);
-  document.getElementById("boNoise").oninput = e => { noise = +e.target.value; document.getElementById("boNoiseOut").textContent = noise.toFixed(2); reset(false); };
-  return { reset, draw };
-})();
-
-/* ---------- 2. Damped-oscillator digital twin ---------- */
-const TW = (() => {
-  const cv = document.getElementById("twCanvas"), ctx = cv.getContext("2d");
-  const N = 120, T = 10, ts = Array.from({ length: N }, (_, i) => i * T / (N - 1));
-  const S0 = [1.0, 0.0], S0_OUT = [-0.6, 1.5], SIG = 0.04;
-  let seed = 3, truth, yTrain, yOut, evals = 0, revealed = false;
-  const cEl = document.getElementById("twC"), kEl = document.getElementById("twK");
-  function sim(c, k, s0) {                       // classical RK4, 4 substeps per sample
-    const out = [s0[0]]; let x = s0[0], v = s0[1]; const h = T / (N - 1) / 4, a = (x, v) => -c * v - k * x;
-    for (let i = 1; i < N; i++) { for (let j = 0; j < 4; j++) {
-      const k1x = v, k1v = a(x, v), k2x = v + h / 2 * k1v, k2v = a(x + h / 2 * k1x, v + h / 2 * k1v),
-        k3x = v + h / 2 * k2v, k3v = a(x + h / 2 * k2x, v + h / 2 * k2v), k4x = v + h * k3v, k4v = a(x + h * k3x, v + h * k3v);
-      x += h / 6 * (k1x + 2 * k2x + 2 * k3x + k4x); v += h / 6 * (k1v + 2 * k2v + 2 * k3v + k4v); } out.push(x); }
-    return out;
-  }
-  const resid = (c, k) => { evals++; const y = sim(c, k, S0); return y.map((v, i) => v - yTrain[i]); };
-  const rmse = (a, b) => Math.sqrt(a.reduce((t, v, i) => t + (v - b[i]) ** 2, 0) / a.length);
-  function reset(newSeed) {
-    if (newSeed) seed = (seed * 37 + 5) % 100003;
-    const r = rng(seed); truth = [0.15 + 0.9 * r(), 3 + 12 * r()];
-    yTrain = sim(truth[0], truth[1], S0).map(v => v + SIG * gauss(r));
-    yOut = sim(truth[0], truth[1], S0_OUT).map(v => v + SIG * gauss(r));
-    cEl.value = 1.6; kEl.value = 2.0; evals = 0; revealed = false; draw();
-  }
-  function calibrate() {                          // Levenberg–Marquardt, finite-difference Jacobian, 4 seeded starts
-    const lo = [0.05, 1], hi = [2, 20], r = rng(seed + 99); let best = null;
-    for (let s = 0; s < 4; s++) {
-      let p = s === 0 ? [+cEl.value, +kEl.value] : [lo[0] + r() * (hi[0] - lo[0]), lo[1] + r() * (hi[1] - lo[1])];
-      let res = resid(...p), cost = res.reduce((t, v) => t + v * v, 0), lam = 1e-2;
-      for (let it = 0; it < 40; it++) {
-        const J = [0, 1].map(j => { const q = p.slice(), h = 1e-5 * Math.max(1, Math.abs(q[j])); q[j] += h; const rq = resid(...q); return rq.map((v, i) => (v - res[i]) / h); });
-        const a = J[0].reduce((t, v) => t + v * v, 0), b = J[0].reduce((t, v, i) => t + v * J[1][i], 0), d = J[1].reduce((t, v) => t + v * v, 0);
-        const g0 = J[0].reduce((t, v, i) => t + v * res[i], 0), g1 = J[1].reduce((t, v, i) => t + v * res[i], 0);
-        const A = a * (1 + lam), D = d * (1 + lam), det = A * D - b * b; if (Math.abs(det) < 1e-18) break;
-        const q = [p[0] - (D * g0 - b * g1) / det, p[1] - (A * g1 - b * g0) / det].map((v, j) => Math.min(hi[j], Math.max(lo[j], v)));
-        const rq = resid(...q), cq = rq.reduce((t, v) => t + v * v, 0);
-        if (cq < cost) { const done = cost - cq < 1e-10 * cost; p = q; res = rq; cost = cq; lam = Math.max(lam / 4, 1e-8); if (done) break; } else { lam *= 6; if (lam > 1e8) break; }
-      }
-      if (!best || cost < best.cost) best = { p, cost };
-    }
-    cEl.value = best.p[0]; kEl.value = best.p[1]; draw();
-  }
-  function draw() {
-    const c = +cEl.value, k = +kEl.value, a = sim(c, k, S0), b = sim(c, k, S0_OUT);
-    const W = cv.width, H = cv.height, P = 44, ink = css("--fg"), acc = css("--accent"), warn = css("--chart-2"), line = css("--border"), muted = css("--fg-muted");
-    ctx.clearRect(0, 0, W, H);
-    const half = (H - 3 * P) / 2, px = t => P + t / T * (W - 2 * P);
-    [[yTrain, a, acc, "training initial condition (x₀=1.0, v₀=0)", P], [yOut, b, warn, "unseen initial condition (x₀=−0.6, v₀=1.5) — never used for fitting", 2 * P + half]].forEach(([y, s, col, lab, top]) => {
-      const py = v => top + (1.6 - v) / 3.2 * half;
-      ctx.strokeStyle = line; ctx.lineWidth = 2; ctx.strokeRect(P, top, W - 2 * P, half);
-      ctx.fillStyle = ink; y.forEach((v, i) => { ctx.beginPath(); ctx.arc(px(ts[i]), py(Math.max(-1.6, Math.min(1.6, v))), 5, 0, 7); ctx.fill(); });
-      ctx.strokeStyle = col; ctx.lineWidth = 4; ctx.beginPath(); s.forEach((v, i) => { const yy = py(Math.max(-1.6, Math.min(1.6, v))); i ? ctx.lineTo(px(ts[i]), yy) : ctx.moveTo(px(ts[i]), yy); }); ctx.stroke();
-      ctx.fillStyle = muted; ctx.font = "500 26px Geist, system-ui"; ctx.fillText(lab, P + 12, top + 34);
-    });
-    document.getElementById("twCOut").textContent = c.toFixed(3); document.getElementById("twKOut").textContent = k.toFixed(2);
-    document.getElementById("twRmse").textContent = fmt(rmse(a, yTrain)); document.getElementById("twRmseOut").textContent = fmt(rmse(b, yOut));
-    document.getElementById("twEvals").textContent = evals;
-    const ok = rmse(a, yTrain) <= 1.5 * SIG && rmse(b, yOut) <= 1.5 * SIG, vb = document.getElementById("twBadge");
-    document.getElementById("twVerdict").textContent = ok ? "The simulator reproduces both trajectories to within the measurement noise." : "The simulator does not yet match the reference.";
-    vb.textContent = ok ? "Within noise (RMSE ≤ 1.5σ, σ = 0.04)" : "Not fitted"; vb.className = "badge " + (ok ? "good" : "warn");
-    document.getElementById("twTruth").textContent = revealed ? `${truth[0].toFixed(3)}, ${truth[1].toFixed(2)}` : "hidden";
-  }
-  cEl.oninput = kEl.oninput = draw;
-  document.getElementById("twFit").onclick = calibrate;
-  document.getElementById("twReveal").onclick = () => { revealed = true; draw(); };
-  document.getElementById("twReset").onclick = () => reset(true);
-  return { reset, draw };
-})();
-
-BO.reset(false); TW.reset(false);
-matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { BO.draw(); TW.draw(); });
-
-/* ---------- 4. Figures published by the build (figures.json is written by the Pages workflow) ---------- */
-fetch("figures.json").then(r => r.ok ? r.json() : []).then(list => {
-  if (!Array.isArray(list) || !list.length) return;
-  const g = document.getElementById("gallery"); g.textContent = "";
-  list.forEach(src => { const fig = document.createElement("figure"), img = document.createElement("img"), cap = document.createElement("figcaption");
-    img.src = src; img.loading = "lazy"; img.alt = src; cap.textContent = src.replace(/^figures\//, ""); fig.append(img, cap); g.append(fig); });
-}).catch(() => {});
-</script>
+<div class="palette" id="palette" hidden role="dialog" aria-label="Command palette">
+  <div><input type="text" id="paletteInput" placeholder="Type a command" aria-label="Command"><ul id="paletteList" role="listbox"></ul></div>
+</div>
+<noscript>This demo needs JavaScript. The engine itself is Python: https://github.com/itsbrendandang/kalos-engine</noscript>
+<script src="app.js"></script>
 </body>
 </html>

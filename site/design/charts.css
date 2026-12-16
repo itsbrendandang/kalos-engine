@@ -1,0 +1,26 @@
+/* Charts sit directly on the workspace: no card, no border box. */
+.chart { position: absolute; inset: var(--space-3) var(--space-4) var(--space-2); }
+.chart svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.chart .axis { stroke: var(--edge-strong); stroke-width: 1; fill: none; shape-rendering: crispEdges; }
+.chart .grid { stroke: var(--line); stroke-width: 1; shape-rendering: crispEdges; }
+.chart text { font: 11px var(--font-mono); fill: var(--text-muted); }
+.chart text.lab { font: 500 11px var(--font-sans); }
+.chart text.title { font: 500 12px var(--font-sans); fill: var(--text); }
+.chart .model { stroke: var(--series-model); stroke-width: 1.5; fill: none; }
+.chart .band { fill: var(--series-band); stroke: none; }
+.chart .ref { stroke: var(--series-reference); stroke-width: 1; stroke-dasharray: 4 3; fill: none; }
+.chart .prop { stroke: var(--series-proposal); stroke-width: 1; stroke-dasharray: 3 3; }
+.chart .propfill { fill: var(--series-proposal-fill); stroke: var(--series-proposal); stroke-width: 1; }
+.chart text.proplab { fill: var(--series-proposal); }
+.chart .pt { fill: var(--series-measured); stroke: var(--bg); stroke-width: 1; }
+.chart .pt.s { stroke: none; }
+.chart .pt.hot { stroke: var(--series-measured); fill: var(--brand); stroke-width: 1.5; }
+.legend { position: absolute; right: var(--space-4); top: 0; display: flex; gap: var(--space-4); font-size: 11px; color: var(--text-muted); flex-wrap: wrap; justify-content: flex-end; }
+.legend i { display: inline-block; width: 14px; height: 0; border-top: 1.5px solid var(--series-model); vertical-align: middle; margin-right: 5px; }
+.legend i.ref { border-top: 1px dashed var(--series-reference); } .legend i.prop { border-top: 1px dashed var(--series-proposal); }
+.legend i.band { height: 8px; border: 0; background: var(--series-band); }
+.legend i.pt { width: 6px; height: 6px; border: 0; border-radius: 50%; background: var(--series-measured); }
+.empty { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: var(--space-2); color: var(--text-muted); }
+.empty strong { color: var(--text); font-weight: 500; }
+.figure { position: absolute; inset: var(--space-3) var(--space-4); display: grid; place-items: center; }
+.figure img { max-width: 100%; max-height: 100%; background: #fff; border: 1px solid var(--edge); border-radius: var(--radius-small); }

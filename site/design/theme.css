@@ -1,0 +1,16 @@
+/* Dark colours: agent-test dashboard/src/design/theme.css. Set by a `dark` class on <html>. */
+.dark {
+  color-scheme: dark;
+  --bg: #201f1c;  --nav: #262520;  --surface: #2b2a25;  --hover: #39382f;
+  --text: #f2efe5;  --ink: #f2efe5;  --text-muted: #c1bdb0;
+  --edge: #555247;  --line: #454238;  --edge-strong: #96907f;
+  --brand: #454a25;  --on-ink: #201f1c;  --focus: #e7eb89;
+  --success: #98dfb5;  --success-bg: #203d2c;
+  --warning: #f5cc8f;  --warning-bg: #47351d;
+  --danger: #ffaaaa;   --danger-bg: #492b2b;
+  --info: #acccff;     --info-bg: #283a52;
+  --neutral: #d1cbbd;  --neutral-bg: #3c3931;
+  --shadow-pop: 0 8px 24px rgba(0, 0, 0, 0.4);
+  --series-band: color-mix(in srgb, var(--info) 20%, transparent);
+  --series-proposal-fill: color-mix(in srgb, var(--warning) 20%, transparent);
+}
