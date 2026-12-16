@@ -29,6 +29,13 @@ def _matrix(name: str, X: ArrayLike) -> np.ndarray:
     return a
 
 
+def _unique_rows(a: np.ndarray) -> np.ndarray:
+    """Rows of ``a`` with exact duplicates removed, first occurrences kept in
+    their original order."""
+    _, first = np.unique(a, axis=0, return_index=True)
+    return a[np.sort(first)]
+
+
 def outlier_report(standardized_residuals: ArrayLike, *, threshold: float = 3.5, max_listed: int = 20) -> dict[str, Any]:
     """Robust outliers among leave-one-out / out-of-fold standardized residuals.
 
@@ -148,8 +155,10 @@ def distribution_shift(
       distribution may not transfer. The AUC is reported as measured, so
       values below 0.5 (sampling noise) stay visible.
 
-    ``auc`` is None (with ``reason``) when either set has fewer rows than
-    ``n_splits``. The AUC has sampling error of order 1/sqrt(min(n)); small
+    Exact duplicate rows within each set are collapsed first (replicates say
+    nothing more about WHERE the design sits, and a classifier can memorise
+    them across folds, which inflates the AUC). ``auc`` is None (with
+    ``reason``) when either set has fewer unique rows than ``n_splits``. The AUC has sampling error of order 1/sqrt(min(n)); small
     sets give noisy values.
     """
     from sklearn.ensemble import RandomForestClassifier
@@ -159,6 +168,8 @@ def distribution_shift(
     A, B = _matrix("X_train", X_train), _matrix("X_new", X_new)
     if A.shape[1] != B.shape[1]:
         raise ValueError("X_train and X_new must have the same number of columns")
+    n_rows = (int(A.shape[0]), int(B.shape[0]))
+    A, B = _unique_rows(A), _unique_rows(B)
     d = A.shape[1]
     names = list(feature_names) if feature_names is not None else [f"x{j}" for j in range(d)]
     if len(names) != d:
@@ -172,12 +183,13 @@ def distribution_shift(
         pvals.append(float(ks.pvalue))
         feats.append({"feature": names[j], "ks_statistic": stats[-1], "p_value": pvals[-1]})
     out: dict[str, Any] = {
-        "n_train": int(A.shape[0]), "n_new": int(B.shape[0]), "features": feats,
+        "n_train": n_rows[0], "n_new": n_rows[1],
+        "n_train_unique": int(A.shape[0]), "n_new_unique": int(B.shape[0]), "features": feats,
         "min_p_value_bonferroni": float(min(1.0, min(pvals) * d)),
         "max_ks_statistic": float(max(stats)),
     }
     if min(A.shape[0], B.shape[0]) < n_splits:
-        return {**out, "auc": None, "reason": f"fewer than {n_splits} rows in one set; domain classifier not run"}
+        return {**out, "auc": None, "reason": f"fewer than {n_splits} unique rows in one set; domain classifier not run"}
     Xall = np.vstack([A, B])
     lab = np.r_[np.zeros(A.shape[0], dtype=int), np.ones(B.shape[0], dtype=int)]
     clf = RandomForestClassifier(n_estimators=100, min_samples_leaf=2, random_state=seed, n_jobs=1,
@@ -206,6 +218,8 @@ def extrapolation_score(
       ``nn_quantile`` quantile of the training rows' own nearest-neighbour
       distances, with every column scaled by the box width. A ratio > 1 means
       the point is lonelier than ``nn_quantile`` of the training rows are.
+      The reference uses DISTINCT training rows (replicates would make every
+      nearest-neighbour distance 0 and flag everything).
     * ``mahalanobis``: ``sqrt((x - m)^T S^+ (x - m))`` with the training mean
       and (pseudo-inverse) covariance; flagged when above the
       ``mahalanobis_quantile`` quantile of the TRAINING rows' own distances
@@ -232,7 +246,10 @@ def extrapolation_score(
     width = np.where(hi > lo, hi - lo, 1.0)
     out_box = ((lo > Q) | (hi < Q)).any(axis=1)
     An, Qn = (A - lo) / width, (Q - lo) / width
-    dtt = np.sqrt(((An[:, None, :] - An[None, :, :]) ** 2).sum(-1))
+    Au = _unique_rows(An)
+    if Au.shape[0] < 3:
+        raise ValueError("extrapolation scoring needs at least 3 distinct training rows")
+    dtt = np.sqrt(((Au[:, None, :] - Au[None, :, :]) ** 2).sum(-1))
     np.fill_diagonal(dtt, np.inf)
     ref = float(np.quantile(dtt.min(1), nn_quantile))
     dq = np.sqrt(((Qn[:, None, :] - An[None, :, :]) ** 2).sum(-1)).min(1)

@@ -103,3 +103,14 @@ def test_model_disagreement():
         model_disagreement([(mean_a, sd)])
     with pytest.raises(ValueError):
         model_disagreement([(mean_a, sd), (mean_b[:2], sd[:2])])
+
+
+def test_replicated_designs_do_not_trigger_false_shift_or_extrapolation():
+    rng = np.random.default_rng(7)
+    recipes = rng.random((40, 3))
+    X = np.repeat(recipes, 3, axis=0)  # every recipe measured three times
+    X_new = rng.random((60, 3))
+    ext = extrapolation_score(X, X_new, bounds=[[0, 0, 0], [1, 1, 1]])
+    assert np.isfinite(ext["nn_ratio"]).all() and ext["fraction_flagged"] < 0.25
+    shift = distribution_shift(X, X_new, seed=0)
+    assert shift["n_train"] == 120 and shift["n_train_unique"] == 40 and shift["auc"] < 0.7

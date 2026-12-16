@@ -4,7 +4,12 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from kalos.reliability.risk_coverage import abstention_report, aurc, aurc_reference, risk_coverage_curve
+from kalos.reliability.risk_coverage import (
+    abstention_report,
+    aurc,
+    aurc_reference,
+    risk_coverage_curve,
+)
 
 
 def test_curve_by_hand_and_ties():
