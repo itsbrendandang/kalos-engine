@@ -90,12 +90,14 @@ See [`docs/python_api.md`](docs/python_api.md) for the exact signatures and
 
 **Measured, on synthetic problems, one machine** ([`docs/benchmark_results.md`](docs/benchmark_results.md)):
 
-- BayBE's default recommender beat Kalos. Over 10 problems and 30 paired seeds it was significantly
-  better than the Kalos served strategy on 5 problems and worse on none.
+- BayBE's default recommender beat the Kalos served strategy: over 10 problems and 30 paired
+  seeds it was significantly better on 5 problems and worse on none.
+- The new default of the Python API (`strategy="auto"`, a trust region with a Matern kernel) is
+  significantly better than the served strategy on 5 of 10 problems and worse on none, and is
+  statistically tied with BayBE on 9 problems and worse on 1. It is opt-in: the served API still
+  uses the previous kernel.
 - The Kalos served strategy matched a plain BoTorch loop on all 10 problems and beat Optuna TPE on
   6 and random, Sobol and LHS on all 10.
-- The new `turbo` strategy improved on the served strategy on 3 problems; the `auto` rule did not
-  improve on it and was worse in 20 dimensions.
 - On the constrained problem no model-based method, Kalos included, was distinguishable from
   random search. No multi-objective comparison was run.
 - For calibrating small ODE models, least squares was far better than Bayesian optimisation

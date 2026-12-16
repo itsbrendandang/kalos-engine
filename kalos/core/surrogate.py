@@ -530,6 +530,40 @@ def _build_mixed_gp(
     return MixedSingleTaskGP(Xt, yt, **kwargs)
 
 
+KERNELS = ("default", "matern_dimscaled")
+
+
+def _matern_dimscaled_modules(d: int, *, infer_noise: bool):
+    """Opt-in kernel `matern_dimscaled` for the continuous path: an ARD Matern-5/2
+    kernel (no output scale; the outcome is standardized) with a Gamma(3, rate)
+    lengthscale prior whose mode grows with sqrt(d), a 0.025 lengthscale floor on
+    normalized inputs, and, when the noise is inferred, a Gamma(2, rate) noise prior
+    with its mode at exp(-5) in standardized units. The prior shapes are the ones
+    BayBE 0.15 uses by default (its Gamma variant of the dimension-scaled priors of
+    Hvarfner et al. 2024); the default Kalos kernel keeps BoTorch's RBF with the
+    LogNormal form of those priors. Returns (covar_module, likelihood or None)."""
+    from botorch.models.utils.gpytorch_modules import MIN_INFERRED_NOISE_LEVEL
+    from gpytorch.constraints import GreaterThan
+    from gpytorch.kernels import MaternKernel
+    from gpytorch.likelihoods import GaussianLikelihood
+    from gpytorch.priors import GammaPrior
+
+    conc = 3.0
+    ls_prior = GammaPrior(conc, (conc - 1.0) / float(np.exp(np.sqrt(2.0) - 3.0)) / float(np.sqrt(d)))
+    covar = MaternKernel(
+        nu=2.5, ard_num_dims=d, lengthscale_prior=ls_prior,
+        lengthscale_constraint=GreaterThan(2.5e-2, transform=None, initial_value=ls_prior.mode),
+    )
+    if not infer_noise:
+        return covar, None
+    noise_prior = GammaPrior(2.0, 1.0 / float(np.exp(-5.0)))
+    lik = GaussianLikelihood(
+        noise_prior=noise_prior,
+        noise_constraint=GreaterThan(MIN_INFERRED_NOISE_LEVEL, transform=None, initial_value=noise_prior.mode),
+    )
+    return covar, lik
+
+
 class Surrogate:
     """SingleTaskGP over a continuous design space, or a MixedSingleTaskGP when
     some dimensions are categorical (`cat_dims`)."""
@@ -546,7 +580,7 @@ class Surrogate:
 
     def fit(
         self, X, y, bounds, *, noise=None, cat_dims=None, check_conditioning: bool = False,
-        restarts: int = 1, restart_seed: int = 0,
+        restarts: int = 1, restart_seed: int = 0, kernel: str = "default",
     ) -> Surrogate:
         """Fit on (X, y). `bounds` (2 x d) ties input normalization to the fixed
         design box rather than the training-data envelope; it is required so a
@@ -606,9 +640,22 @@ class Surrogate:
                 raise ValueError("noise must be finite and non-negative")
             yvar = torch.as_tensor(noise_arr, dtype=DTYPE, device=DEVICE).reshape(-1, 1)
 
+        if kernel not in KERNELS:
+            raise ValueError(f"unknown kernel {kernel!r}; choose from {KERNELS}")
         cats = [int(i) for i in cat_dims] if cat_dims else []
+        self.kernel = "default" if cats else kernel
         if cats:
+            # The mixed path keeps its own kernel; `kernel` applies to continuous spaces only.
             self.model = _build_mixed_gp(Xt, yt, box, cats, d, yvar)
+        elif kernel == "matern_dimscaled":
+            covar, lik = _matern_dimscaled_modules(d, infer_noise=yvar is None)
+            extra = {"covar_module": covar.to(dtype=DTYPE, device=DEVICE)}
+            if lik is not None:
+                extra["likelihood"] = lik.to(dtype=DTYPE, device=DEVICE)
+            else:
+                extra["train_Yvar"] = yvar
+            self.model = SingleTaskGP(Xt, yt, input_transform=Normalize(d=d, bounds=box),
+                                      outcome_transform=Standardize(m=1), **extra)
         else:
             normalize = Normalize(d=d, bounds=box)
             if yvar is None:

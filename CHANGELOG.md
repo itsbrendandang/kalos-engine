@@ -4,6 +4,22 @@ Newest first.
 
 ## Unreleased
 
+### Added - opt-in Matern kernel; `auto` strategy of the Python API now uses it
+
+- `kalos.core.surrogate.Surrogate.fit(..., kernel="matern_dimscaled")`: ARD Matern-5/2 with a
+  dimension-scaled Gamma lengthscale prior and a Gamma noise prior (the prior shapes BayBE 0.15
+  uses by default), continuous spaces only. The default `kernel="default"` is unchanged and no
+  served path passes the new option, so API output is unchanged.
+- `kalos.optimization` strategies `qlognei_matern` and `turbo_matern`. `strategy="auto"` now
+  resolves to `sobol` until `min(max(2d, 5), 20)` observations and `turbo_matern` after that
+  (before: Sobol until `2d` with no cap, then `qlognei` or `turbo`). **Campaigns created with
+  `strategy="auto"` therefore return different recommendations than before this change.**
+- Measured on synthetic problems (`docs/benchmark_results.md`; chosen on a 5-problem development
+  tier, then run once on the 10-problem main tier, 30 seeds): `turbo_matern` is significantly
+  better than the served qLogNEI strategy on 5 problems and worse on none; against BayBE's default
+  it is not different on 9 and significantly worse on 1.
+- Benchmark suite: methods `kalos_matern`, `kalos_turbo_matern`; tier `dev`.
+
 ### Added - Kalos 2.0 numerical packages (additive; no served path changes)
 
 Nothing here changes what the API returns: the new packages are not wired into `/api/run` or any

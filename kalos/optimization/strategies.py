@@ -76,6 +76,7 @@ class CampaignState:
     pending: np.ndarray
     seed: int
     turbo: dict[str, Any] = field(default_factory=dict)
+    kernel: str = "default"
     timings: dict[str, float] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
     _surrogate: Any = None
@@ -119,6 +120,7 @@ class CampaignState:
                 self.X, self.y_model, self.space.bounds, noise=self.noise,
                 cat_dims=self.space.cat_dims or None,
                 restarts=proposal_restarts(self.n, self.space.dim), restart_seed=self.seed,
+                kernel=self.kernel,
             )
         except Exception as exc:  # FitError, linear-algebra and shape errors alike
             raise RecommendationError(
@@ -316,9 +318,12 @@ class QLogNEIStrategy(Strategy):
     def _bounds(self, state: CampaignState) -> np.ndarray:
         return state.space.bounds
 
+    kernel = "default"
+
     def propose(self, state: CampaignState, batch_size: int, pending: np.ndarray | None = None) -> np.ndarray:
         from kalos.core.optimize import propose_batch
 
+        state.kernel = self.kernel
         sur = state.surrogate()
         pend = pending if pending is not None and len(pending) else None
         try:
@@ -333,7 +338,18 @@ class QLogNEIStrategy(Strategy):
         return np.asarray(batch.X, float)
 
     def score(self, state: CampaignState, X: np.ndarray, pending: np.ndarray) -> np.ndarray | None:
+        state.kernel = self.kernel
         return _eval_acq(_qlognei_acq(state, pending), X)
+
+
+class QLogNEIMaternStrategy(QLogNEIStrategy):
+    """`qlognei` with the opt-in `matern_dimscaled` kernel of
+    `kalos.core.surrogate` on continuous spaces. On a space with categorical
+    variables the mixed kernel is used and this is the same as `qlognei`."""
+
+    name = "qlognei_matern"
+    kernel = "matern_dimscaled"
+    surrogate_name = "kalos.core.surrogate.Surrogate(kernel='matern_dimscaled')"
 
 
 def turbo_initial_state() -> dict[str, Any]:
@@ -407,6 +423,14 @@ class TurboStrategy(QLogNEIStrategy):
     def pool_box(self, state: CampaignState) -> tuple[np.ndarray | None, np.ndarray | None]:
         lo, hi = self._box(state)
         return lo, hi
+
+
+class TurboMaternStrategy(TurboStrategy):
+    """`turbo` with the opt-in `matern_dimscaled` kernel (continuous spaces)."""
+
+    name = "turbo_matern"
+    kernel = "matern_dimscaled"
+    surrogate_name = QLogNEIMaternStrategy.surrogate_name
 
 
 class ThompsonStrategy(Strategy):
@@ -536,46 +560,37 @@ STRATEGIES: dict[str, type[Strategy]] = {
     "sobol": SobolStrategy, "lhs": LHSStrategy, "random": RandomStrategy,
     "qlognei": QLogNEIStrategy, "turbo": TurboStrategy, "thompson": ThompsonStrategy,
     "ucb": UCBStrategy, "logei": LogEIStrategy,
+    "qlognei_matern": QLogNEIMaternStrategy, "turbo_matern": TurboMaternStrategy,
 }
 
-AUTO_TURBO_DIM = 10
+AUTO_MAX_INITIAL_DESIGN = 20
 
 
 def auto_initial_design_size(dim: int) -> int:
-    """`max(2 * d, 5)` successful observations before any model is used."""
-    return max(2 * int(dim), 5)
-
-
-def auto_stall_window(dim: int) -> int:
-    return max(10, 2 * int(dim))
+    """`min(max(2 * d, 5), 20)` successful observations before any model is used.
+    The cap matters in high dimension: without it a 20-D campaign with a 35-run
+    budget never left the space-filling design (measured, docs/benchmark_results.md)."""
+    return min(max(2 * int(dim), 5), AUTO_MAX_INITIAL_DESIGN)
 
 
 def resolve_auto(state: CampaignState) -> tuple[str, str]:
-    """The `auto` rule, in order:
+    """The `auto` rule:
 
-    1. fewer than `max(2d, 5)` successful observations -> `sobol` (space-filling);
-    2. `d >= 10` -> `turbo` (local modelling in high dimension);
-    3. a stall - the best value has not improved over the last `max(10, 2d)`
-       observations and there are at least `4d` observations -> `turbo`;
-    4. otherwise -> `qlognei`.
+    1. fewer than `min(max(2d, 5), 20)` successful observations -> `sobol`;
+    2. otherwise -> `turbo_matern` (trust-region qLogNEI; Matern-5/2 kernel with
+       dimension-scaled priors on continuous spaces, the mixed kernel otherwise).
 
-    These thresholds are defaults to be validated by the benchmark suite; the
-    rule is not evidence that the selected strategy is better on a given problem.
+    `turbo_matern` was chosen on five development problems that are not in the
+    main benchmark and then run once on the main benchmark; the measured result,
+    including where it does not win, is in docs/benchmark_results.md.
     """
     d, n = state.space.dim, state.n
-    caveat = " (default rule; thresholds to be validated by the benchmark suite, not a claim of superiority)"
     n0 = auto_initial_design_size(d)
     if n < n0:
-        return "sobol", f"auto: {n} successful observations < max(2*d, 5) = {n0}, so space-filling design" + caveat
-    if d >= AUTO_TURBO_DIM:
-        return "turbo", f"auto: d = {d} >= {AUTO_TURBO_DIM}, so trust-region BO" + caveat
-    window = auto_stall_window(d)
-    if n >= 4 * d and n > window:
-        best_at = int(np.argmax(state.y_internal))
-        if best_at < n - window:
-            return "turbo", (f"auto: no improvement in the last {window} observations with n = {n} >= 4*d, "
-                             "so trust-region BO") + caveat
-    return "qlognei", f"auto: n = {n} >= {n0} and d = {d} < {AUTO_TURBO_DIM}, so qLogNEI" + caveat
+        return "sobol", (f"auto: {n} successful observations < min(max(2*d, 5), {AUTO_MAX_INITIAL_DESIGN}) "
+                         f"= {n0}, so space-filling design")
+    return "turbo_matern", (f"auto: n = {n} >= {n0}, so trust-region qLogNEI with the Matern kernel "
+                            "(the default measured in docs/benchmark_results.md; not a guarantee on your problem)")
 
 
 def get_strategy(name: str, **options: Any) -> Strategy:

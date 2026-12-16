@@ -406,10 +406,14 @@ points is returned short with a reason; it is never padded with an infeasible or
 - `thompson`: joint posterior samples on a seeded Sobol candidate set; one argmax per sample,
   deduplicated.
 - `ucb`: `μ(x) + √β · σ(x)` (batch form qUCB). `logei`: analytic log expected improvement, `q = 1`.
-- `auto`: fewer than `max(2d, 5)` successful observations → Sobol design; `d ≥ 10` → `turbo`;
-  no improvement over the last `max(10, 2d)` observations with `n ≥ 4d` → `turbo`; otherwise
-  `qlognei`. These thresholds are defaults. Whether they help is an empirical question answered
-  in `docs/benchmark_results.md`, not by this rule.
+- `matern_dimscaled` kernel (opt-in, continuous spaces; strategies `qlognei_matern`, `turbo_matern`):
+  ARD Matérn-5/2 on normalized inputs, no output scale (the outcome is standardized), lengthscale
+  prior `Gamma(3, 2 / (e^{√2−3} √d))` (mode `e^{√2−3} √d`), lengthscale floor 0.025, inferred-noise
+  prior `Gamma(2, e^{5})` (mode `e^{−5}` in standardized units). These are the prior shapes BayBE
+  0.15 uses by default, a Gamma variant of the dimension-scaled priors of Hvarfner et al. (2024).
+- `auto`: fewer than `min(max(2d, 5), 20)` successful observations → Sobol design; otherwise
+  `turbo_matern`. Whether that helps is an empirical question answered in
+  `docs/benchmark_results.md`, not by this rule.
 
 Failed evaluations (objective missing, or flagged `failed`) are kept out of the objective model.
 From five failures on they train the core feasibility classifier, which gates `qlognei` and `turbo`.

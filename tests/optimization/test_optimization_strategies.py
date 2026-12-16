@@ -270,13 +270,14 @@ def test_auto_rule_is_transparent():
         return c._state(np.empty((0, d)))
 
     assert resolve_auto(state_for(2, 4))[0] == "sobol"        # n < max(2d, 5) = 5
-    assert resolve_auto(state_for(2, 5))[0] == "qlognei"
+    assert resolve_auto(state_for(2, 5))[0] == "turbo_matern"
     assert resolve_auto(state_for(4, 7))[0] == "sobol"        # n < 8
-    assert resolve_auto(state_for(10, 20))[0] == "turbo"      # d >= 10
-    assert resolve_auto(state_for(2, 30, best_at=3))[0] == "turbo"   # stalled for > 10 observations
-    assert resolve_auto(state_for(2, 30, best_at=25))[0] == "qlognei"
-    for st in (state_for(2, 4), state_for(2, 5), state_for(10, 20)):
-        assert "not a claim of superiority" in resolve_auto(st)[1]
+    assert resolve_auto(state_for(10, 19))[0] == "sobol"      # n < min(2d, 20) = 20
+    assert resolve_auto(state_for(10, 20))[0] == "turbo_matern"
+    # The initial design is capped: a 20-D campaign leaves Sobol at 20 observations, not 40.
+    assert resolve_auto(state_for(20, 20))[0] == "turbo_matern"
+    assert "space-filling" in resolve_auto(state_for(2, 4))[1]
+    assert "not a guarantee" in resolve_auto(state_for(2, 5))[1]
 
 
 def branin(x1, x2):
@@ -298,6 +299,6 @@ def test_qlognei_beats_random_on_branin_median_of_5_seeds():
         assert c.n_observations == 25
         return float(c.best()["f"])
 
-    bo = [run("auto", s) for s in range(5)]       # 5 Sobol points, then qLogNEI (auto rule)
+    bo = [run("auto", s) for s in range(5)]       # 5 Sobol points, then turbo_matern (auto rule)
     rnd = [run("random", s) for s in range(5)]
     assert np.median(bo) < np.median(rnd), (bo, rnd)

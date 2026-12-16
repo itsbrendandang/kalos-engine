@@ -67,7 +67,7 @@ def main() -> None:
     space = build_space()
     campaign = Campaign(space, Objective.maximize("yield"), strategy="auto", seed=7)
     print(space)
-    print("auto rule needs max(2*d, 5) =", max(2 * space.dim, 5), "observations before modelling\n")
+    print("auto rule needs min(max(2*d, 5), 20) =", min(max(2 * space.dim, 5), 20), "observations before modelling\n")
 
     for round_no in range(1, 3):
         rec = campaign.recommend(batch_size=8)

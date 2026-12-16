@@ -26,13 +26,15 @@ from .runner import RESULTS_DIR, TARGET_FRACTION, latest_records, load_records
 
 DOC = Path("docs/benchmark_results.md")
 REFERENCES = ("kalos_baseline", "baybe_default")
-METHOD_ORDER = ("kalos_baseline", "kalos_auto", "kalos_turbo", "kalos_thompson", "baybe_default",
+METHOD_ORDER = ("kalos_baseline", "kalos_matern", "kalos_turbo_matern", "kalos_auto", "kalos_turbo",
+                "kalos_thompson", "baybe_default",
                 "baybe_tuned", "botorch_reference", "optuna_tpe", "random", "sobol", "lhs")
 # Fixed colour per method (entity, not rank). Categorical slots validated with the dataviz
 # palette validator on a white surface; grey shades are the model-free reference designs.
 COLORS = {"kalos_baseline": "#257de0", "baybe_default": "#f47230", "botorch_reference": "#00b894",
           "optuna_tpe": "#f2a600", "kalos_auto": "#6a4ce2", "kalos_turbo": "#ee7fac",
           "kalos_thompson": "#008a17", "baybe_tuned": "#ec4647",
+          "kalos_matern": "#0b3d91", "kalos_turbo_matern": "#a8327d",
           "random": "#666666", "sobol": "#9c9c9c", "lhs": "#bdbdbd"}
 STYLES = {"random": ":", "sobol": "--", "lhs": "-."}
 

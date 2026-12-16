@@ -171,14 +171,18 @@ Campaign(search_space, objective, strategy="auto", seed=None, noise=None, strate
 | `ucb` | qUCB, `beta=2.0` unless `strategy_options={"beta": ...}` | `beta` is a stated default, not tuned |
 | `logei` | analytic LogEI | `batch_size=1` and `noise=0.0` only; refused otherwise |
 | `qlognehvi` | Pareto campaigns only | dropped rows are not replaced (short batch with reason) |
+| `qlognei_matern`, `turbo_matern` | as `qlognei` / `turbo` | with the opt-in `matern_dimscaled` kernel of `kalos.core.surrogate` (ARD Matern-5/2, dimension-scaled Gamma lengthscale prior, Gamma noise prior) on continuous spaces; identical to `qlognei` / `turbo` when the space has categorical parameters |
 | `auto` | see below | |
 
-`auto` rule, in order: (1) fewer than `max(2*d, 5)` successful observations ->
-`sobol`; (2) `d >= 10` -> `turbo`; (3) no improvement over the last
-`max(10, 2*d)` observations with `n >= 4*d` -> `turbo`; (4) otherwise `qlognei`.
-For Pareto campaigns: `sobol` below the same threshold, then `qlognehvi`.
-**These thresholds are defaults to be validated by the benchmark suite. The rule
-is not evidence that the selected strategy is better on a given problem.**
+`auto` rule: fewer than `min(max(2*d, 5), 20)` successful observations ->
+`sobol`; otherwise `turbo_matern`. For Pareto campaigns: `sobol` below the same
+threshold, then `qlognehvi`. `turbo_matern` was selected on five development
+problems outside the main benchmark and then run once on the main benchmark
+(`docs/benchmark_results.md`): significantly better than `qlognei` on 5 of 10
+problems and worse on none, statistically tied with BayBE's default on 9 and
+worse on 1. That is a result on synthetic functions, not a guarantee on your
+problem. The earlier rule (Sobol until `2d`, then `qlognei` or `turbo`) is the
+`kalos_auto` column of that document.
 
 Compatibility checks: noisy or unknown-noise data are only given noise-aware
 acquisitions; `logei` with `noise=None`, `noise > 0`, `batch_size > 1`, or
@@ -193,6 +197,11 @@ below was captured on 2026-12-15 on a 14-core laptop that was running other jobs
 at the same time; the per-call seconds in the output are wall-clock on that
 machine and will differ elsewhere. One seeded run is an illustration, not a
 benchmark result.
+
+**These captures predate the change of the `auto` rule.** With the current rule the
+model-based rounds report `strategy=turbo_matern` instead of `qlognei`, the "why"
+line differs, and the numbers differ (a re-run of the quickstart ended at best
+0.0299 instead of 0.0304). The captured text is kept as recorded, not edited.
 
 ### `examples/quickstart_campaign.py`
 
@@ -237,7 +246,7 @@ script took 132.5 s on this machine, which is over the 60 s target.)
 
 ```text
 SearchSpace(7 free parameters ['temperature', 'additive', 'co_additive', 'stages', 'flow', 'purity_grade', 'solvent'], 4 constraints)
-auto rule needs max(2*d, 5) = 14 observations before modelling
+auto rule needs min(max(2*d, 5), 20) = 14 observations before modelling
 
 round 1: strategy=sobol    returned=8 violations=0 failed_runs=1 repaired=0 best_yield=75.75 (0.0 s)
 round 2: strategy=sobol    returned=8 violations=0 failed_runs=1 repaired=0 best_yield=75.75 (0.0 s)
@@ -320,6 +329,6 @@ with linear, nonlinear, forbidden, integer-rounding and conditional constraints.
   with categorical parameters (both select from the feasible Sobol pool instead).
 - Lengthscale-weighted trust regions for spaces with categorical parameters
   (`turbo` uses an isotropic box there).
-- No benchmark evidence is given here for `auto`, `turbo`, `thompson` or `ucb`
-  against the `qlognei` baseline; the only convergence check is a seeded Branin
-  sanity test (`qlognei` vs `random`, median of 5 seeds at 25 evaluations).
+- Benchmark evidence for `qlognei`, `turbo`, `thompson`, `qlognei_matern` and
+  `turbo_matern` is in `docs/benchmark_results.md`. `ucb`, `logei` and
+  `qlognehvi` were not benchmarked.

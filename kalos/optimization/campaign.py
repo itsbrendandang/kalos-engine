@@ -397,8 +397,8 @@ class Campaign:
         name = self.strategy
         if name == "auto":
             name = "sobol" if state.n < n0 else "qlognehvi"
-            why = (f"auto: {state.n} successful observations {'<' if state.n < n0 else '>='} max(2*d, 5) = {n0} "
-                   "(default rule; thresholds to be validated by the benchmark suite, not a claim of superiority)")
+            why = (f"auto: {state.n} successful observations {'<' if state.n < n0 else '>='} "
+                   f"min(max(2*d, 5), 20) = {n0} (default rule; no multi-objective benchmark was run for it)")
         else:
             why = "chosen explicitly by the caller"
         if name in ("sobol", "lhs", "random"):

@@ -275,6 +275,14 @@ class KalosThompsonOptimizer(KalosCampaignOptimizer):
     name, strategy = "kalos_thompson", "thompson"
 
 
+class KalosMaternOptimizer(KalosCampaignOptimizer):
+    name, strategy = "kalos_matern", "qlognei_matern"
+
+
+class KalosTurboMaternOptimizer(KalosCampaignOptimizer):
+    name, strategy = "kalos_turbo_matern", "turbo_matern"
+
+
 class BotorchReferenceOptimizer(_DataOptimizer):
     """Plain BoTorch: SingleTaskGP (Normalize + Standardize, library-default priors) +
     qLogNoisyExpectedImprovement, `optimize_acqf(num_restarts=10, raw_samples=512)` and no
@@ -505,11 +513,13 @@ class OptunaTPEOptimizer(_DataOptimizer):
 
 METHODS: dict[str, type[Optimizer]] = {c.name: c for c in (
     KalosBaselineOptimizer, KalosAutoOptimizer, KalosTurboOptimizer, KalosThompsonOptimizer,
+    KalosMaternOptimizer, KalosTurboMaternOptimizer,
     BaybeDefaultOptimizer, BaybeTunedOptimizer, BotorchReferenceOptimizer, OptunaTPEOptimizer,
     RandomOptimizer, SobolOptimizer, LHSOptimizer)}
 
 MAIN_METHODS = ("kalos_baseline", "baybe_default", "botorch_reference", "optuna_tpe", "random", "sobol", "lhs")
 KALOS2_METHODS = ("kalos_auto", "kalos_turbo", "kalos_thompson")
+KALOS_MATERN_METHODS = ("kalos_matern", "kalos_turbo_matern")
 
 
 def make_optimizer(method: str, space: SearchSpace, seed: int, budget: int) -> Optimizer:

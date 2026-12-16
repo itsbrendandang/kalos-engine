@@ -392,6 +392,8 @@ MAIN_PROBLEMS = ("branin", "hartmann3", "hartmann6", "ackley5", "rosenbrock4", "
 SMOKE_PROBLEMS = ("branin", "mixed_branin_cat4")
 EXTRA_PROBLEMS = ("constrained_branin", "branin_currin", "zdt1_5")
 TUNING_PROBLEMS = tuple(n for n, p in PROBLEMS.items() if p.role == "tuning")
+DEV_PROBLEMS = (*TUNING_PROBLEMS, "rastrigin4", "ackley10")
+assert not set(DEV_PROBLEMS) & set(MAIN_PROBLEMS)
 
 
 def get_problem(name: str) -> Problem:

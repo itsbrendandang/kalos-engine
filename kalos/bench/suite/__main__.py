@@ -6,7 +6,13 @@ import json
 from collections.abc import Sequence
 
 from .adapters import MAIN_METHODS, METHODS
-from .problems import EXTRA_PROBLEMS, MAIN_PROBLEMS, PROBLEMS, SMOKE_PROBLEMS
+from .problems import (
+    DEV_PROBLEMS,
+    EXTRA_PROBLEMS,
+    MAIN_PROBLEMS,
+    PROBLEMS,
+    SMOKE_PROBLEMS,
+)
 from .runner import RESULTS_DIR, plan_units, run_pool
 
 # tier -> (problems, methods, seeds, n_iter, q, per-problem n_iter overrides)
@@ -19,6 +25,11 @@ TIERS: dict[str, dict[str, object]] = {
               "overrides": {}},
     "extra": {"problems": EXTRA_PROBLEMS, "methods": MAIN_METHODS, "seeds": 10, "n_iter": 20, "q": 1,
               "overrides": {}},
+    # Development tier: problems that are NOT in `main` (the suite's "tuning" problems plus
+    # two unused ones). Design choices are compared here; `main` is then run once.
+    "dev": {"problems": DEV_PROBLEMS, "methods": ("kalos_baseline", "kalos_matern", "kalos_turbo",
+                                                   "kalos_turbo_matern", "baybe_default"),
+            "seeds": 15, "n_iter": 25, "q": 1, "overrides": {}},
     "full": {"problems": tuple(PROBLEMS), "methods": tuple(METHODS), "seeds": 30, "n_iter": 30, "q": 1,
              "overrides": {"hartmann6_embedded20": 20}},
 }

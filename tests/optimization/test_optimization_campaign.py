@@ -50,7 +50,7 @@ def test_documented_usage_end_to_end():
     assert list(rec.columns) == ["damping", "stiffness"] and len(rec) == 4
     assert bool(c.search_space.is_feasible(rec).mask.all()) and not rec.duplicated().any()
     info = c.last_recommendation_info
-    assert info["strategy"]["name"] == "qlognei" and "validated by the benchmark suite" in info["strategy"]["why"]
+    assert info["strategy"]["name"] == "turbo_matern" and "not a guarantee" in info["strategy"]["why"]
     assert info["short_batch_reason"] is None and info["timings"]["total_s"] > 0
     report = c.evaluate()
     assert set(report.metrics) >= {"rmse", "spearman", "coverage_90", "mean_interval_width_90", "nlpd"}
