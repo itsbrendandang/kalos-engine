@@ -1,0 +1,21 @@
+[1/20     16s] hartmann6                      kalos_turbo_matern seed=0   ok          regret=0.008100554359709022 wall=13.9s
+[2/20     18s] hartmann6                      kalos_turbo_matern seed=4   ok          regret=0.0023798858816230783 wall=16.7s
+[3/20     22s] hartmann6                      kalos_turbo_matern seed=1   ok          regret=0.19098127267652298 wall=20.5s
+[4/20     25s] hartmann6                      kalos_turbo_matern seed=3   ok          regret=0.0033521464836163695 wall=22.9s
+[5/20     25s] hartmann6                      kalos_matern       seed=1   ok          regret=0.2228423610481296 wall=23.0s
+[6/20     26s] hartmann6                      kalos_matern       seed=4   ok          regret=0.017904483378460512 wall=24.2s
+[7/20     27s] hartmann6                      kalos_matern       seed=3   ok          regret=0.002232433539597345 wall=25.3s
+[8/20     28s] hartmann6                      kalos_matern       seed=0   ok          regret=0.05869275965056264 wall=26.0s
+[9/20     30s] hartmann6                      kalos_matern       seed=2   ok          regret=0.19398532324537232 wall=28.6s
+[10/20     31s] hartmann6                      kalos_turbo_matern seed=2   ok          regret=0.1342462249552625 wall=29.2s
+[11/20     38s] hartmann6                      kalos_turbo_matern seed=5   ok          regret=0.0034104744876484183 wall=17.6s
+[12/20     41s] hartmann6                      kalos_matern       seed=5   ok          regret=0.12515070688548313 wall=23.3s
+[13/20     43s] hartmann6                      kalos_turbo_matern seed=7   ok          regret=0.010074359413224432 wall=15.2s
+[14/20     47s] hartmann6                      kalos_matern       seed=6   ok          regret=0.3065699168706235 wall=22.6s
+[15/20     47s] hartmann6                      kalos_matern       seed=9   ok          regret=0.7434373288211193 wall=14.9s
+[16/20     48s] hartmann6                      kalos_turbo_matern seed=8   ok          regret=0.28741559427454755 wall=17.8s
+[17/20     48s] hartmann6                      kalos_turbo_matern seed=9   ok          regret=0.003803096810167439 wall=15.7s
+[18/20     52s] hartmann6                      kalos_matern       seed=7   ok          regret=0.011771719410008874 wall=25.3s
+[19/20     53s] hartmann6                      kalos_turbo_matern seed=6   ok          regret=0.15560082232700712 wall=26.3s
+[20/20     56s] hartmann6                      kalos_matern       seed=8   ok          regret=0.26940267579110033 wall=26.7s
+{"planned": 20, "skipped": 0, "ok": 20, "failed": 0, "unavailable": 0, "unsupported": 0}

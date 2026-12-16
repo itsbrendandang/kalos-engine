@@ -1,6 +1,6 @@
-Tier `extra`: 210 units (210 raw lines) in `benchmarks/results/kalos2/extra.jsonl` (+ `extra.part-*.jsonl`). **Seeds per problem shared by every method: min 10, max 10** - SHORT of the 30-seed target. All problems are SYNTHETIC test functions. Lower is better in every table.
+Tier `extra`: 270 units (270 raw lines) in `benchmarks/results/kalos2/extra.jsonl` (+ `extra.part-*.jsonl`). **Seeds per problem shared by every method: min 10, max 10** - SHORT of the 30-seed target. All problems are SYNTHETIC test functions. Lower is better in every table.
 
-Unit status counts (method: status=n): baybe_default: ok=10; baybe_default: unsupported=20; botorch_reference: ok=10; botorch_reference: unsupported=20; kalos_baseline: ok=10; kalos_baseline: unsupported=20; lhs: ok=30; optuna_tpe: ok=10; optuna_tpe: unsupported=20; random: ok=30; sobol: ok=30.
+Unit status counts (method: status=n): baybe_default: ok=10; baybe_default: unsupported=20; botorch_reference: ok=10; botorch_reference: unsupported=20; kalos_baseline: ok=10; kalos_baseline: unsupported=20; kalos_matern: ok=10; kalos_matern: unsupported=20; kalos_turbo_matern: ok=10; kalos_turbo_matern: unsupported=20; lhs: ok=30; optuna_tpe: ok=10; optuna_tpe: unsupported=20; random: ok=30; sobol: ok=30.
 
 | problem | d | n_init | BO evals | seeds |
 |---|---|---|---|---|
@@ -8,44 +8,46 @@ Unit status counts (method: status=n): baybe_default: ok=10; baybe_default: unsu
 
 **Final simple regret: median [q25, q75] (bold = lowest median in the row)**
 
-| problem | kalos_baseline | baybe_default | botorch_reference | optuna_tpe | random | sobol | lhs |
-|---|---|---|---|---|---|---|---|
-| constrained_branin | 3.27 [1.24, 4.47] | **1.23 [0.0618, 7.44]** | 3.16 [0.663, 4.52] | 2.42 [1.72, 4.5] | 2.23 [1.48, 3.1] | 2.26 [1.53, 2.66] | 1.98 [1.3, 2.22] |
+| problem | kalos_baseline | kalos_matern | kalos_turbo_matern | baybe_default | botorch_reference | optuna_tpe | random | sobol | lhs |
+|---|---|---|---|---|---|---|---|---|---|
+| constrained_branin | 3.27 [1.24, 4.47] | 0.255 [0.0943, 3.33] | **0.014 [0.00317, 4.39]** | 1.23 [0.0618, 7.44] | 3.16 [0.663, 4.52] | 2.42 [1.72, 4.5] | 2.23 [1.48, 3.1] | 2.26 [1.53, 2.66] | 1.98 [1.3, 2.22] |
 
 **Final simple regret: mean +/- sd**
 
-| problem | kalos_baseline | baybe_default | botorch_reference | optuna_tpe | random | sobol | lhs |
-|---|---|---|---|---|---|---|---|
-| constrained_branin | 3.67 +/- 3.37 | 3.42 +/- 3.93 | 3.58 +/- 3.45 | 4.09 +/- 4.09 | 2.38 +/- 1.46 | 2.21 +/- 1.28 | 2.38 +/- 1.74 |
+| problem | kalos_baseline | kalos_matern | kalos_turbo_matern | baybe_default | botorch_reference | optuna_tpe | random | sobol | lhs |
+|---|---|---|---|---|---|---|---|---|---|
+| constrained_branin | 3.67 +/- 3.37 | 1.88 +/- 2.69 | 2.19 +/- 3.63 | 3.42 +/- 3.93 | 3.58 +/- 3.45 | 4.09 +/- 4.09 | 2.38 +/- 1.46 | 2.21 +/- 1.28 | 2.38 +/- 1.74 |
 
 **Normalised AUC of log10 regret (mean log10 regret over the BO rounds): median [IQR width] (bold = lowest median)**
 
-| problem | kalos_baseline | baybe_default | botorch_reference | optuna_tpe | random | sobol | lhs |
-|---|---|---|---|---|---|---|---|
-| constrained_branin | 0.507 [0.562] | **-0.0943 [1.54]** | 0.507 [0.869] | 0.501 [0.589] | 0.479 [0.539] | 0.552 [0.409] | 0.366 [0.344] |
+| problem | kalos_baseline | kalos_matern | kalos_turbo_matern | baybe_default | botorch_reference | optuna_tpe | random | sobol | lhs |
+|---|---|---|---|---|---|---|---|---|---|
+| constrained_branin | 0.507 [0.562] | -0.181 [1.09] | **-0.797 [1.72]** | -0.0943 [1.54] | 0.507 [0.869] | 0.501 [0.589] | 0.479 [0.539] | 0.552 [0.409] | 0.366 [0.344] |
 
 **Evaluations to target (regret <= 0.1 x initial-design regret): median over successful seeds / success probability**
 
-| problem | kalos_baseline | baybe_default | botorch_reference | optuna_tpe | random | sobol | lhs |
-|---|---|---|---|---|---|---|---|
-| constrained_branin | 4 / 0.30 | 6 / 0.40 | 4 / 0.30 | 10 / 0.10 | 3 / 0.10 | 15 / 0.30 | 10 / 0.30 |
+| problem | kalos_baseline | kalos_matern | kalos_turbo_matern | baybe_default | botorch_reference | optuna_tpe | random | sobol | lhs |
+|---|---|---|---|---|---|---|---|---|---|
+| constrained_branin | 4 / 0.30 | 6 / 0.50 | 6 / 0.70 | 6 / 0.40 | 4 / 0.30 | 10 / 0.10 | 3 / 0.10 | 15 / 0.30 | 10 / 0.30 |
 
 **Ask latency per recommendation, seconds: median / p90 (5-6 benchmark processes sharing the machine)**
 
-| problem | kalos_baseline | baybe_default | botorch_reference | optuna_tpe | random | sobol | lhs |
-|---|---|---|---|---|---|---|---|
-| constrained_branin | 0.408 / 0.475 | 0.000346 / 0.33 | 0.603 / 0.678 | 0.000412 / 0.000551 | 1.03e-05 / 2.99e-05 | 1.14e-05 / 2.02e-05 | 1.16e-05 / 6.96e-05 |
+| problem | kalos_baseline | kalos_matern | kalos_turbo_matern | baybe_default | botorch_reference | optuna_tpe | random | sobol | lhs |
+|---|---|---|---|---|---|---|---|---|---|
+| constrained_branin | 0.408 / 0.475 | 0.472 / 0.712 | 0.523 / 0.734 | 0.000346 / 0.33 | 0.603 / 0.678 | 0.000412 / 0.000551 | 1.03e-05 / 2.99e-05 | 1.14e-05 / 2.02e-05 | 1.16e-05 / 6.96e-05 |
 
 **Peak RSS of the single-unit worker process, MB (median; includes interpreter + library imports)**
 
-| problem | kalos_baseline | baybe_default | botorch_reference | optuna_tpe | random | sobol | lhs |
-|---|---|---|---|---|---|---|---|
-| constrained_branin | 484 | 484 | 485 | 485 | 485 | 485 | 485 |
+| problem | kalos_baseline | kalos_matern | kalos_turbo_matern | baybe_default | botorch_reference | optuna_tpe | random | sobol | lhs |
+|---|---|---|---|---|---|---|---|---|---|
+| constrained_branin | 484 | 423 | 429 | 484 | 485 | 485 | 485 | 485 | 485 |
 
 **Paired on shared seeds: method minus `kalos_baseline`, final simple regret** (negative difference = the method beats `kalos_baseline`; W/T/L counted for the method; Holm across problems within each method)
 
 | method | problem | n | median diff [95% bootstrap CI] | Wilcoxon p | Holm p | rank-biserial | Cliff's delta | W/T/L |
 |---|---|---|---|---|---|---|---|---|
+| kalos_matern | constrained_branin | 10 | -0.33 [-2.38, -0.0256] | 0.02 | 0.02 | -0.82 | -0.36 | 9/0/1 |
+| kalos_turbo_matern | constrained_branin | 10 | -2.07 [-3.84, 0.371] | 0.13 | 0.13 | -0.56 | -0.46 | 8/0/2 |
 | baybe_default | constrained_branin | 10 | -0.131 [-2.39, 3.13] | 0.73 | 0.73 | -0.16 | -0.17 | 6/1/3 |
 | botorch_reference | constrained_branin | 10 | 0 [-0.148, 0.00895] | 0.69 | 0.69 | -0.24 | -0.02 | 3/4/3 |
 | optuna_tpe | constrained_branin | 10 | -0.959 [-1.65, 3.13] | 0.77 | 0.77 | +0.13 | +0.04 | 6/0/4 |
@@ -57,6 +59,8 @@ Unit status counts (method: status=n): baybe_default: ok=10; baybe_default: unsu
 
 | method | problem | n | median diff [95% bootstrap CI] | Wilcoxon p | Holm p | rank-biserial | Cliff's delta | W/T/L |
 |---|---|---|---|---|---|---|---|---|
+| kalos_matern | constrained_branin | 10 | -0.359 [-0.896, -0.00639] | 0.049 | 0.049 | -0.71 | -0.30 | 8/0/2 |
+| kalos_turbo_matern | constrained_branin | 10 | -0.737 [-1.51, -0.105] | 0.084 | 0.084 | -0.64 | -0.36 | 8/0/2 |
 | baybe_default | constrained_branin | 10 | -0.332 [-0.96, 0.17] | 0.3 | 0.3 | -0.42 | -0.11 | 6/1/3 |
 | botorch_reference | constrained_branin | 10 | 0 [-0.016, 0.0268] | 1 | 1 | +0.05 | +0.00 | 3/4/3 |
 | optuna_tpe | constrained_branin | 10 | 0.000435 [-0.186, 0.895] | 0.56 | 0.56 | +0.24 | +0.16 | 5/0/5 |
@@ -69,6 +73,8 @@ Unit status counts (method: status=n): baybe_default: ok=10; baybe_default: unsu
 | method | problem | n | median diff [95% bootstrap CI] | Wilcoxon p | Holm p | rank-biserial | Cliff's delta | W/T/L |
 |---|---|---|---|---|---|---|---|---|
 | kalos_baseline | constrained_branin | 10 | 0.131 [-3.13, 2.39] | 0.73 | 0.73 | +0.16 | +0.17 | 3/1/6 |
+| kalos_matern | constrained_branin | 10 | -0.00231 [-3.16, 0.074] | 0.43 | 0.43 | -0.31 | -0.12 | 5/0/5 |
+| kalos_turbo_matern | constrained_branin | 10 | -0.184 [-1.95, -0.0117] | 0.037 | 0.037 | -0.75 | -0.38 | 8/0/2 |
 | botorch_reference | constrained_branin | 10 | 0.0445 [-3.36, 2.39] | 0.73 | 0.73 | +0.16 | +0.15 | 3/1/6 |
 | optuna_tpe | constrained_branin | 10 | 1.18 [-4.77, 3.56] | 0.85 | 0.85 | +0.09 | +0.30 | 4/0/6 |
 | random | constrained_branin | 10 | -0.471 [-4.15, 1.67] | 0.49 | 0.49 | -0.27 | +0.10 | 5/0/5 |
@@ -80,6 +86,8 @@ Unit status counts (method: status=n): baybe_default: ok=10; baybe_default: unsu
 | method | problem | n | median diff [95% bootstrap CI] | Wilcoxon p | Holm p | rank-biserial | Cliff's delta | W/T/L |
 |---|---|---|---|---|---|---|---|---|
 | kalos_baseline | constrained_branin | 10 | 0.332 [-0.17, 0.96] | 0.3 | 0.3 | +0.42 | +0.11 | 3/1/6 |
+| kalos_matern | constrained_branin | 10 | -0.0017 [-0.203, 0.191] | 0.85 | 0.85 | -0.09 | -0.08 | 5/0/5 |
+| kalos_turbo_matern | constrained_branin | 10 | -0.136 [-0.61, 0.0377] | 0.027 | 0.027 | -0.78 | -0.24 | 7/0/3 |
 | botorch_reference | constrained_branin | 10 | 0.125 [-0.164, 0.953] | 0.36 | 0.36 | +0.38 | +0.11 | 3/1/6 |
 | optuna_tpe | constrained_branin | 10 | 0.41 [-0.221, 1.74] | 0.13 | 0.13 | +0.56 | +0.38 | 3/0/7 |
 | random | constrained_branin | 10 | 0.598 [-0.132, 1.38] | 0.084 | 0.084 | +0.64 | +0.28 | 3/0/7 |
@@ -90,6 +98,8 @@ Unit status counts (method: status=n): baybe_default: ok=10; baybe_default: unsu
 
 | method vs reference | significantly better on | significantly worse on | no significant difference |
 |---|---|---|---|
+| kalos_matern vs kalos_baseline | constrained_branin | - | - |
+| kalos_turbo_matern vs kalos_baseline | - | - | constrained_branin |
 | baybe_default vs kalos_baseline | - | - | constrained_branin |
 | botorch_reference vs kalos_baseline | - | - | constrained_branin |
 | optuna_tpe vs kalos_baseline | - | - | constrained_branin |
@@ -97,6 +107,8 @@ Unit status counts (method: status=n): baybe_default: ok=10; baybe_default: unsu
 | sobol vs kalos_baseline | - | - | constrained_branin |
 | lhs vs kalos_baseline | - | - | constrained_branin |
 | kalos_baseline vs baybe_default | - | - | constrained_branin |
+| kalos_matern vs baybe_default | - | - | constrained_branin |
+| kalos_turbo_matern vs baybe_default | constrained_branin | - | - |
 | botorch_reference vs baybe_default | - | - | constrained_branin |
 | optuna_tpe vs baybe_default | - | - | constrained_branin |
 | random vs baybe_default | - | - | constrained_branin |
@@ -123,6 +135,8 @@ None: no unit crashed.
 | problem | method | a-priori constraint violations | failed evaluations |
 |---|---|---|---|
 | constrained_branin | kalos_baseline | 0 | 148 |
+| constrained_branin | kalos_matern | 0 | 115 |
+| constrained_branin | kalos_turbo_matern | 0 | 53 |
 | constrained_branin | baybe_default | 0 | 140 |
 | constrained_branin | botorch_reference | 0 | 153 |
 | constrained_branin | optuna_tpe | 29 | 53 |
@@ -135,6 +149,8 @@ None: no unit crashed.
 - `baybe_default`: unsupported - baybe_default has no multi-objective acquisition in this suite
 - `botorch_reference`: unsupported - botorch_reference has no multi-objective acquisition in this suite
 - `kalos_baseline`: unsupported - kalos_baseline has no multi-objective acquisition in this suite
+- `kalos_matern`: unsupported - kalos_matern has no multi-objective acquisition in this suite
+- `kalos_turbo_matern`: unsupported - kalos_turbo_matern has no multi-objective acquisition in this suite
 - `optuna_tpe`: unsupported - optuna_tpe has no multi-objective acquisition in this suite
 
-Environment: Apple M4 Max, 14 logical cores, Python 3.12.15, macOS-27.2.1-arm64-arm-64bit; packages {"torch": "2.13.0", "botorch": "0.18.1", "gpytorch": "1.15.2", "numpy": "2.5.1", "scipy": "1.18.0", "pandas": "3.0.3", "baybe": "0.15.2", "optuna": "5.1.0"}; git SHA(s) at launch: 9bc03132531748f8969b6d08efacdbdee3e3e791.
+Environment: Apple M4 Max, 14 logical cores, Python 3.12.15, macOS-27.2.1-arm64-arm-64bit; packages {"torch": "2.13.0", "botorch": "0.18.1", "gpytorch": "1.15.2", "numpy": "2.5.1", "scipy": "1.18.0", "pandas": "3.0.3", "baybe": "0.15.2", "optuna": "5.1.0"}; git SHA(s) at launch: 0ceb35e2fc3efa643aa8b7fc8ca2ffc6a058a054, 9bc03132531748f8969b6d08efacdbdee3e3e791.

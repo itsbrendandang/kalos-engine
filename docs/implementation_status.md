@@ -21,7 +21,7 @@ Nothing here is marked `done` on the strength of a plan.
 | 1 | Benchmark framework (`kalos/bench/suite`) | partial | 10 single-objective problems x 10 methods x 30 seeds executed. `baybe_tuned` never run; batch and constrained tiers at 10 seeds; no multi-objective adapter for any model-based method; no real dataset |
 | 2 | Surrogate interface (`kalos/surrogates`) | partial | GP variants and classical models behind one interface. MultiTaskGP, SVGP and deep ensembles not implemented. The selection rule picked a linear/quadratic model on Hartmann-6 in 9 of 10 seeds where the GP was best in 8 (`docs/surrogates.md`) |
 | 2/3 | `Campaign` / `SearchSpace` / `Objective` (`kalos/optimization`) | partial | Mixed variables, constraints, multi-objective, 12 strategies. The first `auto` rule did not improve on `qlognei` and was worse in 20-D; it was replaced (see Phase 3). No CLI |
-| 3 | Improved BO strategies | partial | `turbo_matern` (opt-in Matern kernel + trust region, now the `auto` default) is significantly better than the served strategy on 5 of 10 problems, worse on none; tied with BayBE's default on 9, worse on 1 (hartmann3). Not wired into the served API. Batch, constrained and multi-objective tiers not re-run with it |
+| 3 | Improved BO strategies | partial | `turbo_matern` (opt-in Matern kernel + trust region, now the `auto` default) is significantly better than the served strategy on 5 of 10 problems, worse on none; tied with BayBE's default on 9, worse on 1 (hartmann3). In batch mode (hartmann6, q = 4, 10 seeds) it is significantly better than the served strategy and not different from BayBE; on the constrained problem (10 seeds) it has the lowest median regret and is better than BayBE at p = 0.037 on that one problem. Not wired into the served API. No multi-objective comparison |
 | 4 | Reliability (`kalos/reliability`) | done for synthetic evidence | Four decision states; conformal coverage measured. Coverage at BO proposals is below nominal (GP 0.45, conformal 0.70 on Hartmann-6), reported in `docs/uncertainty_and_validation.md` |
 | 4 | Transfer learning, multi-fidelity | not started | |
 | 5 | Digital twins (`kalos/twins`) | done for synthetic systems | Oscillator, thermal RC, design demo executed. No hardware data, no MuJoCo, no neural ODE, no state estimator. `kalos/twins/calibrate.py` lazily imports BayBE for the comparison calibrator |
@@ -38,12 +38,17 @@ upper-case name on GitHub); `uv.lock` was not regenerated for the `compare` extr
 ## Final verification (integrated tree, with the same uncommitted non-2.0 edits present)
 
 - `ruff check` on every new package, test directory and example: clean. `mypy`: no issues in 238 source files.
-- `KALOS_TORCH_THREADS=1 pytest -n 5 -m "not serial"` (benchmark running on the same machine):
-  **3874 passed, 14 failed, 109 errors, 8 skipped, 2 xfailed** in 824 s. The 109 errors and 13 of
-  the 14 failures are the same auth / LLM-provider tests as the baseline below. The 14th,
-  `tests/test_jobs_api.py::test_a_running_job_does_not_stop_the_same_tenant_submitting_another`,
-  passed when re-run alone (49 passed for that file and `test_security_and_memory_fixes.py`), so it
-  is treated as load-dependent; that is an inference, not a diagnosis.
+- `KALOS_TORCH_THREADS=1 pytest -n 8 -m "not serial"` (after the Matern change, machine kept
+  awake with `caffeinate`): **3884 passed, 14 failed, 109 errors, 8 skipped, 2 xfailed** in 389 s.
+  The 109 errors and 13 of the 14 failures are the same auth / LLM-provider tests as the baseline
+  below. The 14th was
+  `tests/test_jobs_api.py::test_a_running_job_does_not_stop_the_same_tenant_submitting_another`.
+  An earlier version of this page called it load-dependent; that was wrong. Run alone it crashed
+  the test worker with a segmentation fault in about 2 of 3 runs: the test queued a second job,
+  the runner started its thread, and the fixture closed the store's SQLite connection while that
+  thread was reading. The test now waits for the second job (12 of 12 isolated runs pass). The
+  crash was in the test's own setup; production workers are separate processes. The full suite
+  has not been re-run since this fix.
 - `pytest -m serial`: 6 passed, 6 skipped, 1 xpassed.
 
 ## Test baseline (before any 2.0 module is imported by existing code)

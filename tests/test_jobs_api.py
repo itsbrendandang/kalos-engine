@@ -283,9 +283,14 @@ def test_a_running_job_does_not_stop_the_same_tenant_submitting_another(env):
         timeout_s=60, poll_s=0.01)
     runner.tick()
     assert jobs.get_job(store, tenant="acme", job_id=first["id"])["state"] == "running"
-    assert _submit(tc, "a-write", other_campaign).status_code == 202
+    second = _submit(tc, "a-write", other_campaign)
+    assert second.status_code == 202
     release.set()
     _drain(runner, store, "acme", first["id"])
+    # The runner starts the second job as soon as the first ends. Wait for it too: its
+    # thread reads the store, and the fixture closes the store's SQLite connection on
+    # teardown (a read on a connection closed under it crashed the interpreter).
+    _drain(runner, store, "acme", second.json()["job"]["id"])
 
 
 def test_a_cancelled_preflight_releases_its_slot_only_when_the_work_never_started(monkeypatch):

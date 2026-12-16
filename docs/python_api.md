@@ -198,51 +198,49 @@ at the same time; the per-call seconds in the output are wall-clock on that
 machine and will differ elsewhere. One seeded run is an illustration, not a
 benchmark result.
 
-**These captures predate the change of the `auto` rule.** With the current rule the
-model-based rounds report `strategy=turbo_matern` instead of `qlognei`, the "why"
-line differs, and the numbers differ (a re-run of the quickstart ended at best
-0.0299 instead of 0.0304). The captured text is kept as recorded, not edited.
+The quickstart and constrained captures were re-recorded on 2026-12-16 after the `auto` rule
+changed to `turbo_matern`; the multi-objective capture is from 2026-12-15 (its strategy did not
+change).
 
 ### `examples/quickstart_campaign.py`
 
 Command: `KALOS_NO_PAID_CALLS=1 .venv/bin/python -W ignore examples/quickstart_campaign.py`
-(wall-clock: 15.4 s)
+(wall-clock: 7.5 s)
 
 ```text
 round 1: strategy=sobol    n= 4 best=0.3133 (0.0 s)
 round 2: strategy=sobol    n= 8 best=0.1436 (0.0 s)
-round 3: strategy=qlognei  n=12 best=0.0451 (6.6 s)
-round 4: strategy=qlognei  n=16 best=0.0304 (2.8 s)
+round 3: strategy=turbo_matern n=12 best=0.0399 (1.3 s)
+round 4: strategy=turbo_matern n=16 best=0.0299 (4.3 s)
 
-why this strategy: auto: n = 12 >= 5 and d = 2 < 10, so qLogNEI (default rule; thresholds to be validated by the benchmark suite, not a claim of superiority)
+why this strategy: auto: n = 12 >= 5, so trust-region qLogNEI with the Matern kernel (the default measured in docs/benchmark_results.md; not a guarantee on your problem)
 
 next batch:
  damping  stiffness
-   0.375     16.449
-   1.219      2.114
-   0.787     11.464
-   1.001     13.355
+   0.345     17.559
+   0.810     11.281
+   0.706     12.117
+   1.509     13.353
 
 cross-validated surrogate metrics (leave-one-group-out (replicates grouped)):
-  rmse: 0.1467
-  spearman: 0.9794
-  coverage_90: 0.8750
-  mean_interval_width_90: 0.2323
-  nlpd: -1.1102
+  rmse: 0.1254
+  spearman: 0.9882
+  coverage_90: 0.9375
+  mean_interval_width_90: 0.1810
+  nlpd: -1.9891
   n: 16
   n_groups: 16
 reliability state: insufficient_evidence (source: kalos.reliability.assess_predictions)
   not passed: min_points - 16 held-out prediction(s); at least 20 are needed to judge.
-best observed: {'damping': 0.6782, 'stiffness': 11.4348, 'trajectory_error': 0.0304}
+best observed: {'damping': 0.7191, 'stiffness': 12.5312, 'trajectory_error': 0.0299}
 synthetic optimum (for reference only): {'damping': 0.7, 'stiffness': 12.0}
 ```
 
 ### `examples/constrained_mixed_campaign.py`
 
 Command: `KALOS_NO_PAID_CALLS=1 .venv/bin/python -W ignore examples/constrained_mixed_campaign.py`
-(wall-clock: 55.9 s and 58.6 s on two runs with identical output; the script sets `KALOS_FAST_ACQ=1`, the core's small
-acquisition budget. With the full budget and one more model-based round the same
-script took 132.5 s on this machine, which is over the 60 s target.)
+(wall-clock: 40.1 s; the script sets `KALOS_FAST_ACQ=1`, the core's small acquisition budget. The
+full-budget timing was not re-measured after the `auto` change.)
 
 ```text
 SearchSpace(7 free parameters ['temperature', 'additive', 'co_additive', 'stages', 'flow', 'purity_grade', 'solvent'], 4 constraints)
@@ -251,11 +249,11 @@ auto rule needs min(max(2*d, 5), 20) = 14 observations before modelling
 round 1: strategy=sobol    returned=8 violations=0 failed_runs=1 repaired=0 best_yield=75.75 (0.0 s)
 round 2: strategy=sobol    returned=8 violations=0 failed_runs=1 repaired=0 best_yield=75.75 (0.0 s)
 
-model-based batch (qlognei; rounding dropped 2 infeasible, repaired 2):
+model-based batch (turbo_matern; rounding dropped 0 infeasible, repaired 0):
  temperature  additive  co_additive  stages  flow purity_grade solvent reactor
-      46.926     1.000        5.000       4   0.5        ultra ethanol      R1
-      54.864     1.699        4.252       2   0.5        ultra ethanol      R1
-      51.170     0.055        4.382       3   0.5          lab    dmso      R1
+      46.670       1.0          5.0       3   0.5        ultra ethanol      R1
+      51.859       1.0          5.0       3   0.5         tech ethanol      R1
+      46.090       0.0          5.0       3   0.5        ultra    dmso      R1
 hard-constraint violations in it: 0
 rows equal to a pending run: 0
 reloaded campaign reproduces the same batch: True

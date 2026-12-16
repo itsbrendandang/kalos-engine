@@ -19,6 +19,15 @@ Newest first.
   better than the served qLogNEI strategy on 5 problems and worse on none; against BayBE's default
   it is not different on 9 and significantly worse on 1.
 - Benchmark suite: methods `kalos_matern`, `kalos_turbo_matern`; tier `dev`.
+- Batch and constrained tiers re-run with both (10 seeds, one problem each): in batch mode
+  `turbo_matern` is significantly better than the served strategy and not different from BayBE;
+  on the constrained problem it has the lowest median regret (weak evidence: one problem).
+
+### Fixed - a jobs API test crashed its test worker about two runs in three
+
+- `tests/test_jobs_api.py::test_a_running_job_does_not_stop_the_same_tenant_submitting_another`
+  left a second job's thread reading the store while the fixture closed its SQLite connection,
+  which ended in a segmentation fault. The test now waits for that job. Test-only change.
 
 ### Added - Kalos 2.0 numerical packages (additive; no served path changes)
 

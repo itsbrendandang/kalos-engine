@@ -98,8 +98,10 @@ See [`docs/python_api.md`](docs/python_api.md) for the exact signatures and
   uses the previous kernel.
 - The Kalos served strategy matched a plain BoTorch loop on all 10 problems and beat Optuna TPE on
   6 and random, Sobol and LHS on all 10.
-- On the constrained problem no model-based method, Kalos included, was distinguishable from
-  random search. No multi-objective comparison was run.
+- In batch mode (one problem, 10 seeds) the new default is significantly better than the served
+  strategy and not different from BayBE. On the one constrained problem (10 seeds) it has the
+  lowest median regret, but some seeds still end far from the optimum and the served strategy
+  was not distinguishable from random search. No multi-objective comparison was run.
 - For calibrating small ODE models, least squares was far better than Bayesian optimisation
   (Kalos or BayBE).
 
