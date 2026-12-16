@@ -1,6 +1,6 @@
 /* Charts sit directly on the workspace: no card, no border box. */
-.chart { position: absolute; inset: var(--space-3) var(--space-4) var(--space-2); }
-.chart svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.chart { position: absolute; inset: var(--space-3) var(--space-4) var(--space-2); display: flex; flex-direction: column; }
+.chart svg { display: block; width: 100%; flex: 1; min-height: 0; overflow: visible; }
 .chart .axis { stroke: var(--edge-strong); stroke-width: 1; fill: none; shape-rendering: crispEdges; }
 .chart .grid { stroke: var(--line); stroke-width: 1; shape-rendering: crispEdges; }
 .chart text { font: 11px var(--font-mono); fill: var(--text-muted); }
@@ -15,7 +15,7 @@
 .chart .pt { fill: var(--series-measured); stroke: var(--bg); stroke-width: 1; }
 .chart .pt.s { stroke: none; }
 .chart .pt.hot { stroke: var(--series-measured); fill: var(--brand); stroke-width: 1.5; }
-.legend { position: absolute; right: var(--space-4); top: 0; display: flex; gap: var(--space-4); font-size: 11px; color: var(--text-muted); flex-wrap: wrap; justify-content: flex-end; }
+.legend { flex: none; min-height: 20px; display: flex; gap: var(--space-1) var(--space-4); font-size: 11px; color: var(--text-muted); flex-wrap: wrap; justify-content: flex-end; }
 .legend i { display: inline-block; width: 14px; height: 0; border-top: 1.5px solid var(--series-model); vertical-align: middle; margin-right: 5px; }
 .legend i.ref { border-top: 1px dashed var(--series-reference); } .legend i.prop { border-top: 1px dashed var(--series-proposal); }
 .legend i.band { height: 8px; border: 0; background: var(--series-band); }

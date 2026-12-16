@@ -7,7 +7,7 @@ const REPO = "https://github.com/itsbrendandang/kalos-engine";
 const store = (() => { try { return JSON.parse(localStorage.getItem("kalos-demo") || "{}"); } catch (e) { return {}; } })();
 const S = Object.assign({ view: "optimize", theme: "system", side: "on", insp: "on", bottom: "on", sideW: 232, inspW: 340, bottomH: 220, precision: 3, truth: true }, store);
 const save = () => { try { localStorage.setItem("kalos-demo", JSON.stringify(S)); } catch (e) {} };
-const narrow = () => innerWidth < 1024;
+const narrow = () => innerWidth < 1280;
 if (narrow()) { S.side = "off"; S.insp = "off"; }
 let tab = {}, hot = null, filter = "";
 
@@ -76,7 +76,7 @@ const BO = (() => {
     g += `<path class="axis" d="M${m.l} ${m.t}V${m.t + mh}H${m.l + pw}M${m.l} ${e0}V${e0 + eh}H${m.l + pw}"/>`;
     g += `<text class="lab" x="${m.l + pw / 2}" y="${H - 4}" text-anchor="middle">x (design variable, dimensionless)</text>`;
     g += `<text class="lab" transform="translate(11 ${m.t + mh / 2}) rotate(-90)" text-anchor="middle">objective (standardized)</text>`;
-    g += `<text class="lab" x="${m.l + 6}" y="${e0 + 11}">expected improvement</text><text x="${m.l - 6}" y="${e0 + 4}" text-anchor="end">${emax.toExponential(1)}</text><text x="${m.l - 6}" y="${e0 + eh + 4}" text-anchor="end">0</text>`;
+    g += `<text class="lab" x="${m.l + 6}" y="${e0 + 11}">expected improvement</text><text x="${m.l - 6}" y="${e0 + 4}" text-anchor="end">${fmt(emax)}</text><text x="${m.l - 6}" y="${e0 + eh + 4}" text-anchor="end">0</text>`;
     g += `<path class="band" d="${path(i => sy(cl(p.post.mean[i] + Z90 * p.post.sd[i])))}${xs.map((x, j) => { const i = G - 1 - j; return "L" + sx(xs[i]).toFixed(1) + " " + sy(cl(p.post.mean[i] - Z90 * p.post.sd[i])).toFixed(1); }).join("")}Z"/>`;
     if (S.truth) g += `<path class="ref" d="${path(i => sy(cl(p.f(xs[i]))))}"/>`;
     g += `<path class="model" d="${path(i => sy(cl(p.post.mean[i])))}"/>`;
@@ -167,7 +167,7 @@ const TW = (() => {
   function inspector(t) {
     const s = get(), a = rmse(sim(s.c, s.k, S0), s.yTrain), b = rmse(sim(s.c, s.k, S1), s.yOut), ok = a <= 1.5 * SIG && b <= 1.5 * SIG;
     if (t === "Parameters") {
-      const ci = (v, se, tr) => se ? `<dd>${num(v)} ± ${num(Z90 * se)}</dd>` + (s.revealed ? `<dt class="note">true value ${Math.abs(tr - v) <= Z90 * se ? "inside" : "outside"} the 90% interval</dt><dd>${num(tr)}</dd>` : "") : `<dd>${num(v)}</dd>`;
+      const ci = (v, se, tr) => se ? `<dd>${num(v)} ± ${num(Z90 * se)}</dd>` + (s.revealed ? `<dt class="note">true value</dt><dd>${num(tr)} · ${Math.abs(tr - v) <= Z90 * se ? "inside" : "outside"} interval</dd>` : "") : `<dd>${num(v)}</dd>`;
       return `<div class="group"><div class="section">Simulator parameters</div>
         <div class="field"><label for="twC">Damping c (s⁻¹)</label><span class="num">${s.c.toFixed(3)}</span><input id="twC" type="range" min="${LO[0]}" max="${HI[0]}" step="0.001" value="${s.c}"></div>
         <div class="field"><label for="twK">Stiffness k (s⁻²)</label><span class="num">${s.k.toFixed(2)}</span><input id="twK" type="range" min="${LO[1]}" max="${HI[1]}" step="0.01" value="${s.k}"></div></div>
@@ -206,7 +206,7 @@ const BM = (() => {
     table: () => ({ title: "", cols: [], html: "", csv: [] }) };
 })();
 
-const plotH = el => el.clientHeight - (innerWidth < 600 ? 44 : 0); // below 600 px the legend sits above the plot, in flow
+let legH = 20; const plotH = el => el.clientHeight - legH; // the legend sits above the plot, in flow; drawChart measures it
 const VIEWS = { optimize: BO, twin: TW, bench: BM };
 const viewTab = extra => `<div class="group"><div class="section">Display</div>${extra}<div class="field"><label for="prec">Decimal places</label><span></span><select id="prec">${[2, 3, 4, 5, 6].map(n => `<option ${n === S.precision ? "selected" : ""}>${n}</option>`).join("")}</select></div>
   <p class="note">Click any number to copy it at full precision.</p></div>
@@ -219,17 +219,17 @@ const about = () => `<div class="group"><p>This page is a static demonstration. 
 let sayTimer; function say(msg) { $("live").textContent = msg; clearTimeout(sayTimer); sayTimer = setTimeout(() => { $("live").textContent = ""; }, 4000); }
 function applyLayout() { const a = $("app"); a.dataset.side = S.side; a.dataset.insp = S.insp; a.dataset.bottom = S.bottom;
   a.style.setProperty("--side-w", S.side === "off" ? "0px" : S.sideW + "px"); a.style.setProperty("--insp-w", S.insp === "off" ? "0px" : S.inspW + "px"); a.style.setProperty("--bottom-h", S.bottomH + "px"); }
-function drawChart() { const v = VIEWS[S.view], w = $("work"); w.innerHTML = `<div class="chart" id="chart"></div>`; const c = $("chart"); c.innerHTML = v.chart(c); }
+function drawChart() { const v = VIEWS[S.view], w = $("work"); w.innerHTML = `<div class="chart" id="chart"></div>`; const c = $("chart"); legH = 20; c.innerHTML = v.chart(c); const lg = c.querySelector(".legend"), h = lg ? lg.offsetHeight : 0; if (h !== legH) { legH = h; c.innerHTML = v.chart(c); } }
 function render() {
   const v = VIEWS[S.view]; applyLayout();
   document.querySelectorAll(".rail [data-view]").forEach(b => b.toggleAttribute("aria-current", false) || (b.dataset.view === S.view && b.setAttribute("aria-current", "page")));
   $("title").textContent = v.title; $("subtitle").textContent = v.subtitle(); $("actions").innerHTML = v.actions; $("sideTitle").textContent = v.sideTitle;
   const items = v.list().filter(i => i.label.toLowerCase().includes(filter));
-  $("sideList").innerHTML = items.length ? items.map(i => `<li><button data-pick="${esc(i.id)}" ${i.cur ? 'aria-current="true"' : ""}><span>${esc(i.label)}</span><span class="muted">${esc(i.meta)}</span></button></li>`).join("") : `<li class="pad muted">Nothing matches.</li>`;
+  $("sideList").innerHTML = items.length ? items.map(i => `<li><button data-pick="${esc(i.id)}" ${i.cur ? 'aria-current="true"' : ""}><span>${esc(i.label)}</span><span class="muted">${esc(i.meta)}</span></button></li>`).join("") : `<li class="pad muted">${$("filter").value ? "Nothing matches." : "Nothing here yet."}</li>`;
   const t = v.tabs.includes(tab[S.view]) ? tab[S.view] : v.tabs[0];
   $("tabs").innerHTML = v.tabs.map(n => `<button role="tab" aria-selected="${n === t}" data-tab="${n}">${n}</button>`).join("");
   $("inspBody").innerHTML = v.inspector(t);
-  const tb = v.table(); $("bottom").hidden = !!v.noBottom; $("tableTitle").textContent = tb.title;
+  const tb = v.table(); $("bottom").hidden = !!v.noBottom; $("synth").hidden = !!v.noBottom; $("tableTitle").textContent = tb.title;
   $("tableWrap").innerHTML = tb.html ? `<table><thead><tr>${tb.cols.map(c => `<th>${c}</th>`).join("")}</tr></thead><tbody>${tb.html}</tbody></table>` : `<p class="pad muted">${tb.empty || ""}</p>`;
   drawChart();
 }

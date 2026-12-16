@@ -21,11 +21,11 @@
   /* Data series. Measured is ink, the model is one blue, the proposal is the warning brown. */
   --series-measured: var(--text);
   --series-model: var(--info);
-  --series-band: color-mix(in srgb, var(--info) 14%, transparent);
-  --series-reference: var(--edge-strong);
+  --series-band: color-mix(in srgb, var(--info) 22%, transparent);
+  --series-reference: var(--text-muted);
   --series-proposal: var(--warning);
   --series-proposal-fill: color-mix(in srgb, var(--warning) 16%, transparent);
 
   --z-drawer: 20; --z-palette: 40;
-  --bp-drawer: 1024px; /* below this the sidebar and inspector are drawers (media queries repeat the value) */
+  --bp-drawer: 1280px; /* below this the sidebar and inspector are drawers (media queries repeat the value) */
 }

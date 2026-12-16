@@ -18,3 +18,5 @@
 .palette ul { list-style: none; margin: 0; padding: var(--space-1); max-height: 50vh; overflow: auto; }
 .palette li { display: flex; justify-content: space-between; padding: 7px var(--space-3); border-radius: var(--radius-control); cursor: pointer; }
 .palette li[aria-selected="true"] { background: var(--hover); }
+.palette input:focus-visible { outline: none; border-bottom-color: var(--ink); }
+.list button[aria-current="true"] .muted { color: var(--text); }

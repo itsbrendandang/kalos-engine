@@ -15,10 +15,10 @@ input[type="range"] { width: 100%; accent-color: var(--ink); margin: 0; }
 .field { display: grid; grid-template-columns: 1fr auto; gap: 2px var(--space-2); align-items: baseline; margin-bottom: var(--space-3); }
 .field input[type="range"], .field select { grid-column: 1 / -1; }
 .check { display: flex; gap: var(--space-2); align-items: center; margin-bottom: var(--space-2); }
-.status { font: 500 12px/18px var(--font-sans); padding: 1px 7px; border-radius: var(--radius-small); display: inline-block; }
+.status { font: 500 12px/18px var(--font-sans); padding: 1px 7px; border-radius: var(--radius-small); display: inline-block; white-space: nowrap; flex: none; }
 .status.success { background: var(--success-bg); color: var(--success); }
 .status.warning { background: var(--warning-bg); color: var(--warning); }
 .status.neutral { background: var(--neutral-bg); color: var(--neutral); }
 .num[data-copy] { cursor: copy; border-radius: var(--radius-small); }
 .num[data-copy]:hover { background: var(--hover); }
-.live { color: var(--text-muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 32ch; }
+.live { color: var(--text-muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 32ch; min-width: 0; flex-shrink: 1; }

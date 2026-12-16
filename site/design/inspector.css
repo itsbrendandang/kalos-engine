@@ -9,4 +9,4 @@
 .group > .section { margin-bottom: var(--space-2); }
 .verdict { font-weight: 500; margin-bottom: var(--space-2); }
 .note { color: var(--text-muted); font-size: 12px; line-height: 18px; }
-pre.cmd { font: 11px/16px var(--font-mono); background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-control); padding: var(--space-2); overflow-x: auto; margin: var(--space-2) 0 0; white-space: pre-wrap; word-break: break-all; }
+pre.cmd { font: 11px/16px var(--font-mono); background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius-control); padding: var(--space-2); overflow-x: auto; margin: var(--space-2) 0 0; white-space: pre; font-variant-ligatures: none; }
