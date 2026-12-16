@@ -1,0 +1,1 @@
+{"planned": 70, "skipped": 0, "ok": 70, "failed": 0, "unavailable": 0, "unsupported": 0}

@@ -151,13 +151,12 @@ def _tables(tier: str, a: dict[str, Any]) -> str:
         e = a["per_problem"][p]
         L.append(f"| {p} | {e['dim']} | {e['n_init']} | {e['n_iter']} x q={e['q']} | {e['n_seeds']} |")
 
-    def grid(title: str, cell: Any) -> None:
+    def grid(title: str, cell: Any, bold: str | None = None) -> None:
         L.extend(["", f"**{title}**", "", "| problem | " + " | ".join(M) + " |", "|---|" + "---|" * len(M)])
         for p in P:
             ms = a["per_problem"][p]["methods"]
-            vals = {m: ms[m]["final_regret"]["median"] if "regret" in title else ms[m]["log_auc"]["median"]
-                    for m in M if m in ms}
-            best = min(vals.values()) if vals and ("median" in title) else None
+            vals = {m: ms[m][bold]["median"] for m in M if m in ms} if bold else {}
+            best = min(vals.values()) if vals else None
             cells = []
             for m in M:
                 if m not in ms:
@@ -168,12 +167,13 @@ def _tables(tier: str, a: dict[str, Any]) -> str:
             L.append(f"| {p} | " + " | ".join(cells) + " |")
 
     grid("Final simple regret: median [q25, q75] (bold = lowest median in the row)",
-         lambda s: f"{_g(s['final_regret']['median'])} [{_g(s['final_regret']['q25'])}, {_g(s['final_regret']['q75'])}]")
+         lambda s: f"{_g(s['final_regret']['median'])} [{_g(s['final_regret']['q25'])}, {_g(s['final_regret']['q75'])}]",
+         "final_regret")
     grid("Final simple regret: mean +/- sd",
          lambda s: f"{_g(s['final_regret']['mean'])} +/- {_g(s['final_regret']['std'])}")
     grid("Normalised AUC of log10 regret (mean log10 regret over the BO rounds): median [IQR width]"
          " (bold = lowest median)",
-         lambda s: f"{_g(s['log_auc']['median'])} [{_g(s['log_auc']['iqr'])}]")
+         lambda s: f"{_g(s['log_auc']['median'])} [{_g(s['log_auc']['iqr'])}]", "log_auc")
     grid(f"Evaluations to target (regret <= {a['target_fraction']} x initial-design regret): "
          "median over successful seeds / success probability",
          lambda s: f"{_g(s['evals_to_target_median_of_successes'])} / {s['success_prob']:.2f}")
