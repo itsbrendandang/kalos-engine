@@ -24,7 +24,6 @@ from kalos.optimization import (
     SearchSpace,
 )
 
-
 # The core's documented small acquisition budget (4 restarts, 64 raw samples), so the
 # categorical enumeration in this example finishes quickly. Unset it for the full budget.
 os.environ.setdefault("KALOS_FAST_ACQ", "1")
@@ -72,7 +71,7 @@ def main() -> None:
 
     for round_no in range(1, 3):
         rec = campaign.recommend(batch_size=8)
-        mask, violations = space.is_feasible(rec)
+        mask = space.is_feasible(rec).mask
         rec["yield"] = simulate(rec, rng)
         counts = campaign.add_observations(rec)
         info = campaign.last_recommendation_info
