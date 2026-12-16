@@ -4,6 +4,8 @@
 .btn.primary { background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
 .btn.primary:hover { background: color-mix(in srgb, var(--ink) 86%, var(--bg)); }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
+.btn[aria-pressed="true"] { background: var(--hover); border-color: var(--ink); }
+.btn[aria-pressed="false"] { color: var(--text-muted); }
 .icon-btn { width: 30px; height: 30px; display: grid; place-items: center; border: 0; background: none; color: var(--text-muted); border-radius: var(--radius-control); cursor: pointer; flex: none; }
 .icon-btn:hover { background: var(--hover); color: var(--text); }
 .icon-btn[aria-pressed="true"] { color: var(--text); }

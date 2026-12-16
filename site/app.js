@@ -1,6 +1,7 @@
 "use strict";
-/* Kalos demo workspace. Everything here is a small browser re-implementation on synthetic data;
-   it is not the Python engine. Looks come from design/*.css only. */
+/* Kalos demo workspace. Optimize and Digital twin are small browser re-implementations on synthetic data,
+   not the Python engine; Bioprocess twin draws output the Python engine saved in bioprocess-twin.json.
+   Looks come from design/*.css only. */
 
 const $ = id => document.getElementById(id);
 const REPO = "https://github.com/itsbrendandang/kalos-engine";
@@ -191,7 +192,88 @@ const TW = (() => {
     actions: `<button class="btn primary" data-act="calibrate" title="Run least-squares calibration (C)">Calibrate</button>`, chart, inspector, table, calibrate, get };
 })();
 
-/* ---------- 3. Benchmarks: figures the Pages build copied from benchmarks/results/ ---------- */
+/* ---------- 3. Bioprocess twin: the Python engine's own output for two synthetic requests (bioprocess-twin.json) ---------- */
+const BIO = (() => {
+  /* Nothing is fitted or predicted here. scripts/export_site_twin.py ran kalos.twins.service.bioprocess_twin_report
+     and saved its answer with the runs that were sent; this view only draws it. */
+  let data = null, failed = false, ds = 0, run = null, ch = "P";
+  fetch("bioprocess-twin.json").then(r => r.ok ? r.json() : Promise.reject()).then(d => { data = d; if (S.view === "bio") render(); }).catch(() => { failed = true; if (S.view === "bio") render(); });
+  const CH = { P: ["Product", "product_g_l", 2], X: ["Biomass", "biomass_g_l", 0], S: ["Substrate", "substrate_g_l", 1] };
+  const cur = () => data.datasets[ds], rep = () => cur().report;
+  const preds = () => rep().predictions.filter(p => p.status === "predicted");
+  const sel = () => preds().find(p => p.label === run) || preds()[0] || null;
+  const vessel = k => k ? data.vessel_labels[k] || k : "not stated";
+  const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
+  const pct = v => Number.isFinite(v) ? `<span class="num" data-copy="${v}" title="Click to copy ${v}">${Math.round(v * 100)}%</span>` : "—";
+  const level = () => Math.round(rep().model.level * 100);
+  const waiting = () => `<div class="empty">${failed ? `<strong>The twin data did not load</strong><span>bioprocess-twin.json is missing from this build.</span>` : "<span>Loading the engine's output…</span>"}</div>`;
+  function ticks(lo, hi, n) { const raw = (hi - lo) / n, mag = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 5, 10].find(m => m * mag >= raw) * mag, out = []; for (let v = Math.ceil(lo / step) * step; v <= hi + step * 1e-9; v += step) out.push(Math.abs(v) < step * 1e-9 ? 0 : v); return { out, dec: Math.max(0, -Math.floor(Math.log10(step))) }; }
+
+  function chart(el) {
+    if (!data) return waiting();
+    const p = sel(); if (!p) return `<div class="empty"><strong>No proposed run was predicted</strong><span>${esc(rep().twin.reason || "")}</span></div>`;
+    const [name, key, j] = CH[ch], runs = cur().request.runs, W = el.clientWidth, H = plotH(el), m = { l: 52, r: 10, t: 24, b: 36 }, pw = W - m.l - m.r, ph = H - m.t - m.b;
+    if (pw < 80 || ph < 60) return "";
+    const col = a => a.map(r => r[j]), med = col(p.median), lo = col(p.lower), hi = col(p.upper);
+    const all = [...lo, ...hi, ...runs.flatMap(r => r[key])].filter(Number.isFinite), tMax = Math.max(p.t.at(-1), ...runs.map(r => r.t_h.at(-1)));
+    const yt = ticks(Math.min(0, ...all), Math.max(...all), 5), y0 = Math.min(yt.out[0], ...all), y1 = Math.max(yt.out.at(-1), ...all), xt = ticks(0, tMax, 6);
+    const sx = t => m.l + t / tMax * pw, sy = v => m.t + (y1 - v) / (y1 - y0) * ph, line = a => a.map((v, i) => (i ? "L" : "M") + sx(p.t[i]).toFixed(1) + " " + sy(v).toFixed(1)).join("");
+    let g = "";
+    for (const t of yt.out) g += `<line class="grid" x1="${m.l}" x2="${m.l + pw}" y1="${sy(t)}" y2="${sy(t)}"/><text x="${m.l - 6}" y="${sy(t) + 4}" text-anchor="end">${t.toFixed(yt.dec)}</text>`;
+    for (const t of xt.out) g += `<line class="axis" x1="${sx(t)}" x2="${sx(t)}" y1="${m.t + ph}" y2="${m.t + ph + 4}"/><text x="${sx(t)}" y="${m.t + ph + 16}" text-anchor="middle">${t.toFixed(xt.dec)}</text>`;
+    g += `<path class="axis" d="M${m.l} ${m.t}V${m.t + ph}H${m.l + pw}"/><text class="title" x="${m.l + 6}" y="${m.t - 8}">Predicted ${name.toLowerCase()} · ${esc(p.label)}</text>`;
+    g += `<text class="lab" x="${m.l + pw / 2}" y="${H - 4}" text-anchor="middle">t (h)</text><text class="lab" transform="translate(11 ${m.t + ph / 2}) rotate(-90)" text-anchor="middle">${name.toLowerCase()} (g/L)</text>`;
+    g += `<path class="band" d="${line(hi)}${lo.map((v, i) => { const q = lo.length - 1 - i; return "L" + sx(p.t[q]).toFixed(1) + " " + sy(lo[q]).toFixed(1); }).join("")}Z"/>`;
+    runs.forEach(r => r.t_h.forEach((t, i) => { g += `<circle class="pt s" cx="${sx(t).toFixed(1)}" cy="${sy(r[key][i]).toFixed(1)}" r="1.8"><title>${esc(r.label)}  t = ${t} h  ${r[key][i]} g/L</title></circle>`; }));
+    g += `<path class="model" d="${line(med)}"/>`;
+    return `<div class="legend"><span><i class="pt"></i>fitted runs (synthetic)</span><span><i></i>predicted median</span><span><i class="band"></i>${level()}% model band</span></div><svg role="img" aria-label="Fitted runs and the predicted ${name.toLowerCase()} of the proposed run ${esc(p.label)} against time">${g}</svg>`;
+  }
+
+  const heldOut = rows => `<dl class="kv">${rows.map(r => `<dt>${esc(r.run)}</dt><dd>${r.status === "predicted" ? `${num(r.final_product_observed)} / ${num(r.final_product_predicted)} · ${r.final_product_in_band ? "inside" : "outside"}` : "not judged"}</dd>`).join("")}</dl><p class="note">Final product in g/L: in the run / predicted without it, and whether the run's value is inside the band.</p>`;
+  function inspector(t) {
+    if (t === "About") return about();
+    if (t === "View") return viewTab("");
+    if (!data) return `<p class="muted">${failed ? "The twin data did not load." : "Loading."}</p>`;
+    const r = rep(), tw = r.twin;
+    if (t === "Checks") {
+      const v = r.validation, c = r.scale_up_check, poss = r.progression.scale_up_check;
+      return `<div class="group"><div class="section">Each run held out in turn</div>${v && v.status === "measured" ? `<p>${pct(v.band_hit_rate)} of the held-out values (three quantities at <span class="num">${v.n_points}</span> time points, over <span class="num">${v.n_runs}</span> runs) fell inside the ${level()}% model band.</p>${heldOut(v.per_run)}` : `<p>${esc(v ? v.reason : "Not run.")}</p>`}</div>
+        <div class="group"><div class="section">From one vessel to the next</div>${c && c.status === "measured" ? `<p>${pct(c.band_hit_rate)} of the held-out values (<span class="num">${c.n_points}</span> time points, over <span class="num">${c.n_runs_held_out}</span> ${esc(vessel(c.held_out_vessel))} runs) fell inside the band. The fit used <span class="num">${c.n_runs_fitted}</span> runs from: ${esc(c.fitted_vessels.map(vessel).join(", "))}.</p>${heldOut(c.per_run)}
+          <p class="note" style="margin-top:6px">The runs in the latest vessel were predicted from the earlier vessels only. These runs were simulated with the same kinetics in both vessels, so a low rate here is the band being too narrow after a small fit, not a scale effect.</p>`
+          : `<span class="status neutral">Not judged</span><p style="margin-top:8px">${esc(cap((c && c.reason) || poss.reason))}.</p><p class="note">To fix: ${esc((c && c.fix) || poss.fix)}.</p>`}</div>
+        <div class="group"><p class="note">With this few runs both rates are rough, and they say nothing about conditions unlike these runs. Everything here is simulated.</p></div>`;
+    }
+    const p = sel(); if (!p) return `<div class="group"><p class="verdict">The engine did not predict the proposed runs.</p><p>${esc(tw.reason || "")}</p><p class="note">To fix: ${esc(tw.fix || "")}</p></div>`;
+    const out = p.extrapolation.length > 0, fin = k => { const f = p.final[k]; return `<dd>${num(f.central)} <span class="muted">[${num(f.lower)}, ${num(f.upper)}]</span></dd>`; };
+    return `<div class="group"><p class="verdict">${esc(p.label)}</p><span class="status ${out ? "warning" : "neutral"}">${out ? "Outside what was fitted" : "Inside the fitted range"}</span>
+        ${out ? p.extrapolation.map(n => `<p class="note" style="margin-top:6px">${esc(cap(n))}.</p>`).join("") : ""}</div>
+      <div class="group"><div class="section">Predicted at the end of the run · ${level()}% model band in brackets</div><dl class="kv"><dt>Vessel</dt><dd>${esc(vessel(p.vessel))}</dd>
+        <dt>Product (g/L)</dt>${fin("P")}<dt>Biomass (g/L)</dt>${fin("X")}<dt>Substrate (g/L)</dt>${fin("S")}<dt>Volume (L)</dt><dd>${num(p.final_volume_l)}</dd></dl>
+        <p class="note">Predicted, not measured. The vessel does not change these numbers: the model has no term for oxygen supply or mixing. The band covers parameter uncertainty and measurement noise only; its measured hit rate is under Checks.</p></div>
+      <div class="group"><div class="section">Fit</div><dl class="kv"><dt>Runs fitted</dt><dd class="num">${r.runs.length}</dd><dt>Data</dt><dd>simulated</dd><dt>Parameters</dt><dd>${esc(tw.identifiability || "—")}</dd><dt>Fit error (normalised RMSE)</dt><dd>${num(tw.fit_nrmse)}</dd><dt>Feed concentration (g/L)</dt><dd class="num">${r.model.s_feed_g_l}</dd>
+        ${Object.entries(tw.parameters || {}).map(([k, q]) => `<dt class="mono">${esc(k)}</dt><dd>${num(q.estimate)} <span class="muted">[${num(q.ci_lower)}, ${num(q.ci_upper)}]</span></dd>`).join("")}</dl>
+        <p class="note">Computed by the Python engine and saved with this page; nothing is refitted in the browser.</p></div>`;
+  }
+  function standing(s) { if (!s.modelled) return ["Not modelled: no clinical claim", ""]; if (s.n_runs > 0) return ["Fitted", ""]; return s.proposed.length ? ["No fitted run here", "warning"] : ["No runs", ""]; }
+  function table() {
+    if (!data) return { title: "Vessel progression", cols: [], html: "", csv: [], empty: failed ? "The twin data did not load." : "Loading." };
+    const st = rep().progression.stages, vol = s => s.v0_l_min == null ? null : s.v0_l_min === s.v0_l_max ? [s.v0_l_min] : [s.v0_l_min, s.v0_l_max];
+    return { title: `Vessel progression · earliest stage first · ${st.length} stages`, cols: ["step", ["stage", "l"], "runs fitted", "starting volume (L)", "proposed runs", ["what the twin has", "l"], ["proposed run names", "l"]],
+      csv: st.map((s, i) => [i + 1, cap(s.label), s.modelled ? s.n_runs : "", (vol(s) || []).join(" to "), s.modelled ? s.proposed.length : "", standing(s)[0], s.proposed.join("; ")]),
+      html: st.map((s, i) => { const [word, tone] = standing(s), v = vol(s);
+        return `<tr><td class="num">${i + 1}</td><td class="l">${esc(cap(s.label))}</td><td class="num">${s.modelled ? s.n_runs : "n/a"}</td><td>${v ? v.map(num).join(" to ") : `<span class="num muted">n/a</span>`}</td><td class="num">${s.modelled ? s.proposed.length : "n/a"}</td><td class="l">${tone ? `<span class="status ${tone}">${word}</span>` : `<span class="${s.n_runs > 0 ? "" : "muted"}">${word}</span>`}</td><td class="l muted">${esc(s.proposed.join("; "))}</td></tr>`; }).join("") };
+  }
+  return { tabs: ["Prediction", "Checks", "View", "About"], title: "Bioprocess twin", sideTitle: "Runs", chart, inspector, table, minBottom: 252, // all six stages visible without scrolling
+    subtitle: () => data ? `${cur().label} · fed-batch model fitted to ${rep().runs.length} runs · output of the Python engine` : failed ? "data not loaded" : "loading",
+    list: () => !data ? [] : [{ head: "Fitted runs" }, ...data.datasets.map((d, i) => ({ id: "d:" + i, label: d.label, meta: `${d.report.runs.length} runs`, cur: i === ds })),
+      { head: "Proposed runs" }, ...preds().map(p => ({ id: "r:" + p.label, label: p.label, meta: `${p.final.P.central.toFixed(1)} g/L`, cur: p === sel() }))],
+    pick: id => { if (id.startsWith("d:")) { ds = +id.slice(2); run = null; } else run = id.slice(2); },
+    get actions() { if (innerWidth < 760) return `<select id="bioCh" aria-label="Quantity" style="width:auto">${Object.entries(CH).map(([k, v]) => `<option value="${k}" ${k === ch ? "selected" : ""}>${v[0]}</option>`).join("")}</select>`;
+      return Object.entries(CH).map(([k, v]) => `<button class="btn" data-act="bioCh" data-ch="${k}" aria-pressed="${k === ch}">${v[0]}</button>`).join(""); },
+    setCh: k => { ch = k; } };
+})();
+
+/* ---------- 4. Benchmarks: figures the Pages build copied from benchmarks/results/ ---------- */
 const BM = (() => {
   let figs = null, cur = null;
   fetch("figures.json").then(r => r.ok ? r.json() : []).then(l => { figs = Array.isArray(l) ? l : []; cur = figs[0] || null; if (S.view === "bench") render(); }).catch(() => { figs = []; if (S.view === "bench") render(); });
@@ -207,41 +289,42 @@ const BM = (() => {
 })();
 
 let legH = 20; const plotH = el => el.clientHeight - legH; // the legend sits above the plot, in flow; drawChart measures it
-const VIEWS = { optimize: BO, twin: TW, bench: BM };
+const VIEWS = { optimize: BO, twin: TW, bio: BIO, bench: BM };
 const viewTab = extra => `<div class="group"><div class="section">Display</div>${extra}<div class="field"><label for="prec">Decimal places</label><span></span><select id="prec">${[2, 3, 4, 5, 6].map(n => `<option ${n === S.precision ? "selected" : ""}>${n}</option>`).join("")}</select></div>
   <p class="note">Click any number to copy it at full precision.</p></div>
-  <div class="group"><div class="section">Shortcuts</div><dl class="kv"><dt>Command palette</dt><dd><kbd>Ctrl/⌘ K</kbd></dd><dt>Measure proposal</dt><dd><kbd>N</kbd></dd><dt>Calibrate</dt><dd><kbd>C</kbd></dd><dt>Sidebar, inspector, history</dt><dd><kbd>[</kbd> <kbd>]</kbd> <kbd>\\</kbd></dd><dt>Workspaces</dt><dd><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dd></dl></div>`;
-const about = () => `<div class="group"><p>This page is a static demonstration. Both workspaces are small JavaScript re-implementations that run in your browser on synthetic data. They are not the Python engine, and nothing here was measured on physical hardware.</p></div>
+  <div class="group"><div class="section">Shortcuts</div><dl class="kv"><dt>Command palette</dt><dd><kbd>Ctrl/⌘ K</kbd></dd><dt>Measure proposal</dt><dd><kbd>N</kbd></dd><dt>Calibrate</dt><dd><kbd>C</kbd></dd><dt>Sidebar, inspector, history</dt><dd><kbd>[</kbd> <kbd>]</kbd> <kbd>\\</kbd></dd><dt>Workspaces</dt><dd><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></dd></dl></div>`;
+const about = () => `<div class="group"><p>This page is a static demonstration on synthetic data. Optimize and Digital twin are small JavaScript re-implementations that run in your browser; they are not the Python engine. Bioprocess twin shows output the Python engine computed for two simulated requests and saved with this page (<a href="${REPO}/blob/feat/kalos-2.0/scripts/export_site_twin.py">export_site_twin.py</a>); nothing is refitted in the browser. Nothing here was measured in a lab or on physical hardware.</p></div>
   <div class="group"><div class="section">The real thing</div><p><a href="${REPO}">kalos-engine</a>: the optimization, reliability and digital-twin code, with benchmarks.</p><p><a href="https://github.com/itsbrendandang/kalos-web">kalos-web</a>: the scientist-facing workbench (a server application, not hosted here).</p></div>
   <div class="group"><div class="section">Python API</div><pre class="cmd">from kalos.optimization import Campaign, SearchSpace, Objective\n\nspace = SearchSpace(continuous={"damping": (0.1, 2.0), "stiffness": (1.0, 20.0)})\ncampaign = Campaign(search_space=space, objective=Objective.minimize("trajectory_error"), strategy="auto", seed=42)\ncampaign.add_observations(data)\nrecommendations = campaign.recommend(batch_size=4)\nreport = campaign.evaluate()</pre></div>`;
 
 /* ---------- shell ---------- */
 let sayTimer; function say(msg) { $("live").textContent = msg; clearTimeout(sayTimer); sayTimer = setTimeout(() => { $("live").textContent = ""; }, 4000); }
 function applyLayout() { const a = $("app"); a.dataset.side = S.side; a.dataset.insp = S.insp; a.dataset.bottom = S.bottom;
-  a.style.setProperty("--side-w", S.side === "off" ? "0px" : S.sideW + "px"); a.style.setProperty("--insp-w", S.insp === "off" ? "0px" : S.inspW + "px"); a.style.setProperty("--bottom-h", S.bottomH + "px"); }
+  a.style.setProperty("--side-w", S.side === "off" ? "0px" : S.sideW + "px"); a.style.setProperty("--insp-w", S.insp === "off" ? "0px" : S.inspW + "px"); a.style.setProperty("--bottom-h", Math.max(S.bottomH, VIEWS[S.view].minBottom || 0) + "px"); }
 function drawChart() { const v = VIEWS[S.view], w = $("work"); w.innerHTML = `<div class="chart" id="chart"></div>`; const c = $("chart"); legH = 20; c.innerHTML = v.chart(c); const lg = c.querySelector(".legend"), h = lg ? lg.offsetHeight : 0; if (h !== legH) { legH = h; c.innerHTML = v.chart(c); } }
 function render() {
   const v = VIEWS[S.view]; applyLayout();
   document.querySelectorAll(".rail [data-view]").forEach(b => b.toggleAttribute("aria-current", false) || (b.dataset.view === S.view && b.setAttribute("aria-current", "page")));
   $("title").textContent = v.title; $("subtitle").textContent = v.subtitle(); $("actions").innerHTML = v.actions; $("sideTitle").textContent = v.sideTitle;
-  const items = v.list().filter(i => i.label.toLowerCase().includes(filter));
-  $("sideList").innerHTML = items.length ? items.map(i => `<li><button data-pick="${esc(i.id)}" ${i.cur ? 'aria-current="true"' : ""}><span>${esc(i.label)}</span><span class="muted">${esc(i.meta)}</span></button></li>`).join("") : `<li class="pad muted">${$("filter").value ? "Nothing matches." : "Nothing here yet."}</li>`;
+  const items = v.list().filter(i => i.head || i.label.toLowerCase().includes(filter));
+  $("sideList").innerHTML = items.some(i => !i.head) ? items.map(i => i.head ? `<li class="section head">${esc(i.head)}</li>` : `<li><button data-pick="${esc(i.id)}" ${i.cur ? 'aria-current="true"' : ""}><span>${esc(i.label)}</span><span class="muted">${esc(i.meta)}</span></button></li>`).join("") : `<li class="pad muted">${$("filter").value ? "Nothing matches." : "Nothing here yet."}</li>`;
   const t = v.tabs.includes(tab[S.view]) ? tab[S.view] : v.tabs[0];
   $("tabs").innerHTML = v.tabs.map(n => `<button role="tab" aria-selected="${n === t}" data-tab="${n}">${n}</button>`).join("");
   $("inspBody").innerHTML = v.inspector(t);
   const tb = v.table(); $("bottom").hidden = !!v.noBottom; $("synth").hidden = !!v.noBottom; $("tableTitle").textContent = tb.title;
-  $("tableWrap").innerHTML = tb.html ? `<table><thead><tr>${tb.cols.map(c => `<th>${c}</th>`).join("")}</tr></thead><tbody>${tb.html}</tbody></table>` : `<p class="pad muted">${tb.empty || ""}</p>`;
+  $("tableWrap").innerHTML = tb.html ? `<table><thead><tr>${tb.cols.map(c => Array.isArray(c) ? `<th class="${c[1]}">${c[0]}</th>` : `<th>${c}</th>`).join("")}</tr></thead><tbody>${tb.html}</tbody></table>` : `<p class="pad muted">${tb.empty || ""}</p>`;
   drawChart();
 }
 function setHot(i) { if (hot === i) return; hot = i; if (S.view !== "optimize") return; drawChart(); document.querySelectorAll("#tableWrap tr[data-i]").forEach(r => r.classList.toggle("hot", +r.dataset.i === hot)); }
 function setTheme(t) { S.theme = t; save(); document.documentElement.classList.toggle("dark", t === "dark" || (t === "system" && matchMedia("(prefers-color-scheme: dark)").matches)); say(`Theme: ${t}`); }
 function downloadCsv() { const tb = VIEWS[S.view].table(); if (!tb.csv.length) { say("Nothing to download yet"); return; }
-  const blob = new Blob([[tb.cols.join(","), ...tb.csv.map(r => r.join(","))].join("\n")], { type: "text/csv" }), a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `kalos-demo-${S.view}.csv`; a.click(); URL.revokeObjectURL(a.href); say("CSV downloaded"); }
+  const cell = v => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v; // labels can contain commas
+  const blob = new Blob([[tb.cols.map(c => Array.isArray(c) ? c[0] : c).join(","), ...tb.csv.map(r => r.map(cell).join(","))].join("\n")], { type: "text/csv" }), a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `kalos-demo-${S.view}.csv`; a.click(); URL.revokeObjectURL(a.href); say("CSV downloaded"); }
 const toggle = k => { S[k] = S[k] === "off" ? "on" : "off"; if (narrow() && S[k] === "on") S[k === "side" ? "insp" : "side"] = k === "bottom" ? S[k === "side" ? "insp" : "side"] : "off"; if (!narrow()) save(); render(); };
 const go = v => { S.view = v; hot = null; filter = ""; $("filter").value = ""; save(); render(); };
 
 const COMMANDS = [
-  ["Go to Optimize", "1", () => go("optimize")], ["Go to Digital twin", "2", () => go("twin")], ["Go to Benchmarks", "3", () => go("bench")],
+  ["Go to Optimize", "1", () => go("optimize")], ["Go to Digital twin", "2", () => go("twin")], ["Go to Bioprocess twin", "3", () => go("bio")], ["Go to Benchmarks", "4", () => go("bench")],
   ["Measure proposal", "N", () => { go("optimize"); BO.measure(1); }], ["Run 10 proposals", "", () => { go("optimize"); BO.measure(10); }], ["Calibrate oscillator", "C", () => { go("twin"); TW.calibrate(); }],
   ["Toggle sidebar", "[", () => toggle("side")], ["Toggle inspector", "]", () => toggle("insp")], ["Toggle history panel", "\\", () => toggle("bottom")],
   ["Download history as CSV", "", downloadCsv], ["Theme: light", "", () => setTheme("light")], ["Theme: dark", "", () => setTheme("dark")], ["Theme: follow system", "", () => setTheme("system")],
@@ -263,6 +346,7 @@ document.addEventListener("click", e => {
     case "measure": return BO.measure(1); case "run10": return BO.measure(10); case "calibrate": return TW.calibrate();
     case "resetProblem": BO.reset(); say("Function restarted"); return render();
     case "reveal": TW.get().revealed = true; return render();
+    case "bioCh": BIO.setCh(el.dataset.ch); return render();
     case "iter": { const s = TW.get(), l = s.log[+el.dataset.j]; s.c = l.c; s.k = l.k; say(`Loaded step ${l.start}.${l.iter}`); return render(); }
     case "side": case "insp": case "bottom": return toggle(el.dataset.act);
     case "closeDrawers": S.side = "off"; S.insp = "off"; return render();
@@ -274,6 +358,7 @@ document.addEventListener("input", e => { const t = e.target;
   if (t.id === "filter") { filter = t.value.toLowerCase(); render(); t.focus(); }
   else if (t.id === "noise") { BO.reset(+t.value); render(); $("noise").focus(); }
   else if (t.id === "twC" || t.id === "twK") { const s = TW.get(); s[t.id === "twC" ? "c" : "k"] = +t.value; t.previousElementSibling.textContent = (+t.value).toFixed(t.id === "twC" ? 3 : 2); drawChart(); $("tableWrap").scrollTop = 0; }
+  else if (t.id === "bioCh") { BIO.setCh(t.value); render(); }
   else if (t.id === "prec") { S.precision = +t.value; save(); render(); }
   else if (t.id === "truth") { S.truth = t.checked; save(); render(); }
   else if (t.id === "paletteInput") { palSel = 0; drawPalette(); } });
@@ -283,7 +368,7 @@ document.addEventListener("keydown", e => {
   if (!$("palette").hidden) { if (e.key === "Escape") openPalette(false); else if (e.key === "ArrowDown") { palSel = Math.min(palSel + 1, palItems.length - 1); drawPalette(); e.preventDefault(); } else if (e.key === "ArrowUp") { palSel = Math.max(palSel - 1, 0); drawPalette(); e.preventDefault(); } else if (e.key === "Enter") runCmd(palSel); return; }
   if (e.target.matches("input, select, textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key.toLowerCase();
-  if (k === "1") go("optimize"); else if (k === "2") go("twin"); else if (k === "3") go("bench");
+  if (k === "1") go("optimize"); else if (k === "2") go("twin"); else if (k === "3") go("bio"); else if (k === "4") go("bench");
   else if (k === "n" && S.view === "optimize") BO.measure(1); else if (k === "c" && S.view === "twin") TW.calibrate();
   else if (k === "[") toggle("side"); else if (k === "]") toggle("insp"); else if (k === "\\") toggle("bottom"); else if (k === "escape" && narrow()) { S.side = "off"; S.insp = "off"; render(); }
 });

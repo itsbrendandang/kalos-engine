@@ -4,6 +4,13 @@ Newest first.
 
 ## Unreleased
 
+### Added - Bioprocess twin workspace in the demo site
+
+`site/` gains a fourth workspace that draws the engine's own output for two synthetic requests
+(`site/bioprocess-twin.json`, written by `scripts/export_site_twin.py`): the predicted time course of
+each proposed run with its band, the vessel progression table from 6-well plate to Phase 1 clinical
+trial, and both held-out checks. Nothing is refitted in the browser, and the page says so.
+
 ### Added - vessel type and plate-to-clinic progression for the bioprocess twin
 
 `kalos/twins/vessels.py` defines the ordered stages (6-well plate, shake flask, bench, pilot and
