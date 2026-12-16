@@ -1,0 +1,49 @@
+name: Demo site (GitHub Pages)
+
+# Publishes the static demo in site/ to https://itsbrendandang.github.io/kalos-engine/.
+# The build only copies files: the page itself, plus every benchmark figure the
+# suite has committed under benchmarks/results/ (listed in figures.json).
+on:
+  push:
+    branches: [main, feat/kalos-2.0]
+    paths:
+      - "site/**"
+      - "benchmarks/results/kalos2/**"
+      - "benchmarks/results/twins/**"
+      - ".github/workflows/pages.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Assemble the site
+        run: |
+          mkdir -p _site/figures
+          cp -R site/. _site/
+          find benchmarks/results/kalos2 benchmarks/results/twins -name '*.png' 2>/dev/null | sort | while read -r f; do
+            cp "$f" "_site/figures/$(echo "${f#benchmarks/results/}" | tr '/' '_')"
+          done
+          (cd _site && ls figures | sort | python3 -c 'import json,sys; print(json.dumps(["figures/"+l.strip() for l in sys.stdin if l.strip()]))' > figures.json)
+          touch _site/.nojekyll
+          cat _site/figures.json
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v4
