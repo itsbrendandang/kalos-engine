@@ -197,7 +197,7 @@ class Forbidden(Constraint):
         if self.predicate is not None:
             out = np.zeros(len(df), dtype=bool)
             for i, rec in enumerate(df.to_dict("records")):
-            row = {str(k): v for k, v in rec.items()}
+                row = {str(k): v for k, v in rec.items()}
                 try:
                     out[i] = bool(self.predicate(row))
                 except Exception as exc:
