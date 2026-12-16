@@ -42,7 +42,9 @@ def _state_to_json(model: Any) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for key, value in model.state_dict().items():
         t = value.detach().cpu()
-        out[key] = {"shape": list(t.shape), "dtype": str(t.dtype).replace("torch.", ""), "data": t.reshape(-1).tolist()}
+        # Constraint bounds can be +/-inf, which JSON cannot carry: write those as strings.
+        data = [v if not isinstance(v, float) or math.isfinite(v) else repr(v) for v in t.reshape(-1).tolist()]
+        out[key] = {"shape": list(t.shape), "dtype": str(t.dtype).replace("torch.", ""), "data": data}
     return out
 
 
@@ -51,11 +53,13 @@ def _load_state(model: Any, state: dict[str, Any]) -> None:
 
     try:
         tensors = {
-            k: torch.tensor(v["data"], dtype=getattr(torch, v["dtype"])).reshape(v["shape"])
+            k: torch.tensor(
+                [float(x) if isinstance(x, str) else x for x in v["data"]], dtype=getattr(torch, v["dtype"])
+            ).reshape(v["shape"])
             for k, v in state.items()
         }
         model.load_state_dict(tensors, strict=True)
-    except (KeyError, RuntimeError, AttributeError, TypeError) as exc:
+    except (KeyError, RuntimeError, AttributeError, TypeError, ValueError) as exc:
         raise SerializationError(f"stored GP hyperparameters do not match the rebuilt model: {exc}") from exc
 
 
@@ -237,7 +241,13 @@ class KernelGP(_TorchGP):
 
     def _covar(self, d: int) -> Any:
         from gpytorch.constraints import GreaterThan
-        from gpytorch.kernels import AdditiveKernel, MaternKernel, RBFKernel, RQKernel, ScaleKernel
+        from gpytorch.kernels import (
+            AdditiveKernel,
+            MaternKernel,
+            RBFKernel,
+            RQKernel,
+            ScaleKernel,
+        )
         from gpytorch.priors import LogNormalPrior
 
         def ls_kwargs(dims: int) -> dict[str, Any]:
@@ -266,7 +276,11 @@ class KernelGP(_TorchGP):
     def _build(self) -> Any:
         import torch
         from botorch.models import SingleTaskGP
-        from botorch.models.transforms.input import ChainedInputTransform, Normalize, Warp
+        from botorch.models.transforms.input import (
+            ChainedInputTransform,
+            Normalize,
+            Warp,
+        )
         from botorch.models.transforms.outcome import Standardize
         from gpytorch.priors import LogNormalPrior
 
@@ -314,7 +328,8 @@ class KernelGP(_TorchGP):
         if not self.warp:
             return
         _, _, box = self._require_fit()
-        if (X < box[0]).any() or (X > box[1]).any():
+        lo, hi = box[0], box[1]
+        if np.any(np.less(X, lo)) or np.any(np.greater(X, hi)):
             raise CapabilityError(
                 "a warped KernelGP cannot predict outside its fit bounds (the Kumaraswamy "
                 "warp is only defined on the unit box); pass wider bounds at fit time or use warp=False"

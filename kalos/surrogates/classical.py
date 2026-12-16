@@ -4,6 +4,8 @@ Tree ensembles report the SPREAD between ensemble members as `std`. That is a
 heuristic disagreement measure, declared as `uncertainty_kind="ensemble_spread"`: it
 is not a posterior, it contains no observation-noise term, and it collapses to zero
 wherever all members agree (e.g. far outside the data, where trees predict a constant).
+Inputs are scaled to the unit box before fitting because scikit-learn trees store
+features as float32, which would otherwise lose resolution on columns of very large scale.
 
 `serialize` stores the training data, configuration and seed; `load` refits. The fit is
 deterministic (fixed seed, single thread), and `load` verifies the stored prediction
@@ -53,12 +55,12 @@ class _ForestBase(SurrogateModel):
         self._est = cls(
             n_estimators=self.n_estimators, min_samples_leaf=self.min_samples_leaf,
             random_state=self.seed, n_jobs=1,
-        ).fit(X, y)
+        ).fit(self._scaled(X), y)
 
     def _predict(self, X: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         if self._est is None:
             raise SurrogateFitError(f"{type(self).__name__} is not fitted")
-        per_tree = np.stack([t.predict(X) for t in self._est.estimators_])
+        per_tree = np.stack([t.predict(self._scaled(X)) for t in self._est.estimators_])
         return per_tree.mean(axis=0), per_tree.std(axis=0)
 
 
@@ -121,18 +123,19 @@ class GradientBoostingSurrogate(SurrogateModel):
         from sklearn.ensemble import GradientBoostingRegressor
 
         X, y, _ = self._require_fit()
+        Z = self._scaled(X)
         self._members = [
             GradientBoostingRegressor(
                 n_estimators=self.n_estimators, learning_rate=self.learning_rate,
                 max_depth=self.max_depth, subsample=self.subsample, random_state=self.seed + m,
-            ).fit(X, y)
+            ).fit(Z, y)
             for m in range(self.n_members)
         ]
 
     def _predict(self, X: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         if not self._members:
             raise SurrogateFitError("GradientBoostingSurrogate is not fitted")
-        preds = np.stack([m.predict(X) for m in self._members])
+        preds = np.stack([m.predict(self._scaled(X)) for m in self._members])
         return preds.mean(axis=0), preds.std(axis=0)
 
 
@@ -169,6 +172,7 @@ class BayesianLinearSurrogate(SurrogateModel):
         self.quadratic = bool(quadratic)
         self._est: Any = None
         self._const: float | None = None
+        self._y_mean, self._y_std = 0.0, 1.0
 
     def _config(self) -> dict[str, Any]:
         return {"quadratic": self.quadratic}
@@ -188,8 +192,15 @@ class BayesianLinearSurrogate(SurrogateModel):
         if np.ptp(y) == 0.0:
             self._const = float(y[0])
             return
-        self._est = BayesianRidge(fit_intercept=True, compute_score=False).fit(self._features(X), y)
-        self.fit_info.update(noise_variance=float(1.0 / self._est.alpha_), weight_precision=float(self._est.lambda_))
+        # Evidence maximisation starts from lambda = 1, which is only a sensible prior
+        # scale when the target is O(1): fit on the standardized target and map back.
+        self._y_mean, self._y_std = float(np.mean(y)), float(np.std(y))
+        self._est = BayesianRidge(fit_intercept=True, compute_score=False).fit(
+            self._features(X), (y - self._y_mean) / self._y_std
+        )
+        self.fit_info.update(
+            noise_variance=float(self._y_std**2 / self._est.alpha_), weight_precision=float(self._est.lambda_)
+        )
 
     def _centred(self, X: np.ndarray) -> np.ndarray:
         return self._features(X) - self._est.X_offset_
@@ -200,7 +211,7 @@ class BayesianLinearSurrogate(SurrogateModel):
         if self._est is None:
             raise SurrogateFitError("BayesianLinearSurrogate is not fitted")
         mean, std = self._est.predict(self._features(X), return_std=True)
-        return np.asarray(mean, float), np.asarray(std, float)
+        return self._y_mean + self._y_std * np.asarray(mean, float), self._y_std * np.asarray(std, float)
 
     def latent(self, X: Any) -> tuple[np.ndarray, np.ndarray]:
         """`(mean, std)` of the latent linear function (weight uncertainty only)."""
@@ -212,7 +223,8 @@ class BayesianLinearSurrogate(SurrogateModel):
         if self._const is not None:
             return mean, np.zeros(Xa.shape[0])
         phi = self._centred(Xa)
-        return mean, np.sqrt(np.maximum(np.einsum("ij,jk,ik->i", phi, self._est.sigma_, phi), 0.0))
+        var = np.einsum("ij,jk,ik->i", phi, self._est.sigma_, phi)
+        return mean, self._y_std * np.sqrt(np.maximum(var, 0.0))
 
     def _sample(self, X: np.ndarray, n_samples: int, rng: np.random.Generator) -> np.ndarray:
         """`f = mean + phi_c(x)^T (w - m)`, `w ~ N(m, S)`: exact joint samples of the
@@ -223,7 +235,7 @@ class BayesianLinearSurrogate(SurrogateModel):
         w, v = np.linalg.eigh(self._est.sigma_)
         factor = v * np.sqrt(np.clip(w, 0.0, None))
         dw = rng.standard_normal((n_samples, factor.shape[1])) @ factor.T
-        return mean + dw @ self._centred(X).T
+        return mean + self._y_std * (dw @ self._centred(X).T)
 
 
 __all__ = [

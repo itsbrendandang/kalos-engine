@@ -20,7 +20,12 @@ from kalos.surrogates.base import (
     SurrogateModel,
     regression_metrics,
 )
-from kalos.surrogates.registry import available_surrogates, get_surrogate, load_surrogate, surrogate_class
+from kalos.surrogates.registry import (
+    available_surrogates,
+    get_surrogate,
+    load_surrogate,
+    surrogate_class,
+)
 
 _LAZY = {
     "GPSurrogate": "kalos.surrogates.gp",
