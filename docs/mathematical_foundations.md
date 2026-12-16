@@ -355,15 +355,103 @@ print(q_from_residuals(list(range(1,21)), 0.1), normalized_conformal_quantile(li
 
 ## Surrogate zoo (kalos.surrogates)
 
-Filled in by the lead from the implementation.
+Source: `kalos/surrogates/{base,gp,classical,selection}.py`; measured comparison in `docs/surrogates.md`.
+
+Every model returns a `Prediction` with `mean`, predictive `std`, and a central interval
+`mean ± z_{(1+c)/2} · std` at coverage `c`, together with an `uncertainty_kind` that says what the
+standard deviation is:
+
+- `posterior` (Gaussian-process and Bayesian linear models): the model's own predictive
+  distribution. For a GP, `std² = k(x,x) − k(x,X)(K + Σ_n)⁻¹k(X,x) + σ_n²`.
+  `KernelGP` selects the kernel (Matérn 5/2, Matérn 3/2, RBF, rational quadratic, or an additive sum
+  of one-dimensional Matérn kernels) with ARD lengthscales. `GPSurrogate` wraps the production
+  `kalos.core.surrogate.Surrogate` unchanged, which is BoTorch 0.18's default: an ARD RBF kernel,
+  lengthscale prior `LogNormal(√2 + log(d)/2, √3)`, noise prior `LogNormal(−4, 1)`, no output scale.
+- `ensemble_spread` (random forest, extra trees, gradient-boosting ensemble): the standard
+  deviation across ensemble members. This is not a posterior. In the measured comparison its 90%
+  intervals covered 0.22–0.33 for gradient boosting, and extra trees has zero spread at some
+  points, so these models are ranked on point error only.
+- `BayesianLinearSurrogate`: conjugate Bayesian linear regression on linear or quadratic features;
+  predictive variance `σ²(1 + φ(x)ᵀ S φ(x))` in closed form.
+- `HeteroscedasticGP`: two stages. A GP fits the mean; a second GP fits `log r²` of its residuals;
+  the exponentiated second prediction is used as per-point noise in a refit.
+
+Selection (`select_surrogate`) runs grouped K-fold cross-validation in which rows that are exact
+duplicates share a group, so replicates never straddle a fold. Per candidate it records held-out
+RMSE, Spearman correlation, negative log predictive density, `|coverage − 0.9|`, mean interval
+width and fit time. Among models with a real predictive distribution the lowest NLPD wins, with a
+one-standard-error rule: every candidate within one standard error of the best NLPD is tied and
+the tie goes to the least complex model. `nested=True` adds an outer loop that scores the selected
+pipeline on folds the selection never saw. Measured weakness: on Hartmann-6 (n = 60, 10 seeds) the
+one-standard-error rule chose a linear or quadratic model in 9 seeds while a GP had the best test
+NLPD in 8 (`docs/surrogates.md`).
 
 ## Strategies (kalos.optimization)
 
-Filled in by the lead from the implementation.
+Source: `kalos/optimization/{strategies,campaign,space,constraints,pareto}.py`; API in `docs/python_api.md`.
+
+All strategies maximize internally; a minimized objective is negated. Parameters are encoded to a
+box: continuous as-is, integer / discrete / ordinal relaxed and snapped after optimization,
+categorical as integer level codes handled by the mixed kernel. Every candidate is re-validated
+against all constraints after snapping. A batch that cannot be filled with feasible, distinct
+points is returned short with a reason; it is never padded with an infeasible or random row.
+
+- `qlognei`: the core path (`kalos.core.optimize.propose_batch`), unchanged. A test asserts exact
+  equality with the core output for the same seed.
+- `turbo`: a trust region centred on the incumbent. Its side lengths are scaled by the fitted GP
+  lengthscales; the region expands after consecutive successes, shrinks after consecutive
+  failures, and restarts below a minimum length. The acquisition inside the box is qLogNEI.
+  Unlike the original TuRBO, data is kept on restart, and with categorical parameters the region
+  is isotropic.
+- `thompson`: joint posterior samples on a seeded Sobol candidate set; one argmax per sample,
+  deduplicated.
+- `ucb`: `μ(x) + √β · σ(x)` (batch form qUCB). `logei`: analytic log expected improvement, `q = 1`.
+- `auto`: fewer than `max(2d, 5)` successful observations → Sobol design; `d ≥ 10` → `turbo`;
+  no improvement over the last `max(10, 2d)` observations with `n ≥ 4d` → `turbo`; otherwise
+  `qlognei`. These thresholds are defaults. Whether they help is an empirical question answered
+  in `docs/benchmark_results.md`, not by this rule.
+
+Failed evaluations (objective missing, or flagged `failed`) are kept out of the objective model.
+From five failures on they train the core feasibility classifier, which gates `qlognei` and `turbo`.
+
+Pareto utilities: `y` dominates `y'` when it is no worse in every objective and better in one;
+hypervolume is the Lebesgue measure of the region dominated by the front and bounded by the
+reference point, computed exactly by box decomposition (BoTorch). The reference point must be
+dominated by at least one observation or the call raises.
 
 ## Reliability decisions (kalos.reliability)
 
-Filled in by the lead from the implementation.
+Source: `kalos/reliability/{metrics,validation,conformal,diagnostics,decision,risk_coverage}.py`;
+measured evidence in `docs/uncertainty_and_validation.md`.
+
+For held-out pairs `(y_i, μ_i, σ_i)` and a central `1 − α` interval `[l_i, u_i]`:
+
+- coverage `= (1/n) Σ 1[l_i ≤ y_i ≤ u_i]`, judged against nominal with a Wilson score interval,
+  so a shortfall is called only when it exceeds sampling error;
+- interval (Winkler) score `S_i = (u_i − l_i) + (2/α)(l_i − y_i)₊ + (2/α)(y_i − u_i)₊`;
+- Gaussian negative log-likelihood `(1/n) Σ [½ log(2πσ_i²) + (y_i − μ_i)² / (2σ_i²)]`;
+- calibration curve: empirical coverage of the central interval at each nominal level;
+  expected calibration error is the mean absolute gap, compared with its simulated null
+  distribution at the same `n` rather than a fixed cut-off.
+
+Conformal intervals (split, standard-deviation-normalized, CV+, jackknife+) carry a `guarantee`
+field. It is `marginal_exchangeable` only when the caller asserts exchangeability; otherwise it is
+`none_adaptive_sampling`. Points chosen by an acquisition function are not exchangeable with the
+calibration set, so no coverage guarantee is claimed for them. The measured gap is in the
+evidence document: on Hartmann-6 the GP's 90% interval covered 0.45 of proposed points against
+0.85 of i.i.d. points, and the conformal variant 0.70 against 0.96.
+
+The decision has four states. `refused`: inputs are invalid (non-finite, mismatched, constant).
+`insufficient_evidence`: too few points or groups to judge (default: fewer than 5 groups).
+`exploratory`: judged, and at least one check fails. `reliable`: every check passes. Checks
+include rank skill (Spearman ≥ 0.20 with a Fisher-z lower bound above zero), coverage within its
+Wilson interval, calibration error against its null, and extrapolation fraction. Every check is
+listed in `reasons` with its metric, value, threshold and pass/fail.
+
+Abstention is scored with a risk–coverage curve: sort cases by confidence, and for each answered
+fraction report the error rate among answered cases. AURC is the area under that curve. The
+report always includes the always-answer risk and random abstention at equal coverage, so a
+system cannot look better only by declining hard cases.
 
 ## Dynamic systems and calibration (kalos.twins)
 
