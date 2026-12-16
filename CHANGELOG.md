@@ -4,6 +4,21 @@ Newest first.
 
 ## Unreleased
 
+### Fixed - Pareto campaigns returned nothing when qLogNEHVI re-proposed an observed point
+
+- `kalos.optimization.Campaign` with a Pareto `MultiObjective` now replaces a dropped duplicate or
+  infeasible candidate with the best qLogNEHVI-scoring row of the seeded feasible pool (before: a
+  short batch, 0 of 1 points on ZDT1 in all 10 benchmark seeds). No random point is added.
+
+### Added - multi-objective benchmark adapters, `baybe_tuned` results, `turbo_matern_fit1`
+
+- Benchmark methods `kalos_pareto` and `baybe_pareto`; the runner now tells multi-objective
+  observations to adapters. Two problems, 10 seeds: both beat Sobol; no significant difference
+  between them.
+- `baybe_tuned` run on the main tier (30 seeds): not better than BayBE's default.
+- Experimental strategy `turbo_matern_fit1` (one hyperparameter start) and development problem
+  `mixed_hartmann3_cat3`. Faster on mixed spaces, not adopted; `auto` is unchanged.
+
 ### Added - `KALOS_GP_KERNEL` (opt-in, default unchanged)
 
 - `KALOS_GP_KERNEL=matern_dimscaled` makes served continuous-input GP fits use the Matern kernel

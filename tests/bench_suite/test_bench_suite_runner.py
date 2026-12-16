@@ -99,3 +99,50 @@ def test_unavailable_units_are_retried_and_latest_wins(tmp_path) -> None:
     assert [r["status"] for r in runner.latest_records(runner.load_records(out))] == ["ok"]
     out.write_text(json.dumps({**base, "status": "unavailable"}) + "\n")
     assert runner.finished_keys(out) == set()  # will be re-attempted
+
+
+# --- multi-objective adapters ---------------------------------------------------------------
+
+
+def test_multi_objective_adapters_run_and_refuse_single_objective_problems():
+    from kalos.bench.suite.runner import run_unit
+
+    for method in ("kalos_pareto", "baybe_pareto"):
+        rec = run_unit("branin_currin", method, 0, n_iter=3)
+        if rec["status"] == "unavailable":  # optional dependency missing: recorded, not substituted
+            continue
+        assert rec["status"] == "ok", rec["error"]
+        assert rec["final_hv"] is not None and rec["final_hv"] >= rec["init_hv"]
+        assert len(rec["hv"]) == 3
+        single = run_unit("branin", method, 0, n_iter=1)
+        assert single["status"] == "unsupported"
+
+
+def test_single_objective_methods_stay_unsupported_on_multi_objective_problems():
+    from kalos.bench.suite.runner import run_unit
+
+    rec = run_unit("branin_currin", "kalos_baseline", 0, n_iter=1)
+    assert rec["status"] == "unsupported" and rec["rounds_completed"] == 0
+
+
+def test_mixed_development_problem_optimum_is_on_level_zero():
+    import numpy as np
+
+    from kalos.bench.suite.problems import DEV_PROBLEMS, MAIN_PROBLEMS, get_problem
+
+    p = get_problem("mixed_hartmann3_cat3")
+    assert p.name in DEV_PROBLEMS and p.name not in MAIN_PROBLEMS
+    assert abs(float(p.f(p.x_star[None, :])[0]) - p.f_star) < 1e-4
+    rng = np.random.default_rng(0)
+    X = np.column_stack([rng.uniform(0, 1, (4000, 3)), rng.integers(0, 3, 4000)])
+    assert float(p.f(X).min()) >= p.f_star - 1e-9
+
+
+@pytest.mark.slow
+def test_pareto_campaign_replaces_a_duplicate_candidate_instead_of_returning_nothing():
+    """Regression: on ZDT1 (5-D) seed 3, qLogNEHVI re-proposed an observed point in round 7
+    and the campaign returned 0 of 1 points. The duplicate is now replaced by the
+    best-scoring row of the seeded feasible pool."""
+    rec = runner.run_unit("zdt1_5", "kalos_pareto", seed=3, n_iter=9)
+    assert rec["status"] == "ok", rec["error"]
+    assert rec["rounds_completed"] == 9 and rec["final_hv"] > rec["init_hv"]

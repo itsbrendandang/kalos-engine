@@ -150,11 +150,20 @@ class _DataOptimizer(Optimizer):
 
     def tell(self, X: Array, y: Array) -> None:
         X = np.atleast_2d(np.asarray(X, float))
-        y = np.asarray(y, float).reshape(-1)
+        # one value per row, or one row of `n_obj` values per row for multi-objective problems
+        y = np.asarray(y, float).reshape(-1) if self.space.n_obj == 1 else np.asarray(y, float).reshape(len(X), -1)
         if len(X) != len(y) or not np.all(np.isfinite(y)):
             raise ValueError("tell() needs one finite y per row; the runner withholds failed evaluations")
         self.X.extend(list(X))
         self.y.extend(list(y))
+
+    def _targets(self) -> list[str]:
+        """Outcome column names: `y`, or `y0..` for multi-objective problems."""
+        return ["y"] if self.space.n_obj == 1 else [f"y{j}" for j in range(self.space.n_obj)]
+
+    def _target_columns(self, y: Array) -> dict[str, Array]:
+        Y = np.asarray(y, float).reshape(-1, self.space.n_obj)
+        return {t: Y[:, j] for j, t in enumerate(self._targets())}
 
     def _botorch_constraints(self) -> list[tuple[list[int], list[float], float]] | None:
         """a.x <= b rewritten as (-a).x >= -b, the BoTorch / kalos.core convention."""
@@ -213,7 +222,7 @@ class KalosCampaignOptimizer(_DataOptimizer):
         super().__init__(space, seed, budget)
         try:
             mod = importlib.import_module("kalos.optimization")
-            campaign_cls, space_cls, objective_cls = mod.Campaign, mod.SearchSpace, mod.Objective
+            campaign_cls, space_cls = mod.Campaign, mod.SearchSpace
             linear_cls = mod.LinearConstraint
         except Exception as e:
             raise AdapterUnavailable(f"kalos.optimization is not importable: {type(e).__name__}: {e}") from e
@@ -225,7 +234,10 @@ class KalosCampaignOptimizer(_DataOptimizer):
                            float(c.rhs), "<=") for c in space.constraints]
         self._campaign = campaign_cls(
             search_space=space_cls(continuous=cont or None, categorical=cat or None, constraints=cons or None),
-            objective=objective_cls.minimize("y"), strategy=self.strategy, seed=self.seed)
+            objective=self._objective(mod), strategy=self.strategy, seed=self.seed)
+
+    def _objective(self, mod: Any) -> Any:
+        return mod.Objective.minimize("y")
 
     def _rows(self, X: Array) -> list[dict[str, Any]]:
         return [{nm: (f"L{int(round(x[i]))}" if i in self.space.cat_dims else float(x[i]))
@@ -234,14 +246,16 @@ class KalosCampaignOptimizer(_DataOptimizer):
     def tell(self, X: Array, y: Array) -> None:
         super().tell(X, y)
         rows = self._rows(X)
-        for r, v in zip(rows, np.asarray(y, float).reshape(-1), strict=True):
-            r["y"] = float(v)
+        for t, col in self._target_columns(y).items():
+            for r, v in zip(rows, col, strict=True):
+                r[t] = float(v)
         self._campaign.add_observations(rows)
 
     def discard(self, X: Array) -> None:
         rows = self._rows(X)
         for r in rows:
-            r["y"] = float("nan")
+            for t in self._targets():
+                r[t] = float("nan")
             r["failed"] = True
         self._campaign.add_observations(rows)
 
@@ -281,6 +295,27 @@ class KalosMaternOptimizer(KalosCampaignOptimizer):
 
 class KalosTurboMaternOptimizer(KalosCampaignOptimizer):
     name, strategy = "kalos_turbo_matern", "turbo_matern"
+
+
+class KalosParetoOptimizer(KalosCampaignOptimizer):
+    """`Campaign` with `MultiObjective([minimize y0, minimize y1, ...])`, no weights and no
+    reference point given (the library's default reference-point rule), `strategy="auto"`:
+    Sobol, then qLogNEHVI. Multi-objective problems only."""
+
+    name, strategy = "kalos_pareto", "auto"
+    supports_moo = True
+
+    def __init__(self, space: SearchSpace, seed: int, budget: int) -> None:
+        if space.n_obj == 1:
+            raise AdapterUnsupported(f"{self.name} is the multi-objective adapter")
+        super().__init__(space, seed, budget)
+
+    def _objective(self, mod: Any) -> Any:
+        return mod.MultiObjective([mod.Objective.minimize(t) for t in self._targets()])
+
+
+class KalosTurboMaternFit1Optimizer(KalosCampaignOptimizer):
+    name, strategy = "kalos_turbo_matern_fit1", "turbo_matern_fit1"
 
 
 class BotorchReferenceOptimizer(_DataOptimizer):
@@ -372,12 +407,15 @@ class _BaybeOptimizer(_DataOptimizer):
         self._set_seed()
         self._campaign = Campaign(
             searchspace=BSpace.from_product(parameters=params, constraints=cons or None),
-            objective=NumericalTarget("y", minimize=True).to_objective(),
+            objective=self._objective(NumericalTarget),
             **self._campaign_kwargs(),
         )
 
     def _campaign_kwargs(self) -> dict[str, Any]:
         return {}
+
+    def _objective(self, target_cls: Any) -> Any:
+        return target_cls("y", minimize=True).to_objective()
 
     def _set_seed(self) -> None:
         import torch
@@ -397,7 +435,8 @@ class _BaybeOptimizer(_DataOptimizer):
     def tell(self, X: Array, y: Array) -> None:
         super().tell(X, y)
         df = self._frame(np.atleast_2d(np.asarray(X, float)))
-        df["y"] = np.asarray(y, float).reshape(-1)
+        for t, col in self._target_columns(y).items():
+            df[t] = col
         self._campaign.add_measurements(df, numerical_measurements_must_be_within_tolerance=False)
 
     def ask(self, q: int, pending: Array) -> Array:
@@ -420,6 +459,24 @@ class BaybeDefaultOptimizer(_BaybeOptimizer):
     initial design is told before the first ask, the Bayesian phase is active from ask 1."""
 
     name = "baybe_default"
+
+
+class BaybeParetoOptimizer(_BaybeOptimizer):
+    """`baybe.Campaign` with `ParetoObjective` over the minimised targets and no recommender
+    argument (BayBE's defaults). Multi-objective problems only."""
+
+    name = "baybe_pareto"
+    supports_moo = True
+
+    def __init__(self, space: SearchSpace, seed: int, budget: int) -> None:
+        if space.n_obj == 1:
+            raise AdapterUnsupported(f"{self.name} is the multi-objective adapter")
+        super().__init__(space, seed, budget)
+
+    def _objective(self, target_cls: Any) -> Any:
+        from baybe.objectives import ParetoObjective
+
+        return ParetoObjective(targets=[target_cls(t, minimize=True) for t in self._targets()])
 
 
 class BaybeTunedOptimizer(_BaybeOptimizer):
@@ -513,7 +570,8 @@ class OptunaTPEOptimizer(_DataOptimizer):
 
 METHODS: dict[str, type[Optimizer]] = {c.name: c for c in (
     KalosBaselineOptimizer, KalosAutoOptimizer, KalosTurboOptimizer, KalosThompsonOptimizer,
-    KalosMaternOptimizer, KalosTurboMaternOptimizer,
+    KalosMaternOptimizer, KalosTurboMaternOptimizer, KalosTurboMaternFit1Optimizer,
+    KalosParetoOptimizer, BaybeParetoOptimizer,
     BaybeDefaultOptimizer, BaybeTunedOptimizer, BotorchReferenceOptimizer, OptunaTPEOptimizer,
     RandomOptimizer, SobolOptimizer, LHSOptimizer)}
 

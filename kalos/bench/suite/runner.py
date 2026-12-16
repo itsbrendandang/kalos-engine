@@ -131,8 +131,7 @@ def run_unit(problem: str, method: str, seed: int, n_init: int | None = None, n_
     try:
         opt = make_optimizer(method, space, seed, n_iter * q)
         t0 = time.perf_counter()
-        if prob.n_obj == 1:
-            opt.tell(X0[ok0], y0[ok0])
+        opt.tell(X0[ok0], y0[ok0])  # model-free designs ignore it
         rec["init_tell_s"] = time.perf_counter() - t0
         k = n0
         for _ in range(n_iter):
@@ -158,11 +157,10 @@ def run_unit(problem: str, method: str, seed: int, n_init: int | None = None, n_
                 init_gap = (rec["init_best_true"] - prob.f_star) if rec["init_best_true"] is not None else 0.0
                 cum_regret += float(np.where(counted, tv - prob.f_star, init_gap).sum())
             t0 = time.perf_counter()
-            if prob.n_obj == 1:
-                if okr.any():
-                    opt.tell(X[okr], y[okr])
-                if (~okr).any() and hasattr(opt, "discard"):
-                    opt.discard(X[~okr])
+            if okr.any():
+                opt.tell(X[okr], y[okr])
+            if (~okr).any() and hasattr(opt, "discard"):
+                opt.discard(X[~okr])
             tell_s = time.perf_counter() - t0
             b = best_now()
             curves["best_true"].append(b)

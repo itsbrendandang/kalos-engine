@@ -42,7 +42,7 @@ comparison with BayBE is in `docs/competitive_audit.md`.
 | # | Severity | Limitation | Evidence |
 | --- | --- | --- | --- |
 | O1 | Medium | Single acquisition per path: qLogNEI (single objective) and qLogNEHVI (multi-objective). No exploration-only, UCB, Thompson or information-based strategy. | `kalos/core/optimize.py`, `kalos/core/multiobjective.py` |
-| O2 | Medium | The multi-objective path has no near-duplicate repair, no feasibility gate and no outcome constraint. A batch can contain repeated points. | `kalos/core/multiobjective.py::propose_multiobjective` |
+| O2 | Medium | The served multi-objective path has no near-duplicate repair, no feasibility gate and no outcome constraint. A batch can contain repeated points. (`kalos.optimization.Campaign` replaces duplicates from a scored pool; the core function is unchanged.) | `kalos/core/multiobjective.py::propose_multiobjective` |
 | O3 | Medium | With more than 64 free categorical combinations the optimizer is BoTorch's alternating local search, which takes no seed in 0.18 and draws from the global torch generator. Results on that path are not reproducible from the `seed` argument. | `kalos/core/optimize.py::_optimize_mixed` (comment) |
 | O4 | Medium | Linear constraints are refused when more than 64 free categorical combinations exist. No linear equalities, cardinality or dependency constraints. | `kalos/core/optimize.py::propose_batch` |
 | O5 | Medium | The q-batch feasibility gate multiplies per-point probabilities as if independent. | `kalos/core/optimize.py::_FeasibilityGatedLogNEI` (docstring) |

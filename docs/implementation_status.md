@@ -18,10 +18,10 @@ Nothing here is marked `done` on the strength of a plan.
 | 0 | Repository inspection, layer placement | done | `scripts/import_layers.py`; `tests/contract` passes |
 | 0 | Existing test baseline | done | "Test baseline" below |
 | 1 | Competitive audit, maths, limitations, roadmap | done | `docs/competitive_audit.md`, `mathematical_foundations.md`, `limitations.md`, `roadmap.md` |
-| 1 | Benchmark framework (`kalos/bench/suite`) | partial | 10 single-objective problems x 10 methods x 30 seeds executed. `baybe_tuned` never run; batch and constrained tiers at 10 seeds; no multi-objective adapter for any model-based method; no real dataset |
+| 1 | Benchmark framework (`kalos/bench/suite`) | partial | 10 single-objective problems x 10 methods x 30 seeds executed. `baybe_tuned` run (not better than BayBE's default). Batch, constrained and multi-objective tiers at 10 seeds. Multi-objective adapters exist for Kalos and BayBE only. No real dataset |
 | 2 | Surrogate interface (`kalos/surrogates`) | partial | GP variants and classical models behind one interface. MultiTaskGP, SVGP and deep ensembles not implemented. The selection rule picked a linear/quadratic model on Hartmann-6 in 9 of 10 seeds where the GP was best in 8 (`docs/surrogates.md`) |
-| 2/3 | `Campaign` / `SearchSpace` / `Objective` (`kalos/optimization`) | partial | Mixed variables, constraints, multi-objective, 12 strategies. The first `auto` rule did not improve on `qlognei` and was worse in 20-D; it was replaced (see Phase 3). No CLI |
-| 3 | Improved BO strategies | partial | `turbo_matern` (opt-in Matern kernel + trust region, now the `auto` default) is significantly better than the served strategy on 5 of 10 problems, worse on none; tied with BayBE's default on 9, worse on 1 (hartmann3). In batch mode (hartmann6, q = 4, 10 seeds) it is significantly better than the served strategy and not different from BayBE; on the constrained problem (10 seeds) it has the lowest median regret and is better than BayBE at p = 0.037 on that one problem. Not wired into the served API. No multi-objective comparison |
+| 2/3 | `Campaign` / `SearchSpace` / `Objective` (`kalos/optimization`) | partial | Mixed variables, constraints, multi-objective, 13 strategies (one experimental). The first `auto` rule did not improve on `qlognei` and was worse in 20-D; it was replaced (see Phase 3). No CLI |
+| 3 | Improved BO strategies | partial | `turbo_matern` (opt-in Matern kernel + trust region, now the `auto` default) is significantly better than the served strategy on 5 of 10 problems, worse on none; tied with BayBE's default on 9, worse on 1 (hartmann3). In batch mode (hartmann6, q = 4, 10 seeds) it is significantly better than the served strategy and not different from BayBE; on the constrained problem (10 seeds) it has the lowest median regret and is better than BayBE at p = 0.037 on that one problem. The served API can use the kernel (not the trust region) through the opt-in `KALOS_GP_KERNEL` flag, off by default because its scoreboard shows no benefit (`docs/gp_kernel_flag.md`). Multi-objective (2 problems, 10 seeds): Kalos and BayBE both beat Sobol, no significant difference between them. A single-start fit halves mixed-space latency but was not adopted (`turbo_matern_fit1`) |
 | 4 | Reliability (`kalos/reliability`) | done for synthetic evidence | Four decision states; conformal coverage measured. Coverage at BO proposals is below nominal (GP 0.45, conformal 0.70 on Hartmann-6), reported in `docs/uncertainty_and_validation.md` |
 | 4 | Transfer learning, multi-fidelity | not started | |
 | 5 | Digital twins (`kalos/twins`) | done for synthetic systems | Oscillator, thermal RC, design demo executed. No hardware data, no MuJoCo, no neural ODE, no state estimator. `kalos/twins/calibrate.py` lazily imports BayBE for the comparison calibrator |
@@ -53,6 +53,9 @@ upper-case name on GitHub); `uv.lock` was not regenerated for the `compare` extr
   files below, including one in `tests/test_security_and_memory_fixes.py` (an untracked file that
   is not part of this work), which passed in the previous run and failed in this one and in the
   baseline; it was not investigated.
+- Full suite after the third round (flag, multi-objective adapters and fix): **3893 passed, 13
+  failed, 109 errors, 8 skipped, 2 xfailed** in 559 s. All failures and errors are in the baseline's
+  auth / LLM-provider files; `test_security_and_memory_fixes.py` passed this time.
 - `pytest -m serial`: 6 passed, 6 skipped, 1 xpassed.
 
 ## Test baseline (before any 2.0 module is imported by existing code)
@@ -78,10 +81,10 @@ Result: 3352 passed, 14 failed, 109 errors, 8 skipped, 2 xfailed in 722 s.
   `gp_shape.py` docstring that said Matern is corrected. Whether the served API should move to the
   Matern kernel is open: it needs a flag in `kalos/config/settings.py` and a `trust_golden`
   scoreboard, and that settings file carries uncommitted edits that are not part of this work.
-- Mixed-space ask latency is 1.16 s against BayBE's 0.25 s on mixed_branin_cat4. The mixed path
-  solves one acquisition problem per category combination (`kalos/core/optimize.py`), which is
-  the likely cause; it was not profiled, and that file carries uncommitted edits, so it was not
-  touched.
+- Mixed-space ask latency is 1.16 s against BayBE's 0.25 s on mixed_branin_cat4. An earlier
+  version of this page guessed the acquisition step; a profile shows about 90 % of it is the GP
+  fit (three hyperparameter starts of the mixed kernel). One start is faster but not clearly as
+  good (`docs/benchmark_results.md`, third round), so the gap is open.
 - `kalos/core/conformal.py::q_from_residuals` returns the largest residual instead of refusing when
   there are too few calibration points. Fixing it changes user-facing output, so it needs an opt-in
   flag and a `scripts/trust_golden.py` scoreboard.

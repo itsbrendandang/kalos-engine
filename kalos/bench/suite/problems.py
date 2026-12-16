@@ -320,6 +320,19 @@ def _mixed(X: Array) -> Array:
     return np.choose(c, [v0, v1, v2, v3])
 
 
+def _mixed_h3(X: Array) -> Array:
+    """Hartmann-3 in (x1, x2, x3) plus a 3-level categorical (column 3). Development problem.
+
+    level 0: hartmann3(x)               <- holds the global optimum, f* = Hartmann-3 f*
+    level 1: hartmann3(1 - x) + 0.5     (mirrored surface)
+    level 2: 0.7 * hartmann3(x) + 0.3
+    """
+    c = np.rint(X[:, 3]).astype(int)
+    x = X[:, :3]
+    v0 = hartmann3(x)
+    return np.choose(c, [v0, hartmann3(1.0 - x) + 0.5, 0.7 * v0 + 0.3])
+
+
 CONSTR_HOLE_CENTER, CONSTR_HOLE_RADIUS = (9.42478, 2.475), 2.0
 
 
@@ -360,6 +373,10 @@ def _build() -> dict[str, Problem]:
 
     add(Problem("mixed_branin_cat4", np.array([[-5.0, 0.0, 0.0], [10.0, 15.0, 3.0]]), _mixed, BRANIN_FSTAR,
                 "mixed", cat_dims=(2,), cardinalities=(4,), x_star=np.array([np.pi, 2.275, 0.0])))
+
+    add(Problem("mixed_hartmann3_cat3", np.array([[0.0, 0.0, 0.0, 0.0], [1.0, 1.0, 1.0, 2.0]]), _mixed_h3,
+                H3_FSTAR, "mixed", cat_dims=(3,), cardinalities=(3,), x_star=np.append(H3_XSTAR, 0.0),
+                role="tuning"))
 
     # Constrained Branin: x2 - x1 <= 10 removes the (-pi, 12.275) optimum; an undeclared
     # failure disc of radius 2 covers the (9.42478, 2.475) optimum. (pi, 2.275) remains.

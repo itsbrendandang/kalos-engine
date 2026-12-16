@@ -30,8 +30,11 @@ there, and both were then run once on `main` (30 seeds). Nothing was adjusted af
   `kalos_baseline` on hartmann6 and levy4, worse on none. Against BayBE: better on the noisy
   problem, worse on branin and hartmann3, 114 wins to 185 losses per seed. The kernel alone closes
   part of the gap; the trust region closes the rest.
-- **`dev` tier (15 seeds):** `kalos_turbo_matern` is significantly better than BayBE on ackley2 and
-  beale and worse on none; `kalos_matern` is not different from BayBE on any of the five.
+- **`dev` tier (15 seeds):** when the choice was made, on five problems, `kalos_turbo_matern` was
+  significantly better than BayBE on ackley2 and beale and worse on none; `kalos_matern` was not
+  different from BayBE on any of the five. A sixth development problem (mixed_hartmann3_cat3) was
+  added later for the fit-cost study below; with six problems in the Holm family the generated
+  `dev` table now shows ackley2 only.
 - **Mixed problem:** the kernel option does not apply to spaces with categorical variables, so
   `kalos_turbo_matern` and `kalos_turbo` are the same method there and give the same numbers.
 - **Cost:** median ask latency 0.12 to 0.29 s on the continuous problems (BayBE 0.11 to 0.28 s)
@@ -58,9 +61,41 @@ run once on 2026-12-16; small samples, so read these as indications):**
   p = 0.02). With one problem there is no multiple-comparison correction to apply, and a single
   p = 0.037 on 10 seeds is weak evidence. No comparison against random search was computed for
   the new methods.
-- **Multi-objective:** still not compared. The two new strategies are single-objective and are
-  recorded as `unsupported` on both multi-objective problems (40 units), as are the other
-  model-based methods.
+- **Multi-objective:** see the next section. The two new strategies are single-objective and are
+  recorded as `unsupported` on both multi-objective problems (40 units).
+
+### Third round (2026-12-16): multi-objective, `baybe_tuned`, mixed-space fit cost
+
+- **Multi-objective (branin_currin, zdt1_5; 10 seeds; 20 evaluations after the shared design).**
+  New adapters `kalos_pareto` (`Campaign` with a Pareto `MultiObjective`, `strategy="auto"`) and
+  `baybe_pareto` (BayBE `ParetoObjective`, defaults). Median final hypervolume as a fraction of the
+  maximum: branin_currin Kalos 0.873, BayBE 0.772, Sobol 0.223; zdt1_5 Kalos 0.983, BayBE 0.976,
+  Sobol 0.826. Both are better than Sobol on both problems (Wilcoxon p <= 0.004 each, uncorrected).
+  Kalos against BayBE: 9 of 10 seeds on branin_currin (p = 0.084) and 6 of 10 on zdt1_5
+  (p = 0.16), so **no significant difference**. These paired tests were computed outside the
+  report generator, which prints medians only for hypervolume. Median ask time 0.30 to 0.48 s for
+  Kalos, 0.25 to 0.30 s for BayBE.
+- **A failure this run exposed, and its fix.** The first run of `kalos_pareto` on zdt1_5 failed in
+  all 10 seeds between rounds 6 and 16: qLogNEHVI re-proposed an already observed point and the
+  campaign returned 0 of 1 points. `Campaign` now replaces a dropped multi-objective candidate
+  with the best qLogNEHVI-scoring row of the seeded feasible pool, as the single-objective
+  strategies already did. The numbers above are from the re-run after that fix; the failed
+  records are not in the results file.
+- **`baybe_tuned` (main tier, 30 seeds, run once).** The fixed non-default BayBE configuration is
+  **not better than BayBE's default**: significantly worse on branin and hartmann3, no difference
+  on 8. Against `kalos_baseline` it is better on hartmann6 and levy4. `kalos_turbo_matern` against
+  it (computed outside the generator, Holm over the 10 problems by hand): significantly better on
+  branin, hartmann6 and rosenbrock4, worse on none, 198 of 300 per-seed pairings. So BayBE's
+  default remains the stronger BayBE baseline. This run shared the machine with a test run, so
+  its latency column is indicative only.
+- **Mixed-space fit cost (dev problem mixed_hartmann3_cat3, 15 seeds).** A profile of one ask on
+  the mixed problem puts about 90 % of the time in the GP fit (three hyperparameter starts of the
+  mixed kernel), not in the acquisition step. The experimental strategy `turbo_matern_fit1` uses
+  one start: median ask time 1.14 s against 2.73 s, regret not significantly different from
+  `turbo_matern` (7 of 15 seeds, p = 0.52), but its upper quartile is worse (0.50 against 0.25:
+  more seeds settle on the wrong category level) and BayBE is still at 0.26 s. That is not
+  enough to change the default, so `turbo_matern` and `auto` are **unchanged** and
+  `turbo_matern_fit1` stays an explicit option. It was not run on `main`.
 
 ### First round
 
@@ -97,10 +132,8 @@ Other tiers:
   (random). The three GP methods each spent 140 to 153 evaluations in the unknown infeasible region
   against 16 for random: none of them models feasibility. This is a failure of all of them on this
   problem, Kalos included.
-- **Multi-objective (`extra`, branin_currin, zdt1_5).** Only random, Sobol and LHS ran. The suite
-  has no multi-objective adapter for Kalos, BayBE, BoTorch or Optuna, so there is **no
-  multi-objective comparison**. `kalos.optimization`'s qLogNEHVI strategy is covered by unit tests
-  only.
+- **Multi-objective (`extra`, branin_currin, zdt1_5).** In this first round only random, Sobol and
+  LHS ran; the comparison was added in the third round above.
 
 Cost:
 
@@ -115,16 +148,16 @@ Cost:
 - **Memory.** Peak RSS per worker: about 385 MB for `kalos_baseline`, 370 MB for BayBE, 514 MB for
   the `kalos.optimization` strategies.
 
-Not run: `baybe_tuned` (defined in the methodology, never executed), any real or logged dataset,
+Not run: any real or logged dataset,
 transfer or multi-fidelity problems, heteroscedastic noise, dimensions above 20, budgets above 25
 evaluations. The 30-seed target was met for `main` only.
 
 ## Generated tables: tier `main`
 
 <!-- BEGIN GENERATED:main -->
-Tier `main`: 3600 units (3600 raw lines) in `benchmarks/results/kalos2/main.jsonl` (+ `main.part-*.jsonl`). **Seeds per problem shared by every method: min 30, max 30** (30-seed target met). All problems are SYNTHETIC test functions. Lower is better in every table.
+Tier `main`: 3900 units (3900 raw lines) in `benchmarks/results/kalos2/main.jsonl` (+ `main.part-*.jsonl`). **Seeds per problem shared by every method: min 30, max 30** (30-seed target met). All problems are SYNTHETIC test functions. Lower is better in every table.
 
-Unit status counts (method: status=n): baybe_default: ok=300; botorch_reference: ok=300; kalos_auto: ok=300; kalos_baseline: ok=300; kalos_matern: ok=300; kalos_thompson: ok=300; kalos_turbo: ok=300; kalos_turbo_matern: ok=300; lhs: ok=300; optuna_tpe: ok=300; random: ok=300; sobol: ok=300.
+Unit status counts (method: status=n): baybe_default: ok=300; baybe_tuned: ok=300; botorch_reference: ok=300; kalos_auto: ok=300; kalos_baseline: ok=300; kalos_matern: ok=300; kalos_thompson: ok=300; kalos_turbo: ok=300; kalos_turbo_matern: ok=300; lhs: ok=300; optuna_tpe: ok=300; random: ok=300; sobol: ok=300.
 
 | problem | d | n_init | BO evals | seeds |
 |---|---|---|---|---|
@@ -141,93 +174,93 @@ Unit status counts (method: status=n): baybe_default: ok=300; botorch_reference:
 
 **Final simple regret: median [q25, q75] (bold = lowest median in the row)**
 
-| problem | kalos_baseline | kalos_matern | kalos_turbo_matern | kalos_auto | kalos_turbo | kalos_thompson | baybe_default | botorch_reference | optuna_tpe | random | sobol | lhs |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| branin | 0.013 [0.00574, 0.0196] | 0.00887 [0.00331, 0.0242] | 0.00445 [0.00238, 0.00774] | 0.00879 [0.00392, 0.0167] | **0.00173 [0.000978, 0.00297]** | 0.0114 [0.00494, 0.032] | 0.00249 [0.000656, 0.00493] | 0.0096 [0.00281, 0.0196] | 0.374 [0.226, 0.918] | 1.75 [0.791, 2.88] | 1.19 [0.606, 2.2] | 1.48 [0.891, 2.64] |
-| hartmann3 | 0.000978 [0.000424, 0.00713] | 0.000499 [0.000354, 0.000805] | 0.000532 [0.000308, 0.000829] | 0.00143 [0.000493, 0.00817] | 0.000451 [0.00031, 0.000801] | 0.00514 [0.00226, 0.0108] | **0.000133 [7.8e-05, 0.00022]** | 0.000752 [0.000493, 0.00308] | 0.151 [0.0594, 0.242] | 0.579 [0.324, 0.906] | 0.463 [0.267, 0.789] | 0.45 [0.245, 0.733] |
-| hartmann6 | 0.14 [0.0582, 0.261] | 0.0371 [0.0161, 0.213] | 0.0276 [0.00504, 0.181] | 0.19 [0.0575, 0.516] | 0.195 [0.0467, 0.345] | 0.542 [0.405, 0.925] | **0.0252 [0.00856, 0.217]** | 0.216 [0.0728, 0.285] | 0.492 [0.364, 0.633] | 1.47 [1.01, 2.16] | 1.72 [1.13, 2.16] | 1.86 [1.02, 2.08] |
-| ackley5 | 4.74 [4.25, 5.76] | 3.83 [3.32, 4.37] | **3.83 [3.22, 4.78]** | 4.42 [3.56, 5.5] | 5.14 [4.17, 6.13] | 9.95 [8.52, 11.3] | 4.09 [3.38, 5.42] | 5.26 [4.33, 6.31] | 10 [8.52, 11.6] | 15.7 [15, 17.6] | 16.4 [15.2, 17.2] | 16.9 [15.6, 17.5] |
-| rosenbrock4 | 8.95 [5.58, 14.9] | 6.71 [4.8, 8.8] | **4.66 [3.31, 6.48]** | 10.7 [6.64, 15.5] | 5.45 [4.42, 8.44] | 31.2 [14.4, 56.4] | 5.34 [3.75, 9.29] | 13.1 [6.82, 16.9] | 16.5 [8.64, 31.1] | 70.6 [25.9, 126] | 75.8 [36, 137] | 71 [39.2, 98.9] |
-| levy4 | 0.631 [0.44, 1.34] | 0.211 [0.168, 0.434] | **0.103 [0.0337, 0.242]** | 0.681 [0.288, 1.38] | 0.212 [0.0905, 0.556] | 2.04 [1.2, 2.8] | 0.193 [0.115, 0.434] | 1.1 [0.254, 1.55] | 0.886 [0.628, 1.57] | 3.16 [2.3, 3.88] | 2.79 [1.73, 3.49] | 3.29 [2.66, 4.61] |
-| styblinski_tang4 | 23.2 [15.5, 35.7] | 16 [2.91, 27.3] | **14.7 [6.48, 28.6]** | 25.1 [13.1, 32] | 22.1 [10.3, 30.2] | 43.1 [35.9, 51.4] | 15.6 [3.93, 21.2] | 25.9 [8.74, 33.9] | 29.5 [18.6, 40.7] | 45.4 [36, 48.8] | 44 [34.4, 52.7] | 44.2 [35.6, 53.2] |
-| hartmann6_noisy_homoscedastic | 0.287 [0.156, 0.626] | 0.222 [0.089, 0.416] | **0.214 [0.112, 0.829]** | 0.323 [0.231, 0.538] | 0.292 [0.2, 0.467] | 0.881 [0.525, 1.37] | 0.412 [0.238, 0.947] | 0.492 [0.239, 0.986] | 0.518 [0.344, 0.863] | 1.7 [1.03, 2.01] | 1.73 [1.4, 2.07] | 1.82 [1.22, 2.05] |
-| mixed_branin_cat4 | 1.31 [0.598, 1.64] | 1.46 [0.552, 2.41] | **0.0661 [0.0155, 2]** | 1.13 [0.434, 2.12] | **0.0661 [0.0155, 2]** | 0.997 [0.497, 2.61] | 1.1 [0.475, 1.73] | 1.48 [0.706, 2.61] | 1.39 [0.882, 2.19] | 2.91 [1.71, 5.1] | 2.52 [1.46, 3.58] | 1.94 [1.32, 3.27] |
-| hartmann6_embedded20 | 0.523 [0.29, 0.745] | 0.397 [0.271, 0.7] | 0.41 [0.266, 0.689] | 1.8 [1.4, 2.06] | 0.585 [0.347, 0.907] | 1.43 [1.3, 1.74] | **0.374 [0.257, 0.52]** | 0.528 [0.373, 0.832] | 0.972 [0.605, 1.45] | 1.66 [1.35, 2.08] | 1.55 [1.23, 1.93] | 1.66 [1.3, 1.93] |
+| problem | kalos_baseline | kalos_matern | kalos_turbo_matern | kalos_auto | kalos_turbo | kalos_thompson | baybe_default | baybe_tuned | botorch_reference | optuna_tpe | random | sobol | lhs |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| branin | 0.013 [0.00574, 0.0196] | 0.00887 [0.00331, 0.0242] | 0.00445 [0.00238, 0.00774] | 0.00879 [0.00392, 0.0167] | **0.00173 [0.000978, 0.00297]** | 0.0114 [0.00494, 0.032] | 0.00249 [0.000656, 0.00493] | 0.0163 [0.0081, 0.0319] | 0.0096 [0.00281, 0.0196] | 0.374 [0.226, 0.918] | 1.75 [0.791, 2.88] | 1.19 [0.606, 2.2] | 1.48 [0.891, 2.64] |
+| hartmann3 | 0.000978 [0.000424, 0.00713] | 0.000499 [0.000354, 0.000805] | 0.000532 [0.000308, 0.000829] | 0.00143 [0.000493, 0.00817] | 0.000451 [0.00031, 0.000801] | 0.00514 [0.00226, 0.0108] | **0.000133 [7.8e-05, 0.00022]** | 0.000792 [0.00053, 0.000989] | 0.000752 [0.000493, 0.00308] | 0.151 [0.0594, 0.242] | 0.579 [0.324, 0.906] | 0.463 [0.267, 0.789] | 0.45 [0.245, 0.733] |
+| hartmann6 | 0.14 [0.0582, 0.261] | 0.0371 [0.0161, 0.213] | 0.0276 [0.00504, 0.181] | 0.19 [0.0575, 0.516] | 0.195 [0.0467, 0.345] | 0.542 [0.405, 0.925] | **0.0252 [0.00856, 0.217]** | 0.0283 [0.0115, 0.202] | 0.216 [0.0728, 0.285] | 0.492 [0.364, 0.633] | 1.47 [1.01, 2.16] | 1.72 [1.13, 2.16] | 1.86 [1.02, 2.08] |
+| ackley5 | 4.74 [4.25, 5.76] | 3.83 [3.32, 4.37] | 3.83 [3.22, 4.78] | 4.42 [3.56, 5.5] | 5.14 [4.17, 6.13] | 9.95 [8.52, 11.3] | 4.09 [3.38, 5.42] | **3.61 [2.8, 4.64]** | 5.26 [4.33, 6.31] | 10 [8.52, 11.6] | 15.7 [15, 17.6] | 16.4 [15.2, 17.2] | 16.9 [15.6, 17.5] |
+| rosenbrock4 | 8.95 [5.58, 14.9] | 6.71 [4.8, 8.8] | **4.66 [3.31, 6.48]** | 10.7 [6.64, 15.5] | 5.45 [4.42, 8.44] | 31.2 [14.4, 56.4] | 5.34 [3.75, 9.29] | 6.5 [4.93, 11.8] | 13.1 [6.82, 16.9] | 16.5 [8.64, 31.1] | 70.6 [25.9, 126] | 75.8 [36, 137] | 71 [39.2, 98.9] |
+| levy4 | 0.631 [0.44, 1.34] | 0.211 [0.168, 0.434] | **0.103 [0.0337, 0.242]** | 0.681 [0.288, 1.38] | 0.212 [0.0905, 0.556] | 2.04 [1.2, 2.8] | 0.193 [0.115, 0.434] | 0.254 [0.128, 0.685] | 1.1 [0.254, 1.55] | 0.886 [0.628, 1.57] | 3.16 [2.3, 3.88] | 2.79 [1.73, 3.49] | 3.29 [2.66, 4.61] |
+| styblinski_tang4 | 23.2 [15.5, 35.7] | 16 [2.91, 27.3] | **14.7 [6.48, 28.6]** | 25.1 [13.1, 32] | 22.1 [10.3, 30.2] | 43.1 [35.9, 51.4] | 15.6 [3.93, 21.2] | 18 [5.65, 31.1] | 25.9 [8.74, 33.9] | 29.5 [18.6, 40.7] | 45.4 [36, 48.8] | 44 [34.4, 52.7] | 44.2 [35.6, 53.2] |
+| hartmann6_noisy_homoscedastic | 0.287 [0.156, 0.626] | 0.222 [0.089, 0.416] | **0.214 [0.112, 0.829]** | 0.323 [0.231, 0.538] | 0.292 [0.2, 0.467] | 0.881 [0.525, 1.37] | 0.412 [0.238, 0.947] | 0.265 [0.156, 0.467] | 0.492 [0.239, 0.986] | 0.518 [0.344, 0.863] | 1.7 [1.03, 2.01] | 1.73 [1.4, 2.07] | 1.82 [1.22, 2.05] |
+| mixed_branin_cat4 | 1.31 [0.598, 1.64] | 1.46 [0.552, 2.41] | **0.0661 [0.0155, 2]** | 1.13 [0.434, 2.12] | **0.0661 [0.0155, 2]** | 0.997 [0.497, 2.61] | 1.1 [0.475, 1.73] | 1.34 [0.653, 1.69] | 1.48 [0.706, 2.61] | 1.39 [0.882, 2.19] | 2.91 [1.71, 5.1] | 2.52 [1.46, 3.58] | 1.94 [1.32, 3.27] |
+| hartmann6_embedded20 | 0.523 [0.29, 0.745] | 0.397 [0.271, 0.7] | 0.41 [0.266, 0.689] | 1.8 [1.4, 2.06] | 0.585 [0.347, 0.907] | 1.43 [1.3, 1.74] | 0.374 [0.257, 0.52] | **0.347 [0.223, 0.631]** | 0.528 [0.373, 0.832] | 0.972 [0.605, 1.45] | 1.66 [1.35, 2.08] | 1.55 [1.23, 1.93] | 1.66 [1.3, 1.93] |
 
 **Final simple regret: mean +/- sd**
 
-| problem | kalos_baseline | kalos_matern | kalos_turbo_matern | kalos_auto | kalos_turbo | kalos_thompson | baybe_default | botorch_reference | optuna_tpe | random | sobol | lhs |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| branin | 0.0173 +/- 0.0183 | 0.0166 +/- 0.0192 | 0.00563 +/- 0.0047 | 0.0118 +/- 0.00997 | 0.00243 +/- 0.00218 | 0.0227 +/- 0.0262 | 0.00344 +/- 0.00397 | 0.0189 +/- 0.0242 | 0.575 +/- 0.505 | 2.03 +/- 1.57 | 1.68 +/- 1.6 | 1.74 +/- 1.24 |
-| hartmann3 | 0.00286 +/- 0.00334 | 0.000633 +/- 0.000439 | 0.000611 +/- 0.000344 | 0.00384 +/- 0.00375 | 0.0532 +/- 0.196 | 0.0338 +/- 0.144 | 0.000184 +/- 0.00022 | 0.00254 +/- 0.00316 | 0.159 +/- 0.131 | 0.607 +/- 0.367 | 0.516 +/- 0.341 | 0.5 +/- 0.337 |
-| hartmann6 | 0.248 +/- 0.315 | 0.12 +/- 0.129 | 0.0955 +/- 0.141 | 0.348 +/- 0.451 | 0.28 +/- 0.384 | 0.656 +/- 0.326 | 0.129 +/- 0.151 | 0.267 +/- 0.298 | 0.599 +/- 0.437 | 1.54 +/- 0.65 | 1.63 +/- 0.562 | 1.65 +/- 0.589 |
-| ackley5 | 5.39 +/- 2.07 | 4.48 +/- 2.33 | 4.81 +/- 3.65 | 5.19 +/- 2.78 | 5.68 +/- 2.92 | 10.1 +/- 2.27 | 4.69 +/- 2.1 | 5.52 +/- 2.14 | 10.2 +/- 2.14 | 16 +/- 1.93 | 16 +/- 1.87 | 16.6 +/- 1.47 |
-| rosenbrock4 | 12.2 +/- 10.8 | 7.61 +/- 3.64 | 6.13 +/- 4.78 | 13.1 +/- 12.5 | 8.51 +/- 7.9 | 39.2 +/- 34.9 | 7.03 +/- 4.61 | 12.9 +/- 7.71 | 25.2 +/- 28.9 | 96.7 +/- 95.9 | 83.3 +/- 56.3 | 73.2 +/- 43.6 |
-| levy4 | 1.01 +/- 0.829 | 0.329 +/- 0.283 | 0.427 +/- 0.939 | 0.955 +/- 0.834 | 0.475 +/- 0.662 | 2.18 +/- 1.35 | 0.367 +/- 0.406 | 1.07 +/- 0.804 | 1.58 +/- 1.64 | 3.33 +/- 1.75 | 2.97 +/- 1.6 | 3.4 +/- 1.48 |
-| styblinski_tang4 | 25.8 +/- 16.1 | 17.4 +/- 13.4 | 18.4 +/- 14.2 | 24 +/- 14.1 | 20.5 +/- 12.4 | 44.1 +/- 11.3 | 16 +/- 12 | 22.3 +/- 13.6 | 30.6 +/- 15.1 | 45 +/- 12.4 | 42.8 +/- 13.5 | 43.6 +/- 10.9 |
-| hartmann6_noisy_homoscedastic | 0.509 +/- 0.572 | 0.416 +/- 0.576 | 0.526 +/- 0.643 | 0.476 +/- 0.45 | 0.394 +/- 0.322 | 0.982 +/- 0.587 | 0.632 +/- 0.551 | 0.663 +/- 0.586 | 0.648 +/- 0.454 | 1.55 +/- 0.635 | 1.66 +/- 0.528 | 1.65 +/- 0.558 |
-| mixed_branin_cat4 | 1.6 +/- 1.64 | 1.84 +/- 1.93 | 0.891 +/- 1.16 | 1.47 +/- 1.33 | 0.891 +/- 1.16 | 1.63 +/- 1.64 | 1.18 +/- 0.877 | 1.88 +/- 1.87 | 1.76 +/- 1.43 | 3.42 +/- 2.3 | 3.01 +/- 2.13 | 2.88 +/- 2.89 |
-| hartmann6_embedded20 | 0.607 +/- 0.434 | 0.526 +/- 0.347 | 0.494 +/- 0.306 | 1.74 +/- 0.464 | 0.67 +/- 0.403 | 1.47 +/- 0.392 | 0.501 +/- 0.387 | 0.655 +/- 0.405 | 1.06 +/- 0.508 | 1.68 +/- 0.488 | 1.58 +/- 0.485 | 1.64 +/- 0.489 |
+| problem | kalos_baseline | kalos_matern | kalos_turbo_matern | kalos_auto | kalos_turbo | kalos_thompson | baybe_default | baybe_tuned | botorch_reference | optuna_tpe | random | sobol | lhs |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| branin | 0.0173 +/- 0.0183 | 0.0166 +/- 0.0192 | 0.00563 +/- 0.0047 | 0.0118 +/- 0.00997 | 0.00243 +/- 0.00218 | 0.0227 +/- 0.0262 | 0.00344 +/- 0.00397 | 0.0265 +/- 0.0325 | 0.0189 +/- 0.0242 | 0.575 +/- 0.505 | 2.03 +/- 1.57 | 1.68 +/- 1.6 | 1.74 +/- 1.24 |
+| hartmann3 | 0.00286 +/- 0.00334 | 0.000633 +/- 0.000439 | 0.000611 +/- 0.000344 | 0.00384 +/- 0.00375 | 0.0532 +/- 0.196 | 0.0338 +/- 0.144 | 0.000184 +/- 0.00022 | 0.00195 +/- 0.00643 | 0.00254 +/- 0.00316 | 0.159 +/- 0.131 | 0.607 +/- 0.367 | 0.516 +/- 0.341 | 0.5 +/- 0.337 |
+| hartmann6 | 0.248 +/- 0.315 | 0.12 +/- 0.129 | 0.0955 +/- 0.141 | 0.348 +/- 0.451 | 0.28 +/- 0.384 | 0.656 +/- 0.326 | 0.129 +/- 0.151 | 0.111 +/- 0.127 | 0.267 +/- 0.298 | 0.599 +/- 0.437 | 1.54 +/- 0.65 | 1.63 +/- 0.562 | 1.65 +/- 0.589 |
+| ackley5 | 5.39 +/- 2.07 | 4.48 +/- 2.33 | 4.81 +/- 3.65 | 5.19 +/- 2.78 | 5.68 +/- 2.92 | 10.1 +/- 2.27 | 4.69 +/- 2.1 | 5 +/- 3.94 | 5.52 +/- 2.14 | 10.2 +/- 2.14 | 16 +/- 1.93 | 16 +/- 1.87 | 16.6 +/- 1.47 |
+| rosenbrock4 | 12.2 +/- 10.8 | 7.61 +/- 3.64 | 6.13 +/- 4.78 | 13.1 +/- 12.5 | 8.51 +/- 7.9 | 39.2 +/- 34.9 | 7.03 +/- 4.61 | 8.87 +/- 6.36 | 12.9 +/- 7.71 | 25.2 +/- 28.9 | 96.7 +/- 95.9 | 83.3 +/- 56.3 | 73.2 +/- 43.6 |
+| levy4 | 1.01 +/- 0.829 | 0.329 +/- 0.283 | 0.427 +/- 0.939 | 0.955 +/- 0.834 | 0.475 +/- 0.662 | 2.18 +/- 1.35 | 0.367 +/- 0.406 | 0.444 +/- 0.419 | 1.07 +/- 0.804 | 1.58 +/- 1.64 | 3.33 +/- 1.75 | 2.97 +/- 1.6 | 3.4 +/- 1.48 |
+| styblinski_tang4 | 25.8 +/- 16.1 | 17.4 +/- 13.4 | 18.4 +/- 14.2 | 24 +/- 14.1 | 20.5 +/- 12.4 | 44.1 +/- 11.3 | 16 +/- 12 | 18.4 +/- 12.9 | 22.3 +/- 13.6 | 30.6 +/- 15.1 | 45 +/- 12.4 | 42.8 +/- 13.5 | 43.6 +/- 10.9 |
+| hartmann6_noisy_homoscedastic | 0.509 +/- 0.572 | 0.416 +/- 0.576 | 0.526 +/- 0.643 | 0.476 +/- 0.45 | 0.394 +/- 0.322 | 0.982 +/- 0.587 | 0.632 +/- 0.551 | 0.482 +/- 0.588 | 0.663 +/- 0.586 | 0.648 +/- 0.454 | 1.55 +/- 0.635 | 1.66 +/- 0.528 | 1.65 +/- 0.558 |
+| mixed_branin_cat4 | 1.6 +/- 1.64 | 1.84 +/- 1.93 | 0.891 +/- 1.16 | 1.47 +/- 1.33 | 0.891 +/- 1.16 | 1.63 +/- 1.64 | 1.18 +/- 0.877 | 1.41 +/- 0.992 | 1.88 +/- 1.87 | 1.76 +/- 1.43 | 3.42 +/- 2.3 | 3.01 +/- 2.13 | 2.88 +/- 2.89 |
+| hartmann6_embedded20 | 0.607 +/- 0.434 | 0.526 +/- 0.347 | 0.494 +/- 0.306 | 1.74 +/- 0.464 | 0.67 +/- 0.403 | 1.47 +/- 0.392 | 0.501 +/- 0.387 | 0.466 +/- 0.322 | 0.655 +/- 0.405 | 1.06 +/- 0.508 | 1.68 +/- 0.488 | 1.58 +/- 0.485 | 1.64 +/- 0.489 |
 
 **Normalised AUC of log10 regret (mean log10 regret over the BO rounds): median [IQR width] (bold = lowest median)**
 
-| problem | kalos_baseline | kalos_matern | kalos_turbo_matern | kalos_auto | kalos_turbo | kalos_thompson | baybe_default | botorch_reference | optuna_tpe | random | sobol | lhs |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| branin | -0.822 [0.263] | -0.846 [0.534] | -1.24 [0.341] | -0.771 [0.419] | **-1.41 [0.213]** | -0.486 [0.637] | -1.09 [0.518] | -0.807 [0.314] | 0.0924 [0.436] | 0.385 [0.398] | 0.279 [0.415] | 0.299 [0.369] |
-| hartmann3 | -1.8 [0.433] | -1.96 [0.352] | **-2.07 [0.355]** | -1.82 [0.562] | -2.02 [0.708] | -1.52 [0.435] | -2.04 [0.492] | -1.81 [0.497] | -0.519 [0.223] | -0.0855 [0.44] | -0.235 [0.378] | -0.135 [0.427] |
-| hartmann6 | -0.25 [0.321] | -0.388 [0.482] | -0.424 [0.517] | -0.155 [0.388] | -0.21 [0.347] | 0.0249 [0.31] | **-0.437 [0.604]** | -0.201 [0.28] | -0.0461 [0.142] | 0.269 [0.253] | 0.279 [0.263] | 0.307 [0.226] |
-| ackley5 | 1 [0.109] | **0.889 [0.18]** | 0.893 [0.2] | 0.995 [0.112] | 1.01 [0.142] | 1.12 [0.038] | 0.902 [0.224] | 0.996 [0.0726] | 1.11 [0.0926] | 1.24 [0.0518] | 1.22 [0.0545] | 1.24 [0.0305] |
-| rosenbrock4 | 1.48 [0.254] | 1.27 [0.432] | **1.23 [0.439]** | 1.53 [0.384] | 1.38 [0.413] | 1.91 [0.562] | 1.25 [0.537] | 1.49 [0.341] | 1.59 [0.254] | 2.03 [0.548] | 2.09 [0.571] | 1.97 [0.396] |
-| levy4 | 0.225 [0.356] | -0.136 [0.334] | -0.199 [0.445] | 0.225 [0.299] | -0.072 [0.548] | 0.456 [0.323] | **-0.223 [0.439]** | 0.211 [0.258] | 0.276 [0.389] | 0.577 [0.23] | 0.524 [0.244] | 0.624 [0.262] |
-| styblinski_tang4 | 1.55 [0.234] | 1.46 [0.293] | 1.42 [0.358] | 1.57 [0.264] | 1.59 [0.345] | 1.68 [0.157] | **1.4 [0.321]** | 1.55 [0.297] | 1.62 [0.196] | 1.67 [0.142] | 1.7 [0.132] | 1.67 [0.127] |
-| hartmann6_noisy_homoscedastic | -0.0423 [0.299] | -0.155 [0.454] | **-0.17 [0.485]** | -0.0966 [0.368] | -0.0972 [0.373] | 0.176 [0.223] | 0.0361 [0.425] | 0.0432 [0.372] | 0.0214 [0.234] | 0.285 [0.183] | 0.295 [0.135] | 0.295 [0.132] |
-| mixed_branin_cat4 | 0.432 [0.431] | 0.418 [0.297] | **0.158 [0.869]** | 0.389 [0.563] | **0.158 [0.869]** | 0.435 [0.572] | 0.311 [0.374] | 0.447 [0.325] | 0.454 [0.386] | 0.659 [0.334] | 0.551 [0.385] | 0.554 [0.518] |
-| hartmann6_embedded20 | 0.0025 [0.216] | -0.0557 [0.323] | -0.0929 [0.272] | 0.268 [0.164] | 0.042 [0.277] | 0.232 [0.121] | **-0.136 [0.307]** | 0.0294 [0.271] | 0.155 [0.24] | 0.245 [0.154] | 0.232 [0.184] | 0.254 [0.169] |
+| problem | kalos_baseline | kalos_matern | kalos_turbo_matern | kalos_auto | kalos_turbo | kalos_thompson | baybe_default | baybe_tuned | botorch_reference | optuna_tpe | random | sobol | lhs |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| branin | -0.822 [0.263] | -0.846 [0.534] | -1.24 [0.341] | -0.771 [0.419] | **-1.41 [0.213]** | -0.486 [0.637] | -1.09 [0.518] | -0.794 [0.528] | -0.807 [0.314] | 0.0924 [0.436] | 0.385 [0.398] | 0.279 [0.415] | 0.299 [0.369] |
+| hartmann3 | -1.8 [0.433] | -1.96 [0.352] | **-2.07 [0.355]** | -1.82 [0.562] | -2.02 [0.708] | -1.52 [0.435] | -2.04 [0.492] | -1.98 [0.461] | -1.81 [0.497] | -0.519 [0.223] | -0.0855 [0.44] | -0.235 [0.378] | -0.135 [0.427] |
+| hartmann6 | -0.25 [0.321] | -0.388 [0.482] | -0.424 [0.517] | -0.155 [0.388] | -0.21 [0.347] | 0.0249 [0.31] | -0.437 [0.604] | **-0.451 [0.368]** | -0.201 [0.28] | -0.0461 [0.142] | 0.269 [0.253] | 0.279 [0.263] | 0.307 [0.226] |
+| ackley5 | 1 [0.109] | 0.889 [0.18] | 0.893 [0.2] | 0.995 [0.112] | 1.01 [0.142] | 1.12 [0.038] | 0.902 [0.224] | **0.886 [0.217]** | 0.996 [0.0726] | 1.11 [0.0926] | 1.24 [0.0518] | 1.22 [0.0545] | 1.24 [0.0305] |
+| rosenbrock4 | 1.48 [0.254] | 1.27 [0.432] | **1.23 [0.439]** | 1.53 [0.384] | 1.38 [0.413] | 1.91 [0.562] | 1.25 [0.537] | 1.3 [0.4] | 1.49 [0.341] | 1.59 [0.254] | 2.03 [0.548] | 2.09 [0.571] | 1.97 [0.396] |
+| levy4 | 0.225 [0.356] | -0.136 [0.334] | -0.199 [0.445] | 0.225 [0.299] | -0.072 [0.548] | 0.456 [0.323] | **-0.223 [0.439]** | -0.0765 [0.327] | 0.211 [0.258] | 0.276 [0.389] | 0.577 [0.23] | 0.524 [0.244] | 0.624 [0.262] |
+| styblinski_tang4 | 1.55 [0.234] | 1.46 [0.293] | 1.42 [0.358] | 1.57 [0.264] | 1.59 [0.345] | 1.68 [0.157] | **1.4 [0.321]** | 1.52 [0.352] | 1.55 [0.297] | 1.62 [0.196] | 1.67 [0.142] | 1.7 [0.132] | 1.67 [0.127] |
+| hartmann6_noisy_homoscedastic | -0.0423 [0.299] | -0.155 [0.454] | **-0.17 [0.485]** | -0.0966 [0.368] | -0.0972 [0.373] | 0.176 [0.223] | 0.0361 [0.425] | -0.139 [0.343] | 0.0432 [0.372] | 0.0214 [0.234] | 0.285 [0.183] | 0.295 [0.135] | 0.295 [0.132] |
+| mixed_branin_cat4 | 0.432 [0.431] | 0.418 [0.297] | **0.158 [0.869]** | 0.389 [0.563] | **0.158 [0.869]** | 0.435 [0.572] | 0.311 [0.374] | 0.28 [0.443] | 0.447 [0.325] | 0.454 [0.386] | 0.659 [0.334] | 0.551 [0.385] | 0.554 [0.518] |
+| hartmann6_embedded20 | 0.0025 [0.216] | -0.0557 [0.323] | -0.0929 [0.272] | 0.268 [0.164] | 0.042 [0.277] | 0.232 [0.121] | -0.136 [0.307] | **-0.138 [0.436]** | 0.0294 [0.271] | 0.155 [0.24] | 0.245 [0.154] | 0.232 [0.184] | 0.254 [0.169] |
 
 **Evaluations to target (regret <= 0.1 x initial-design regret): median over successful seeds / success probability**
 
-| problem | kalos_baseline | kalos_matern | kalos_turbo_matern | kalos_auto | kalos_turbo | kalos_thompson | baybe_default | botorch_reference | optuna_tpe | random | sobol | lhs |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| branin | 11 / 1.00 | 11 / 1.00 | 8 / 1.00 | 11 / 0.97 | 8 / 1.00 | 12.5 / 1.00 | 10 / 1.00 | 10 / 0.97 | 14 / 0.57 | 8 / 0.17 | 11 / 0.27 | 11 / 0.17 |
-| hartmann3 | 6.5 / 1.00 | 8 / 1.00 | 8 / 1.00 | 6 / 1.00 | 5.5 / 0.93 | 8 / 0.90 | 10 / 1.00 | 7 / 1.00 | 19 / 0.43 | 25 / 0.03 | 18 / 0.10 | 15 / 0.13 |
-| hartmann6 | 19 / 0.70 | 16 / 0.83 | 17 / 0.93 | 17 / 0.57 | 18 / 0.60 | 13 / 0.03 | 15.5 / 0.73 | 20 / 0.43 | 20 / 0.03 | n/a / 0.00 | n/a / 0.00 | n/a / 0.00 |
-| ackley5 | n/a / 0.00 | n/a / 0.00 | 20.5 / 0.07 | n/a / 0.00 | n/a / 0.00 | n/a / 0.00 | n/a / 0.00 | n/a / 0.00 | n/a / 0.00 | n/a / 0.00 | n/a / 0.00 | n/a / 0.00 |
-| rosenbrock4 | 14.5 / 0.67 | 12 / 0.77 | 13 / 0.77 | 17 / 0.63 | 12 / 0.67 | 20 / 0.30 | 10 / 0.77 | 12.5 / 0.53 | 11.5 / 0.40 | 14 / 0.17 | 23 / 0.03 | 14.5 / 0.13 |
-| levy4 | 17 / 0.33 | 15 / 0.83 | 13.5 / 0.87 | 16 / 0.37 | 14 / 0.77 | 21 / 0.10 | 13 / 0.70 | 14 / 0.37 | 20 / 0.20 | 22 / 0.03 | n/a / 0.00 | 13 / 0.03 |
-| styblinski_tang4 | 16 / 0.13 | 14.5 / 0.27 | 16 / 0.27 | 21.5 / 0.13 | 22.5 / 0.20 | n/a / 0.00 | 15 / 0.30 | 22 / 0.20 | n/a / 0.00 | n/a / 0.00 | n/a / 0.00 | n/a / 0.00 |
-| hartmann6_noisy_homoscedastic | 22 / 0.30 | 21 / 0.40 | 20 / 0.43 | 18 / 0.17 | 21 / 0.17 | 18 / 0.03 | 15 / 0.13 | 22 / 0.13 | 15 / 0.10 | n/a / 0.00 | n/a / 0.00 | n/a / 0.00 |
-| mixed_branin_cat4 | 15 / 0.40 | 14 / 0.37 | 13.5 / 0.60 | 16.5 / 0.47 | 13.5 / 0.60 | 12 / 0.40 | 15 / 0.50 | 15.5 / 0.33 | 11 / 0.33 | 9 / 0.10 | 19 / 0.23 | 8.5 / 0.13 |
-| hartmann6_embedded20 | 12.5 / 0.13 | n/a / 0.00 | 14 / 0.07 | n/a / 0.00 | 12 / 0.10 | n/a / 0.00 | 11.5 / 0.07 | 12.5 / 0.07 | 13 / 0.03 | n/a / 0.00 | n/a / 0.00 | n/a / 0.00 |
+| problem | kalos_baseline | kalos_matern | kalos_turbo_matern | kalos_auto | kalos_turbo | kalos_thompson | baybe_default | baybe_tuned | botorch_reference | optuna_tpe | random | sobol | lhs |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| branin | 11 / 1.00 | 11 / 1.00 | 8 / 1.00 | 11 / 0.97 | 8 / 1.00 | 12.5 / 1.00 | 10 / 1.00 | 11 / 1.00 | 10 / 0.97 | 14 / 0.57 | 8 / 0.17 | 11 / 0.27 | 11 / 0.17 |
+| hartmann3 | 6.5 / 1.00 | 8 / 1.00 | 8 / 1.00 | 6 / 1.00 | 5.5 / 0.93 | 8 / 0.90 | 10 / 1.00 | 9 / 1.00 | 7 / 1.00 | 19 / 0.43 | 25 / 0.03 | 18 / 0.10 | 15 / 0.13 |
+| hartmann6 | 19 / 0.70 | 16 / 0.83 | 17 / 0.93 | 17 / 0.57 | 18 / 0.60 | 13 / 0.03 | 15.5 / 0.73 | 17 / 0.80 | 20 / 0.43 | 20 / 0.03 | n/a / 0.00 | n/a / 0.00 | n/a / 0.00 |
+| ackley5 | n/a / 0.00 | n/a / 0.00 | 20.5 / 0.07 | n/a / 0.00 | n/a / 0.00 | n/a / 0.00 | n/a / 0.00 | n/a / 0.00 | n/a / 0.00 | n/a / 0.00 | n/a / 0.00 | n/a / 0.00 | n/a / 0.00 |
+| rosenbrock4 | 14.5 / 0.67 | 12 / 0.77 | 13 / 0.77 | 17 / 0.63 | 12 / 0.67 | 20 / 0.30 | 10 / 0.77 | 10 / 0.70 | 12.5 / 0.53 | 11.5 / 0.40 | 14 / 0.17 | 23 / 0.03 | 14.5 / 0.13 |
+| levy4 | 17 / 0.33 | 15 / 0.83 | 13.5 / 0.87 | 16 / 0.37 | 14 / 0.77 | 21 / 0.10 | 13 / 0.70 | 15 / 0.67 | 14 / 0.37 | 20 / 0.20 | 22 / 0.03 | n/a / 0.00 | 13 / 0.03 |
+| styblinski_tang4 | 16 / 0.13 | 14.5 / 0.27 | 16 / 0.27 | 21.5 / 0.13 | 22.5 / 0.20 | n/a / 0.00 | 15 / 0.30 | 19 / 0.27 | 22 / 0.20 | n/a / 0.00 | n/a / 0.00 | n/a / 0.00 | n/a / 0.00 |
+| hartmann6_noisy_homoscedastic | 22 / 0.30 | 21 / 0.40 | 20 / 0.43 | 18 / 0.17 | 21 / 0.17 | 18 / 0.03 | 15 / 0.13 | 20 / 0.37 | 22 / 0.13 | 15 / 0.10 | n/a / 0.00 | n/a / 0.00 | n/a / 0.00 |
+| mixed_branin_cat4 | 15 / 0.40 | 14 / 0.37 | 13.5 / 0.60 | 16.5 / 0.47 | 13.5 / 0.60 | 12 / 0.40 | 15 / 0.50 | 14 / 0.47 | 15.5 / 0.33 | 11 / 0.33 | 9 / 0.10 | 19 / 0.23 | 8.5 / 0.13 |
+| hartmann6_embedded20 | 12.5 / 0.13 | n/a / 0.00 | 14 / 0.07 | n/a / 0.00 | 12 / 0.10 | n/a / 0.00 | 11.5 / 0.07 | 12.5 / 0.13 | 12.5 / 0.07 | 13 / 0.03 | n/a / 0.00 | n/a / 0.00 | n/a / 0.00 |
 
 **Ask latency per recommendation, seconds: median / p90 (5-6 benchmark processes sharing the machine)**
 
-| problem | kalos_baseline | kalos_matern | kalos_turbo_matern | kalos_auto | kalos_turbo | kalos_thompson | baybe_default | botorch_reference | optuna_tpe | random | sobol | lhs |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| branin | 0.0836 / 0.156 | 0.116 / 0.175 | 0.122 / 0.163 | 0.141 / 0.24 | 0.172 / 0.39 | 0.0988 / 0.128 | 0.105 / 0.197 | 0.124 / 0.26 | 0.000434 / 0.000536 | 5.83e-06 / 1.08e-05 | 6.5e-06 / 9.64e-06 | 5.37e-06 / 8.82e-06 |
-| hartmann3 | 0.225 / 0.564 | 0.202 / 0.474 | 0.199 / 0.378 | 0.322 / 0.658 | 0.275 / 0.504 | 0.132 / 0.192 | 0.169 / 0.444 | 0.277 / 0.759 | 0.000509 / 0.00066 | 6.04e-06 / 1.05e-05 | 6.75e-06 / 1.09e-05 | 5.5e-06 / 7.87e-06 |
-| hartmann6 | 0.198 / 0.45 | 0.254 / 0.43 | 0.235 / 0.438 | 0.371 / 0.674 | 0.323 / 0.527 | 0.201 / 0.265 | 0.184 / 0.308 | 0.249 / 0.486 | 0.000786 / 0.000997 | 6.08e-06 / 1.08e-05 | 6.83e-06 / 1.46e-05 | 5.54e-06 / 8.63e-06 |
-| ackley5 | 0.137 / 0.4 | 0.186 / 0.401 | 0.175 / 0.289 | 0.251 / 0.514 | 0.221 / 0.401 | 0.152 / 0.2 | 0.249 / 0.604 | 0.304 / 0.812 | 0.000702 / 0.00097 | 6.04e-06 / 1.43e-05 | 6.67e-06 / 1.03e-05 | 5.5e-06 / 1e-05 |
-| rosenbrock4 | 0.125 / 0.211 | 0.18 / 0.267 | 0.164 / 0.263 | 0.202 / 0.314 | 0.195 / 0.3 | 0.125 / 0.166 | 0.141 / 0.25 | 0.158 / 0.264 | 0.000594 / 0.000771 | 5.92e-06 / 1.09e-05 | 6.63e-06 / 1.48e-05 | 5.58e-06 / 1.34e-05 |
-| levy4 | 0.13 / 0.343 | 0.184 / 0.28 | 0.168 / 0.263 | 0.208 / 0.395 | 0.199 / 0.322 | 0.129 / 0.174 | 0.155 / 0.274 | 0.167 / 0.358 | 0.000603 / 0.000918 | 5.98e-06 / 1.4e-05 | 6.79e-06 / 1.44e-05 | 5.5e-06 / 1.33e-05 |
-| styblinski_tang4 | 0.156 / 0.381 | 0.177 / 0.286 | 0.161 / 0.236 | 0.227 / 0.454 | 0.187 / 0.28 | 0.132 / 0.172 | 0.175 / 0.335 | 0.24 / 0.554 | 0.000604 / 0.00085 | 5.96e-06 / 1.25e-05 | 6.63e-06 / 1.48e-05 | 5.46e-06 / 9.34e-06 |
-| hartmann6_noisy_homoscedastic | 0.247 / 0.652 | 0.231 / 0.525 | 0.206 / 0.34 | 0.362 / 0.787 | 0.303 / 0.51 | 0.196 / 0.265 | 0.282 / 0.767 | 0.39 / 0.905 | 0.00078 / 0.000953 | 6.29e-06 / 1.07e-05 | 7.04e-06 / 1.31e-05 | 5.83e-06 / 1.36e-05 |
-| mixed_branin_cat4 | 0.563 / 0.987 | 1.09 / 1.87 | 1.16 / 2 | 1.23 / 2.17 | 1.3 / 2.27 | 0.876 / 1.73 | 0.251 / 0.392 | 0.813 / 1.28 | 0.000519 / 0.000706 | 7.96e-06 / 1.27e-05 | 8.79e-06 / 1.75e-05 | 7.5e-06 / 1.27e-05 |
-| hartmann6_embedded20 | 0.448 / 0.84 | 0.322 / 0.586 | 0.288 / 0.517 | 0.00104 / 0.0014 | 0.838 / 1.43 | 0.628 / 0.861 | 0.24 / 0.492 | 0.605 / 1.13 | 0.00197 / 0.00238 | 6.62e-06 / 1.44e-05 | 7.52e-06 / 1.32e-05 | 6.17e-06 / 1.4e-05 |
+| problem | kalos_baseline | kalos_matern | kalos_turbo_matern | kalos_auto | kalos_turbo | kalos_thompson | baybe_default | baybe_tuned | botorch_reference | optuna_tpe | random | sobol | lhs |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| branin | 0.0836 / 0.156 | 0.116 / 0.175 | 0.122 / 0.163 | 0.141 / 0.24 | 0.172 / 0.39 | 0.0988 / 0.128 | 0.105 / 0.197 | 0.167 / 0.362 | 0.124 / 0.26 | 0.000434 / 0.000536 | 5.83e-06 / 1.08e-05 | 6.5e-06 / 9.64e-06 | 5.37e-06 / 8.82e-06 |
+| hartmann3 | 0.225 / 0.564 | 0.202 / 0.474 | 0.199 / 0.378 | 0.322 / 0.658 | 0.275 / 0.504 | 0.132 / 0.192 | 0.169 / 0.444 | 0.28 / 1.57 | 0.277 / 0.759 | 0.000509 / 0.00066 | 6.04e-06 / 1.05e-05 | 6.75e-06 / 1.09e-05 | 5.5e-06 / 7.87e-06 |
+| hartmann6 | 0.198 / 0.45 | 0.254 / 0.43 | 0.235 / 0.438 | 0.371 / 0.674 | 0.323 / 0.527 | 0.201 / 0.265 | 0.184 / 0.308 | 0.289 / 0.508 | 0.249 / 0.486 | 0.000786 / 0.000997 | 6.08e-06 / 1.08e-05 | 6.83e-06 / 1.46e-05 | 5.54e-06 / 8.63e-06 |
+| ackley5 | 0.137 / 0.4 | 0.186 / 0.401 | 0.175 / 0.289 | 0.251 / 0.514 | 0.221 / 0.401 | 0.152 / 0.2 | 0.249 / 0.604 | 0.432 / 1.39 | 0.304 / 0.812 | 0.000702 / 0.00097 | 6.04e-06 / 1.43e-05 | 6.67e-06 / 1.03e-05 | 5.5e-06 / 1e-05 |
+| rosenbrock4 | 0.125 / 0.211 | 0.18 / 0.267 | 0.164 / 0.263 | 0.202 / 0.314 | 0.195 / 0.3 | 0.125 / 0.166 | 0.141 / 0.25 | 0.216 / 0.351 | 0.158 / 0.264 | 0.000594 / 0.000771 | 5.92e-06 / 1.09e-05 | 6.63e-06 / 1.48e-05 | 5.58e-06 / 1.34e-05 |
+| levy4 | 0.13 / 0.343 | 0.184 / 0.28 | 0.168 / 0.263 | 0.208 / 0.395 | 0.199 / 0.322 | 0.129 / 0.174 | 0.155 / 0.274 | 0.229 / 0.419 | 0.167 / 0.358 | 0.000603 / 0.000918 | 5.98e-06 / 1.4e-05 | 6.79e-06 / 1.44e-05 | 5.5e-06 / 1.33e-05 |
+| styblinski_tang4 | 0.156 / 0.381 | 0.177 / 0.286 | 0.161 / 0.236 | 0.227 / 0.454 | 0.187 / 0.28 | 0.132 / 0.172 | 0.175 / 0.335 | 0.283 / 0.581 | 0.24 / 0.554 | 0.000604 / 0.00085 | 5.96e-06 / 1.25e-05 | 6.63e-06 / 1.48e-05 | 5.46e-06 / 9.34e-06 |
+| hartmann6_noisy_homoscedastic | 0.247 / 0.652 | 0.231 / 0.525 | 0.206 / 0.34 | 0.362 / 0.787 | 0.303 / 0.51 | 0.196 / 0.265 | 0.282 / 0.767 | 0.483 / 1.36 | 0.39 / 0.905 | 0.00078 / 0.000953 | 6.29e-06 / 1.07e-05 | 7.04e-06 / 1.31e-05 | 5.83e-06 / 1.36e-05 |
+| mixed_branin_cat4 | 0.563 / 0.987 | 1.09 / 1.87 | 1.16 / 2 | 1.23 / 2.17 | 1.3 / 2.27 | 0.876 / 1.73 | 0.251 / 0.392 | 0.434 / 0.654 | 0.813 / 1.28 | 0.000519 / 0.000706 | 7.96e-06 / 1.27e-05 | 8.79e-06 / 1.75e-05 | 7.5e-06 / 1.27e-05 |
+| hartmann6_embedded20 | 0.448 / 0.84 | 0.322 / 0.586 | 0.288 / 0.517 | 0.00104 / 0.0014 | 0.838 / 1.43 | 0.628 / 0.861 | 0.24 / 0.492 | 0.359 / 0.917 | 0.605 / 1.13 | 0.00197 / 0.00238 | 6.62e-06 / 1.44e-05 | 7.52e-06 / 1.32e-05 | 6.17e-06 / 1.4e-05 |
 
 **Peak RSS of the single-unit worker process, MB (median; includes interpreter + library imports)**
 
-| problem | kalos_baseline | kalos_matern | kalos_turbo_matern | kalos_auto | kalos_turbo | kalos_thompson | baybe_default | botorch_reference | optuna_tpe | random | sobol | lhs |
-|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| branin | 384 | 386 | 386 | 391 | 394 | 405 | 369 | 406 | 299 | 293 | 292 | 292 |
-| hartmann3 | 384 | 386 | 387 | 392 | 390 | 407 | 369 | 408 | 300 | 292 | 292 | 292 |
-| hartmann6 | 385 | 386 | 387 | 392 | 389 | 415 | 370 | 407 | 300 | 292 | 292 | 293 |
-| ackley5 | 384 | 386 | 386 | 390 | 390 | 411 | 370 | 407 | 300 | 292 | 292 | 292 |
-| rosenbrock4 | 385 | 387 | 388 | 389 | 388 | 408 | 370 | 408 | 300 | 292 | 292 | 292 |
-| levy4 | 384 | 387 | 387 | 389 | 390 | 408 | 370 | 407 | 300 | 292 | 292 | 292 |
-| styblinski_tang4 | 384 | 385 | 386 | 389 | 387 | 409 | 370 | 406 | 300 | 292 | 292 | 292 |
-| hartmann6_noisy_homoscedastic | 386 | 387 | 387 | 392 | 391 | 415 | 370 | 407 | 300 | 292 | 292 | 292 |
-| mixed_branin_cat4 | 395 | 396 | 396 | 400 | 401 | 420 | 370 | 420 | 299 | 292 | 292 | 292 |
-| hartmann6_embedded20 | 384 | 386 | 385 | 294 | 387 | 454 | 369 | 446 | 300 | 292 | 292 | 293 |
+| problem | kalos_baseline | kalos_matern | kalos_turbo_matern | kalos_auto | kalos_turbo | kalos_thompson | baybe_default | baybe_tuned | botorch_reference | optuna_tpe | random | sobol | lhs |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| branin | 384 | 386 | 386 | 391 | 394 | 405 | 369 | 389 | 406 | 299 | 293 | 292 | 292 |
+| hartmann3 | 384 | 386 | 387 | 392 | 390 | 407 | 369 | 390 | 408 | 300 | 292 | 292 | 292 |
+| hartmann6 | 385 | 386 | 387 | 392 | 389 | 415 | 370 | 390 | 407 | 300 | 292 | 292 | 293 |
+| ackley5 | 384 | 386 | 386 | 390 | 390 | 411 | 370 | 391 | 407 | 300 | 292 | 292 | 292 |
+| rosenbrock4 | 385 | 387 | 388 | 389 | 388 | 408 | 370 | 392 | 408 | 300 | 292 | 292 | 292 |
+| levy4 | 384 | 387 | 387 | 389 | 390 | 408 | 370 | 391 | 407 | 300 | 292 | 292 | 292 |
+| styblinski_tang4 | 384 | 385 | 386 | 389 | 387 | 409 | 370 | 390 | 406 | 300 | 292 | 292 | 292 |
+| hartmann6_noisy_homoscedastic | 386 | 387 | 387 | 392 | 391 | 415 | 370 | 391 | 407 | 300 | 292 | 292 | 292 |
+| mixed_branin_cat4 | 395 | 396 | 396 | 400 | 401 | 420 | 370 | 393 | 420 | 299 | 292 | 292 | 292 |
+| hartmann6_embedded20 | 384 | 386 | 385 | 294 | 387 | 454 | 369 | 389 | 446 | 300 | 292 | 292 | 293 |
 
 **Paired on shared seeds: method minus `kalos_baseline`, final simple regret** (negative difference = the method beats `kalos_baseline`; W/T/L counted for the method; Holm across problems within each method)
 
@@ -293,6 +326,16 @@ Unit status counts (method: status=n): baybe_default: ok=300; botorch_reference:
 | baybe_default | hartmann6_noisy_homoscedastic | 30 | 0.0725 [-0.0368, 0.168] | 0.18 | 0.37 | +0.28 | +0.21 | 12/0/18 |
 | baybe_default | mixed_branin_cat4 | 30 | -0.29 [-0.888, 0.456] | 0.34 | 0.37 | -0.21 | -0.13 | 16/1/13 |
 | baybe_default | hartmann6_embedded20 | 30 | -0.0966 [-0.289, 0.00257] | 0.073 | 0.22 | -0.38 | -0.20 | 20/0/10 |
+| baybe_tuned | branin | 30 | 0.004 [-0.00608, 0.0137] | 0.24 | 0.95 | +0.25 | +0.18 | 12/0/18 |
+| baybe_tuned | hartmann3 | 30 | -0.000151 [-0.00143, 0.0003] | 0.14 | 0.7 | -0.31 | -0.15 | 16/0/14 |
+| baybe_tuned | hartmann6 | 30 | -0.0372 [-0.0997, -0.0185] | 0.004 | 0.036 | -0.59 | -0.44 | 24/0/6 |
+| baybe_tuned | ackley5 | 30 | -1.16 [-1.59, -0.0814] | 0.04 | 0.28 | -0.43 | -0.41 | 22/0/8 |
+| baybe_tuned | rosenbrock4 | 30 | -0.594 [-3.1, 1.5] | 0.3 | 0.95 | -0.22 | -0.20 | 17/1/12 |
+| baybe_tuned | levy4 | 30 | -0.361 [-0.567, -0.201] | 0.00073 | 0.0073 | -0.68 | -0.52 | 24/0/6 |
+| baybe_tuned | styblinski_tang4 | 30 | -3.49 [-12.1, 1.2] | 0.084 | 0.5 | -0.36 | -0.27 | 20/0/10 |
+| baybe_tuned | hartmann6_noisy_homoscedastic | 30 | 0.0615 [-0.153, 0.105] | 0.95 | 1 | +0.02 | -0.02 | 13/0/17 |
+| baybe_tuned | mixed_branin_cat4 | 30 | 0.0539 [-0.716, 0.867] | 0.97 | 1 | +0.01 | +0.04 | 13/2/15 |
+| baybe_tuned | hartmann6_embedded20 | 30 | -0.0748 [-0.261, 0.0194] | 0.031 | 0.25 | -0.45 | -0.19 | 19/0/11 |
 | botorch_reference | branin | 30 | 0.00118 [-0.00774, 0.00521] | 0.87 | 1 | -0.04 | -0.06 | 14/0/16 |
 | botorch_reference | hartmann3 | 30 | 7.87e-05 [-0.000188, 0.000315] | 0.81 | 1 | +0.05 | -0.00 | 13/0/17 |
 | botorch_reference | hartmann6 | 30 | 0.00166 [-0.0129, 0.0461] | 0.57 | 1 | +0.12 | +0.12 | 15/0/15 |
@@ -408,6 +451,16 @@ Unit status counts (method: status=n): baybe_default: ok=300; botorch_reference:
 | baybe_default | hartmann6_noisy_homoscedastic | 30 | 0.0163 [-0.0629, 0.0934] | 0.7 | 0.74 | +0.08 | +0.08 | 14/0/16 |
 | baybe_default | mixed_branin_cat4 | 30 | -0.0627 [-0.196, 0.0901] | 0.37 | 0.74 | -0.20 | -0.13 | 17/1/12 |
 | baybe_default | hartmann6_embedded20 | 30 | -0.0688 [-0.209, -0.0225] | 0.0071 | 0.021 | -0.55 | -0.27 | 23/0/7 |
+| baybe_tuned | branin | 30 | -0.00414 [-0.177, 0.236] | 0.78 | 0.99 | +0.06 | +0.10 | 15/0/15 |
+| baybe_tuned | hartmann3 | 30 | -0.0284 [-0.25, 0.0765] | 0.26 | 0.88 | -0.24 | -0.17 | 17/0/13 |
+| baybe_tuned | hartmann6 | 30 | -0.231 [-0.323, -0.0929] | 5e-05 | 0.0005 | -0.79 | -0.41 | 25/0/5 |
+| baybe_tuned | ackley5 | 30 | -0.109 [-0.152, -0.0498] | 0.00031 | 0.0028 | -0.72 | -0.40 | 22/0/8 |
+| baybe_tuned | rosenbrock4 | 30 | -0.0884 [-0.163, -9.23e-05] | 0.0099 | 0.069 | -0.54 | -0.33 | 20/1/9 |
+| baybe_tuned | levy4 | 30 | -0.186 [-0.42, -0.0996] | 0.00087 | 0.007 | -0.67 | -0.51 | 22/0/8 |
+| baybe_tuned | styblinski_tang4 | 30 | -0.0316 [-0.236, -0.0031] | 0.045 | 0.26 | -0.42 | -0.26 | 20/0/10 |
+| baybe_tuned | hartmann6_noisy_homoscedastic | 30 | -0.117 [-0.235, 0.0469] | 0.22 | 0.88 | -0.26 | -0.17 | 17/0/13 |
+| baybe_tuned | mixed_branin_cat4 | 30 | 0 [-0.186, 0.0603] | 0.49 | 0.99 | -0.15 | -0.07 | 14/2/14 |
+| baybe_tuned | hartmann6_embedded20 | 30 | -0.114 [-0.21, -0.0133] | 0.043 | 0.26 | -0.42 | -0.21 | 20/0/10 |
 | botorch_reference | branin | 30 | 0.0103 [-0.0712, 0.067] | 0.72 | 1 | +0.08 | +0.08 | 14/0/16 |
 | botorch_reference | hartmann3 | 30 | 0.00253 [-0.0768, 0.128] | 0.58 | 1 | +0.12 | +0.01 | 14/0/16 |
 | botorch_reference | hartmann6 | 30 | 0.0305 [-0.017, 0.0697] | 0.24 | 1 | +0.25 | +0.12 | 13/0/17 |
@@ -523,6 +576,16 @@ Unit status counts (method: status=n): baybe_default: ok=300; botorch_reference:
 | kalos_thompson | hartmann6_noisy_homoscedastic | 30 | 0.437 [0.0617, 0.525] | 0.0037 | 0.0075 | +0.59 | +0.39 | 7/0/23 |
 | kalos_thompson | mixed_branin_cat4 | 30 | 0.149 [-0.243, 0.737] | 0.28 | 0.28 | +0.23 | +0.10 | 12/1/17 |
 | kalos_thompson | hartmann6_embedded20 | 30 | 1.01 [0.826, 1.13] | 9.3e-09 | 5.6e-08 | +0.99 | +0.88 | 2/0/28 |
+| baybe_tuned | branin | 30 | 0.0151 [0.00826, 0.0244] | 4.7e-08 | 4.2e-07 | +0.97 | +0.74 | 2/0/28 |
+| baybe_tuned | hartmann3 | 30 | 0.000556 [0.000427, 0.000784] | 1.9e-09 | 1.9e-08 | +1.00 | +0.89 | 0/0/30 |
+| baybe_tuned | hartmann6 | 30 | 0.000117 [-0.0132, 0.00617] | 0.44 | 1 | -0.17 | +0.01 | 14/0/16 |
+| baybe_tuned | ackley5 | 30 | -0.127 [-1.13, 0.511] | 0.63 | 1 | -0.11 | -0.15 | 16/0/14 |
+| baybe_tuned | rosenbrock4 | 30 | 1.38 [0.0535, 2.23] | 0.035 | 0.24 | +0.44 | +0.17 | 10/0/20 |
+| baybe_tuned | levy4 | 30 | 0.0579 [-0.0137, 0.168] | 0.19 | 0.76 | +0.28 | +0.16 | 10/0/20 |
+| baybe_tuned | styblinski_tang4 | 30 | 1.1 [-0.308, 2.25] | 0.13 | 0.65 | +0.32 | +0.12 | 11/0/19 |
+| baybe_tuned | hartmann6_noisy_homoscedastic | 30 | -0.093 [-0.179, 0.00416] | 0.017 | 0.14 | -0.49 | -0.26 | 18/0/12 |
+| baybe_tuned | mixed_branin_cat4 | 30 | 0.102 [0.0251, 0.183] | 0.11 | 0.63 | +0.35 | +0.16 | 8/1/21 |
+| baybe_tuned | hartmann6_embedded20 | 30 | -0.00707 [-0.0248, 0.0567] | 0.92 | 1 | -0.02 | -0.02 | 16/0/14 |
 | botorch_reference | branin | 30 | 0.00594 [0.00248, 0.0156] | 0.00026 | 0.0021 | +0.72 | +0.59 | 8/0/22 |
 | botorch_reference | hartmann3 | 30 | 0.000561 [0.000396, 0.00137] | 1.9e-09 | 1.9e-08 | +1.00 | +0.92 | 0/0/30 |
 | botorch_reference | hartmann6 | 30 | 0.0442 [0.0291, 0.172] | 0.00038 | 0.0027 | +0.71 | +0.46 | 7/0/23 |
@@ -638,6 +701,16 @@ Unit status counts (method: status=n): baybe_default: ok=300; botorch_reference:
 | kalos_thompson | hartmann6_noisy_homoscedastic | 30 | 0.141 [0.0683, 0.292] | 0.002 | 0.004 | +0.63 | +0.30 | 9/0/21 |
 | kalos_thompson | mixed_branin_cat4 | 30 | 0.0185 [-0.224, 0.282] | 0.69 | 0.69 | +0.09 | +0.13 | 13/1/16 |
 | kalos_thompson | hartmann6_embedded20 | 30 | 0.361 [0.291, 0.444] | 9.3e-09 | 8.4e-08 | +0.99 | +0.82 | 2/0/28 |
+| baybe_tuned | branin | 30 | 0.417 [0.195, 0.598] | 2.3e-06 | 2.3e-05 | +0.88 | +0.52 | 5/0/25 |
+| baybe_tuned | hartmann3 | 30 | 0.0867 [-0.0116, 0.232] | 0.073 | 0.44 | +0.38 | +0.11 | 11/0/19 |
+| baybe_tuned | hartmann6 | 30 | -0.0218 [-0.0459, 0.00696] | 0.61 | 1 | -0.11 | +0.01 | 19/0/11 |
+| baybe_tuned | ackley5 | 30 | 0.00112 [-0.0403, 0.0235] | 0.84 | 1 | -0.05 | -0.07 | 15/0/15 |
+| baybe_tuned | rosenbrock4 | 30 | 0.0545 [0.0162, 0.139] | 0.002 | 0.018 | +0.63 | +0.12 | 9/0/21 |
+| baybe_tuned | levy4 | 30 | 0.172 [0.0575, 0.233] | 0.061 | 0.42 | +0.39 | +0.14 | 9/0/21 |
+| baybe_tuned | styblinski_tang4 | 30 | 0.027 [0.00215, 0.0973] | 0.038 | 0.31 | +0.43 | +0.15 | 8/0/22 |
+| baybe_tuned | hartmann6_noisy_homoscedastic | 30 | -0.0426 [-0.113, 0.0257] | 0.08 | 0.44 | -0.37 | -0.19 | 17/0/13 |
+| baybe_tuned | mixed_branin_cat4 | 30 | 0.0312 [-0.00138, 0.0536] | 0.12 | 0.46 | +0.34 | +0.04 | 10/1/19 |
+| baybe_tuned | hartmann6_embedded20 | 30 | 0.00378 [-0.0219, 0.0304] | 0.57 | 1 | +0.12 | +0.01 | 14/0/16 |
 | botorch_reference | branin | 30 | 0.426 [0.065, 0.514] | 0.00028 | 0.0017 | +0.72 | +0.54 | 8/0/22 |
 | botorch_reference | hartmann3 | 30 | 0.19 [0.0925, 0.286] | 0.00028 | 0.0017 | +0.72 | +0.30 | 7/0/23 |
 | botorch_reference | hartmann6 | 30 | 0.221 [0.143, 0.415] | 1.7e-06 | 1.7e-05 | +0.89 | +0.48 | 5/0/25 |
@@ -699,6 +772,7 @@ Unit status counts (method: status=n): baybe_default: ok=300; botorch_reference:
 | kalos_turbo vs kalos_baseline | branin, levy4, mixed_branin_cat4 | - | hartmann3, hartmann6, ackley5, rosenbrock4, styblinski_tang4, hartmann6_noisy_homoscedastic, hartmann6_embedded20 |
 | kalos_thompson vs kalos_baseline | - | hartmann3, hartmann6, ackley5, rosenbrock4, levy4, styblinski_tang4, hartmann6_noisy_homoscedastic, hartmann6_embedded20 | branin, mixed_branin_cat4 |
 | baybe_default vs kalos_baseline | branin, hartmann3, rosenbrock4, levy4, styblinski_tang4 | - | hartmann6, ackley5, hartmann6_noisy_homoscedastic, mixed_branin_cat4, hartmann6_embedded20 |
+| baybe_tuned vs kalos_baseline | hartmann6, levy4 | - | branin, hartmann3, ackley5, rosenbrock4, styblinski_tang4, hartmann6_noisy_homoscedastic, mixed_branin_cat4, hartmann6_embedded20 |
 | botorch_reference vs kalos_baseline | - | - | branin, hartmann3, hartmann6, ackley5, rosenbrock4, levy4, styblinski_tang4, hartmann6_noisy_homoscedastic, mixed_branin_cat4, hartmann6_embedded20 |
 | optuna_tpe vs kalos_baseline | - | branin, hartmann3, hartmann6, ackley5, rosenbrock4, hartmann6_embedded20 | levy4, styblinski_tang4, hartmann6_noisy_homoscedastic, mixed_branin_cat4 |
 | random vs kalos_baseline | - | branin, hartmann3, hartmann6, ackley5, rosenbrock4, levy4, styblinski_tang4, hartmann6_noisy_homoscedastic, mixed_branin_cat4, hartmann6_embedded20 | - |
@@ -710,6 +784,7 @@ Unit status counts (method: status=n): baybe_default: ok=300; botorch_reference:
 | kalos_auto vs baybe_default | - | branin, hartmann3, hartmann6, rosenbrock4, levy4, styblinski_tang4, hartmann6_embedded20 | ackley5, hartmann6_noisy_homoscedastic, mixed_branin_cat4 |
 | kalos_turbo vs baybe_default | - | hartmann3 | branin, hartmann6, ackley5, rosenbrock4, levy4, styblinski_tang4, hartmann6_noisy_homoscedastic, mixed_branin_cat4, hartmann6_embedded20 |
 | kalos_thompson vs baybe_default | - | branin, hartmann3, hartmann6, ackley5, rosenbrock4, levy4, styblinski_tang4, hartmann6_noisy_homoscedastic, hartmann6_embedded20 | mixed_branin_cat4 |
+| baybe_tuned vs baybe_default | - | branin, hartmann3 | hartmann6, ackley5, rosenbrock4, levy4, styblinski_tang4, hartmann6_noisy_homoscedastic, mixed_branin_cat4, hartmann6_embedded20 |
 | botorch_reference vs baybe_default | - | branin, hartmann3, hartmann6, ackley5, rosenbrock4, levy4, styblinski_tang4, hartmann6_embedded20 | hartmann6_noisy_homoscedastic, mixed_branin_cat4 |
 | optuna_tpe vs baybe_default | - | branin, hartmann3, hartmann6, ackley5, rosenbrock4, levy4, styblinski_tang4, hartmann6_embedded20 | hartmann6_noisy_homoscedastic, mixed_branin_cat4 |
 | random vs baybe_default | - | branin, hartmann3, hartmann6, ackley5, rosenbrock4, levy4, styblinski_tang4, hartmann6_noisy_homoscedastic, mixed_branin_cat4, hartmann6_embedded20 | - |
@@ -720,7 +795,7 @@ Unit status counts (method: status=n): baybe_default: ok=300; botorch_reference:
 
 None: no unit crashed.
 
-Environment: Apple M4 Max, 14 logical cores, Python 3.12.15, macOS-27.2.1-arm64-arm-64bit; packages {"torch": "2.13.0", "botorch": "0.18.1", "gpytorch": "1.15.2", "numpy": "2.5.1", "scipy": "1.18.0", "pandas": "3.0.3", "baybe": "0.15.2", "optuna": "5.1.0"}; git SHA(s) at launch: 33d8e91f05225f4b0e0ba34734fe67f4698e1111, 6ca6538eac18803a4614ab972061b5cf23a808cc, 9471ce50b3bb96c30f91074e194e009bb61d9437, 97236585f6d49c88347f417c9bd436c421995c4a.
+Environment: Apple M4 Max, 14 logical cores, Python 3.12.15, macOS-27.2.1-arm64-arm-64bit; packages {"torch": "2.13.0", "botorch": "0.18.1", "gpytorch": "1.15.2", "numpy": "2.5.1", "scipy": "1.18.0", "pandas": "3.0.3", "baybe": "0.15.2", "optuna": "5.1.0"}; git SHA(s) at launch: 33d8e91f05225f4b0e0ba34734fe67f4698e1111, 6ca6538eac18803a4614ab972061b5cf23a808cc, 9471ce50b3bb96c30f91074e194e009bb61d9437, 97236585f6d49c88347f417c9bd436c421995c4a, f1b2d4e6dce5f8160fb814a35713079ae0d2cc91.
 
 ![main_regret_curves](../benchmarks/results/kalos2/figures/main_regret_curves.png)
 
@@ -865,9 +940,9 @@ Environment: Apple M4 Max, 14 logical cores, Python 3.12.15, macOS-27.2.1-arm64-
 ## Generated tables: tier `extra`
 
 <!-- BEGIN GENERATED:extra -->
-Tier `extra`: 270 units (270 raw lines) in `benchmarks/results/kalos2/extra.jsonl` (+ `extra.part-*.jsonl`). **Seeds per problem shared by every method: min 10, max 10** - SHORT of the 30-seed target. All problems are SYNTHETIC test functions. Lower is better in every table.
+Tier `extra`: 310 units (310 raw lines) in `benchmarks/results/kalos2/extra.jsonl` (+ `extra.part-*.jsonl`). **Seeds per problem shared by every method: min 10, max 10** - SHORT of the 30-seed target. All problems are SYNTHETIC test functions. Lower is better in every table.
 
-Unit status counts (method: status=n): baybe_default: ok=10; baybe_default: unsupported=20; botorch_reference: ok=10; botorch_reference: unsupported=20; kalos_baseline: ok=10; kalos_baseline: unsupported=20; kalos_matern: ok=10; kalos_matern: unsupported=20; kalos_turbo_matern: ok=10; kalos_turbo_matern: unsupported=20; lhs: ok=30; optuna_tpe: ok=10; optuna_tpe: unsupported=20; random: ok=30; sobol: ok=30.
+Unit status counts (method: status=n): baybe_default: ok=10; baybe_default: unsupported=20; baybe_pareto: ok=20; botorch_reference: ok=10; botorch_reference: unsupported=20; kalos_baseline: ok=10; kalos_baseline: unsupported=20; kalos_matern: ok=10; kalos_matern: unsupported=20; kalos_pareto: ok=20; kalos_turbo_matern: ok=10; kalos_turbo_matern: unsupported=20; lhs: ok=30; optuna_tpe: ok=10; optuna_tpe: unsupported=20; random: ok=30; sobol: ok=30.
 
 | problem | d | n_init | BO evals | seeds |
 |---|---|---|---|---|
@@ -989,9 +1064,13 @@ Unit status counts (method: status=n): baybe_default: ok=10; baybe_default: unsu
 | branin_currin | random | 10 | 15.361 [0.20021, 29.622] | 59.3601 | 0.2588 |
 | branin_currin | sobol | 10 | 13.218 [6.5619, 30.565] | 59.3601 | 0.2227 |
 | branin_currin | lhs | 10 | 12.353 [0, 23.437] | 59.3601 | 0.2081 |
+| branin_currin | kalos_pareto | 10 | 51.822 [50.307, 52.401] | 59.3601 | 0.873 |
+| branin_currin | baybe_pareto | 10 | 45.853 [44.399, 47.383] | 59.3601 | 0.7725 |
 | zdt1_5 | random | 10 | 102.14 [99.719, 104.64] | 120.667 | 0.8465 |
 | zdt1_5 | sobol | 10 | 99.609 [98.298, 104.25] | 120.667 | 0.8255 |
 | zdt1_5 | lhs | 10 | 101.59 [99.359, 101.97] | 120.667 | 0.8419 |
+| zdt1_5 | baybe_pareto | 10 | 117.83 [117.36, 118.73] | 120.667 | 0.9765 |
+| zdt1_5 | kalos_pareto | 10 | 118.56 [118.19, 119.22] | 120.667 | 0.9826 |
 
 **Recorded failures (crashed units; exception text verbatim)**
 
@@ -1020,7 +1099,7 @@ None: no unit crashed.
 - `kalos_turbo_matern`: unsupported - kalos_turbo_matern has no multi-objective acquisition in this suite
 - `optuna_tpe`: unsupported - optuna_tpe has no multi-objective acquisition in this suite
 
-Environment: Apple M4 Max, 14 logical cores, Python 3.12.15, macOS-27.2.1-arm64-arm-64bit; packages {"torch": "2.13.0", "botorch": "0.18.1", "gpytorch": "1.15.2", "numpy": "2.5.1", "scipy": "1.18.0", "pandas": "3.0.3", "baybe": "0.15.2", "optuna": "5.1.0"}; git SHA(s) at launch: 0ceb35e2fc3efa643aa8b7fc8ca2ffc6a058a054, 9bc03132531748f8969b6d08efacdbdee3e3e791.
+Environment: Apple M4 Max, 14 logical cores, Python 3.12.15, macOS-27.2.1-arm64-arm-64bit; packages {"torch": "2.13.0", "botorch": "0.18.1", "gpytorch": "1.15.2", "numpy": "2.5.1", "scipy": "1.18.0", "pandas": "3.0.3", "baybe": "0.15.2", "optuna": "5.1.0"}; git SHA(s) at launch: 0ceb35e2fc3efa643aa8b7fc8ca2ffc6a058a054, 9bc03132531748f8969b6d08efacdbdee3e3e791, f1b2d4e6dce5f8160fb814a35713079ae0d2cc91.
 
 ![extra_regret_curves](../benchmarks/results/kalos2/figures/extra_regret_curves.png)
 
@@ -1032,9 +1111,9 @@ Environment: Apple M4 Max, 14 logical cores, Python 3.12.15, macOS-27.2.1-arm64-
 ## Generated tables: tier `dev`
 
 <!-- BEGIN GENERATED:dev -->
-Tier `dev`: 375 units (375 raw lines) in `benchmarks/results/kalos2/dev.jsonl` (+ `dev.part-*.jsonl`). **Seeds per problem shared by every method: min 15, max 15** - SHORT of the 30-seed target. All problems are SYNTHETIC test functions. Lower is better in every table.
+Tier `dev`: 435 units (435 raw lines) in `benchmarks/results/kalos2/dev.jsonl` (+ `dev.part-*.jsonl`). **Seeds per problem shared by every method: min 15, max 15** - SHORT of the 30-seed target. All problems are SYNTHETIC test functions. Lower is better in every table.
 
-Unit status counts (method: status=n): baybe_default: ok=75; kalos_baseline: ok=75; kalos_matern: ok=75; kalos_turbo: ok=75; kalos_turbo_matern: ok=75.
+Unit status counts (method: status=n): baybe_default: ok=90; kalos_baseline: ok=90; kalos_matern: ok=75; kalos_turbo: ok=75; kalos_turbo_matern: ok=90; kalos_turbo_matern_fit1: ok=15.
 
 | problem | d | n_init | BO evals | seeds |
 |---|---|---|---|---|
@@ -1043,66 +1122,73 @@ Unit status counts (method: status=n): baybe_default: ok=75; kalos_baseline: ok=
 | beale | 2 | 6 | 25 x q=1 | 15 |
 | rastrigin4 | 4 | 10 | 25 x q=1 | 15 |
 | ackley10 | 10 | 20 | 25 x q=1 | 15 |
+| mixed_hartmann3_cat3 | 4 | 10 | 25 x q=1 | 15 |
 
 **Final simple regret: median [q25, q75] (bold = lowest median in the row)**
 
-| problem | kalos_baseline | kalos_matern | kalos_turbo_matern | kalos_turbo | baybe_default |
-|---|---|---|---|---|---|
-| ackley2 | 2.55 [1.75, 2.93] | 1.39 [0.959, 1.71] | **0.624 [0.527, 1.04]** | 0.853 [0.655, 1.24] | 1.64 [1.16, 2.55] |
-| rosenbrock2 | 0.142 [0.0929, 0.194] | 0.123 [0.11, 0.186] | 0.0557 [0.0275, 0.329] | **0.045 [0.0216, 0.135]** | 0.113 [0.0229, 0.155] |
-| beale | 0.774 [0.174, 1.52] | 0.86 [0.321, 1.8] | 0.12 [0.0584, 0.517] | **0.114 [0.0466, 0.827]** | 0.86 [0.393, 1.85] |
-| rastrigin4 | 22 [14.2, 27.7] | 15.6 [12.1, 16.3] | **15.2 [10.8, 18.5]** | 15.8 [12, 23.9] | 22.3 [14.8, 24.1] |
-| ackley10 | 15.1 [13.4, 16.3] | **9.77 [8.93, 11.5]** | 11.3 [10, 11.8] | 14.5 [12.5, 15.3] | 11.7 [9.41, 13.6] |
+| problem | kalos_baseline | kalos_matern | kalos_turbo_matern | kalos_turbo_matern_fit1 | kalos_turbo | baybe_default |
+|---|---|---|---|---|---|---|
+| ackley2 | 2.55 [1.75, 2.93] | 1.39 [0.959, 1.71] | **0.624 [0.527, 1.04]** | not run | 0.853 [0.655, 1.24] | 1.64 [1.16, 2.55] |
+| rosenbrock2 | 0.142 [0.0929, 0.194] | 0.123 [0.11, 0.186] | 0.0557 [0.0275, 0.329] | not run | **0.045 [0.0216, 0.135]** | 0.113 [0.0229, 0.155] |
+| beale | 0.774 [0.174, 1.52] | 0.86 [0.321, 1.8] | 0.12 [0.0584, 0.517] | not run | **0.114 [0.0466, 0.827]** | 0.86 [0.393, 1.85] |
+| rastrigin4 | 22 [14.2, 27.7] | 15.6 [12.1, 16.3] | **15.2 [10.8, 18.5]** | not run | 15.8 [12, 23.9] | 22.3 [14.8, 24.1] |
+| ackley10 | 15.1 [13.4, 16.3] | **9.77 [8.93, 11.5]** | 11.3 [10, 11.8] | not run | 14.5 [12.5, 15.3] | 11.7 [9.41, 13.6] |
+| mixed_hartmann3_cat3 | 0.00076 [0.000303, 0.00948] | not run | **0.000428 [0.000334, 0.254]** | 0.00072 [0.000359, 0.501] | not run | 0.000993 [0.000334, 0.00381] |
 
 **Final simple regret: mean +/- sd**
 
-| problem | kalos_baseline | kalos_matern | kalos_turbo_matern | kalos_turbo | baybe_default |
-|---|---|---|---|---|---|
-| ackley2 | 2.31 +/- 0.835 | 1.35 +/- 0.595 | 0.793 +/- 0.532 | 1.01 +/- 0.686 | 1.76 +/- 0.839 |
-| rosenbrock2 | 0.157 +/- 0.1 | 0.185 +/- 0.174 | 0.216 +/- 0.294 | 0.185 +/- 0.354 | 0.136 +/- 0.15 |
-| beale | 1.05 +/- 0.958 | 1.67 +/- 2.03 | 0.378 +/- 0.467 | 0.501 +/- 0.621 | 1.15 +/- 0.922 |
-| rastrigin4 | 21.2 +/- 9.13 | 14.9 +/- 3.57 | 16.3 +/- 7.7 | 18 +/- 8.55 | 20.4 +/- 7.51 |
-| ackley10 | 14.8 +/- 1.85 | 9.99 +/- 2.44 | 11.2 +/- 2.38 | 14.1 +/- 2.05 | 11.4 +/- 2.74 |
+| problem | kalos_baseline | kalos_matern | kalos_turbo_matern | kalos_turbo_matern_fit1 | kalos_turbo | baybe_default |
+|---|---|---|---|---|---|---|
+| ackley2 | 2.31 +/- 0.835 | 1.35 +/- 0.595 | 0.793 +/- 0.532 | not run | 1.01 +/- 0.686 | 1.76 +/- 0.839 |
+| rosenbrock2 | 0.157 +/- 0.1 | 0.185 +/- 0.174 | 0.216 +/- 0.294 | not run | 0.185 +/- 0.354 | 0.136 +/- 0.15 |
+| beale | 1.05 +/- 0.958 | 1.67 +/- 2.03 | 0.378 +/- 0.467 | not run | 0.501 +/- 0.621 | 1.15 +/- 0.922 |
+| rastrigin4 | 21.2 +/- 9.13 | 14.9 +/- 3.57 | 16.3 +/- 7.7 | not run | 18 +/- 8.55 | 20.4 +/- 7.51 |
+| ackley10 | 14.8 +/- 1.85 | 9.99 +/- 2.44 | 11.2 +/- 2.38 | not run | 14.1 +/- 2.05 | 11.4 +/- 2.74 |
+| mixed_hartmann3_cat3 | 0.0723 +/- 0.183 | not run | 0.135 +/- 0.229 | 0.237 +/- 0.312 | not run | 0.0508 +/- 0.138 |
 
 **Normalised AUC of log10 regret (mean log10 regret over the BO rounds): median [IQR width] (bold = lowest median)**
 
-| problem | kalos_baseline | kalos_matern | kalos_turbo_matern | kalos_turbo | baybe_default |
-|---|---|---|---|---|---|
-| ackley2 | 0.586 [0.0972] | 0.441 [0.213] | **0.252 [0.205]** | 0.431 [0.184] | 0.482 [0.203] |
-| rosenbrock2 | -0.296 [0.12] | -0.212 [0.407] | **-0.403 [0.212]** | -0.395 [0.593] | -0.227 [0.438] |
-| beale | 0.127 [0.409] | 0.281 [0.469] | 0.0577 [0.641] | **-0.0161 [0.568]** | 0.464 [0.672] |
-| rastrigin4 | 1.39 [0.13] | 1.29 [0.145] | **1.28 [0.184]** | 1.33 [0.175] | 1.39 [0.155] |
-| ackley10 | 1.23 [0.0365] | 1.18 [0.056] | **1.18 [0.0524]** | 1.22 [0.0418] | 1.2 [0.0668] |
+| problem | kalos_baseline | kalos_matern | kalos_turbo_matern | kalos_turbo_matern_fit1 | kalos_turbo | baybe_default |
+|---|---|---|---|---|---|---|
+| ackley2 | 0.586 [0.0972] | 0.441 [0.213] | **0.252 [0.205]** | not run | 0.431 [0.184] | 0.482 [0.203] |
+| rosenbrock2 | -0.296 [0.12] | -0.212 [0.407] | **-0.403 [0.212]** | not run | -0.395 [0.593] | -0.227 [0.438] |
+| beale | 0.127 [0.409] | 0.281 [0.469] | 0.0577 [0.641] | not run | **-0.0161 [0.568]** | 0.464 [0.672] |
+| rastrigin4 | 1.39 [0.13] | 1.29 [0.145] | **1.28 [0.184]** | not run | 1.33 [0.175] | 1.39 [0.155] |
+| ackley10 | 1.23 [0.0365] | 1.18 [0.056] | **1.18 [0.0524]** | not run | 1.22 [0.0418] | 1.2 [0.0668] |
+| mixed_hartmann3_cat3 | -1.56 [1.35] | not run | **-1.88 [1.79]** | -1.78 [1.91] | not run | -1.6 [1.01] |
 
 **Evaluations to target (regret <= 0.1 x initial-design regret): median over successful seeds / success probability**
 
-| problem | kalos_baseline | kalos_matern | kalos_turbo_matern | kalos_turbo | baybe_default |
-|---|---|---|---|---|---|
-| ackley2 | 18 / 0.20 | 13 / 0.67 | 15 / 0.93 | 17.5 / 0.80 | 15 / 0.53 |
-| rosenbrock2 | 10 / 0.80 | 12.5 / 0.93 | 13 / 0.73 | 10 / 0.93 | 10 / 0.87 |
-| beale | 10 / 0.53 | 12 / 0.47 | 12 / 0.87 | 11 / 0.67 | 11 / 0.47 |
-| rastrigin4 | n/a / 0.00 | n/a / 0.00 | n/a / 0.00 | n/a / 0.00 | n/a / 0.00 |
-| ackley10 | n/a / 0.00 | n/a / 0.00 | n/a / 0.00 | n/a / 0.00 | n/a / 0.00 |
+| problem | kalos_baseline | kalos_matern | kalos_turbo_matern | kalos_turbo_matern_fit1 | kalos_turbo | baybe_default |
+|---|---|---|---|---|---|---|
+| ackley2 | 18 / 0.20 | 13 / 0.67 | 15 / 0.93 | not run | 17.5 / 0.80 | 15 / 0.53 |
+| rosenbrock2 | 10 / 0.80 | 12.5 / 0.93 | 13 / 0.73 | not run | 10 / 0.93 | 10 / 0.87 |
+| beale | 10 / 0.53 | 12 / 0.47 | 12 / 0.87 | not run | 11 / 0.67 | 11 / 0.47 |
+| rastrigin4 | n/a / 0.00 | n/a / 0.00 | n/a / 0.00 | not run | n/a / 0.00 | n/a / 0.00 |
+| ackley10 | n/a / 0.00 | n/a / 0.00 | n/a / 0.00 | not run | n/a / 0.00 | n/a / 0.00 |
+| mixed_hartmann3_cat3 | 9 / 0.87 | not run | 7 / 0.73 | 8 / 0.60 | not run | 8 / 0.87 |
 
 **Ask latency per recommendation, seconds: median / p90 (5-6 benchmark processes sharing the machine)**
 
-| problem | kalos_baseline | kalos_matern | kalos_turbo_matern | kalos_turbo | baybe_default |
-|---|---|---|---|---|---|
-| ackley2 | 0.0744 / 0.145 | 0.113 / 0.193 | 0.118 / 0.187 | 0.134 / 0.207 | 0.0968 / 0.209 |
-| rosenbrock2 | 0.0816 / 0.126 | 0.123 / 0.175 | 0.113 / 0.153 | 0.135 / 0.221 | 0.0865 / 0.145 |
-| beale | 0.0664 / 0.109 | 0.115 / 0.188 | 0.115 / 0.176 | 0.134 / 0.326 | 0.0789 / 0.141 |
-| rastrigin4 | 0.189 / 0.797 | 0.464 / 1.28 | 0.208 / 0.396 | 0.206 / 0.421 | 0.59 / 1.55 |
-| ackley10 | 0.281 / 0.489 | 0.278 / 0.412 | 0.278 / 0.402 | 0.577 / 0.832 | 0.198 / 0.391 |
+| problem | kalos_baseline | kalos_matern | kalos_turbo_matern | kalos_turbo_matern_fit1 | kalos_turbo | baybe_default |
+|---|---|---|---|---|---|---|
+| ackley2 | 0.0744 / 0.145 | 0.113 / 0.193 | 0.118 / 0.187 | not run | 0.134 / 0.207 | 0.0968 / 0.209 |
+| rosenbrock2 | 0.0816 / 0.126 | 0.123 / 0.175 | 0.113 / 0.153 | not run | 0.135 / 0.221 | 0.0865 / 0.145 |
+| beale | 0.0664 / 0.109 | 0.115 / 0.188 | 0.115 / 0.176 | not run | 0.134 / 0.326 | 0.0789 / 0.141 |
+| rastrigin4 | 0.189 / 0.797 | 0.464 / 1.28 | 0.208 / 0.396 | not run | 0.206 / 0.421 | 0.59 / 1.55 |
+| ackley10 | 0.281 / 0.489 | 0.278 / 0.412 | 0.278 / 0.402 | not run | 0.577 / 0.832 | 0.198 / 0.391 |
+| mixed_hartmann3_cat3 | 1.23 / 2.12 | not run | 2.73 / 4.36 | 1.14 / 2 | not run | 0.261 / 0.412 |
 
 **Peak RSS of the single-unit worker process, MB (median; includes interpreter + library imports)**
 
-| problem | kalos_baseline | kalos_matern | kalos_turbo_matern | kalos_turbo | baybe_default |
-|---|---|---|---|---|---|
-| ackley2 | 382 | 386 | 387 | 385 | 368 |
-| rosenbrock2 | 384 | 388 | 389 | 387 | 369 |
-| beale | 387 | 391 | 392 | 390 | 369 |
-| rastrigin4 | 386 | 388 | 388 | 388 | 369 |
-| ackley10 | 386 | 388 | 388 | 387 | 371 |
+| problem | kalos_baseline | kalos_matern | kalos_turbo_matern | kalos_turbo_matern_fit1 | kalos_turbo | baybe_default |
+|---|---|---|---|---|---|---|
+| ackley2 | 382 | 386 | 387 | not run | 385 | 368 |
+| rosenbrock2 | 384 | 388 | 389 | not run | 387 | 369 |
+| beale | 387 | 391 | 392 | not run | 390 | 369 |
+| rastrigin4 | 386 | 388 | 388 | not run | 388 | 369 |
+| ackley10 | 386 | 388 | 388 | not run | 387 | 371 |
+| mixed_hartmann3_cat3 | 389 | not run | 393 | 391 | not run | 369 |
 
 **Paired on shared seeds: method minus `kalos_baseline`, final simple regret** (negative difference = the method beats `kalos_baseline`; W/T/L counted for the method; Holm across problems within each method)
 
@@ -1113,21 +1199,24 @@ Unit status counts (method: status=n): baybe_default: ok=75; kalos_baseline: ok=
 | kalos_matern | beale | 15 | 0.17 [-0.515, 1.42] | 0.41 | 0.83 | +0.27 | +0.12 | 5/2/8 |
 | kalos_matern | rastrigin4 | 15 | -8 [-13.8, 0] | 0.017 | 0.05 | -0.71 | -0.44 | 10/1/4 |
 | kalos_matern | ackley10 | 15 | -5.21 [-5.83, -2.69] | 6.1e-05 | 0.00031 | -1.00 | -0.88 | 15/0/0 |
-| kalos_turbo_matern | ackley2 | 15 | -1.89 [-2.3, -0.726] | 0.00031 | 0.0015 | -0.95 | -0.83 | 14/0/1 |
-| kalos_turbo_matern | rosenbrock2 | 15 | -0.0488 [-0.21, 0.319] | 0.93 | 0.93 | +0.03 | -0.23 | 9/0/6 |
-| kalos_turbo_matern | beale | 15 | -0.504 [-0.951, -0.107] | 0.018 | 0.054 | -0.68 | -0.56 | 13/0/2 |
-| kalos_turbo_matern | rastrigin4 | 15 | -5.72 [-12.8, 1.54] | 0.11 | 0.21 | -0.48 | -0.32 | 11/0/4 |
-| kalos_turbo_matern | ackley10 | 15 | -4.03 [-5.16, -2.77] | 0.00031 | 0.0015 | -0.95 | -0.80 | 14/0/1 |
+| kalos_turbo_matern | ackley2 | 15 | -1.89 [-2.3, -0.726] | 0.00031 | 0.0018 | -0.95 | -0.83 | 14/0/1 |
+| kalos_turbo_matern | rosenbrock2 | 15 | -0.0488 [-0.21, 0.319] | 0.93 | 1 | +0.03 | -0.23 | 9/0/6 |
+| kalos_turbo_matern | beale | 15 | -0.504 [-0.951, -0.107] | 0.018 | 0.072 | -0.68 | -0.56 | 13/0/2 |
+| kalos_turbo_matern | rastrigin4 | 15 | -5.72 [-12.8, 1.54] | 0.11 | 0.32 | -0.48 | -0.32 | 11/0/4 |
+| kalos_turbo_matern | ackley10 | 15 | -4.03 [-5.16, -2.77] | 0.00031 | 0.0018 | -0.95 | -0.80 | 14/0/1 |
+| kalos_turbo_matern | mixed_hartmann3_cat3 | 15 | 8.79e-05 [-0.000574, 0.00516] | 0.68 | 1 | +0.13 | -0.01 | 7/0/8 |
+| kalos_turbo_matern_fit1 | mixed_hartmann3_cat3 | 15 | 7.04e-05 [-0.000378, 0.471] | 0.23 | 0.23 | +0.37 | +0.12 | 7/0/8 |
 | kalos_turbo | ackley2 | 15 | -1.43 [-2.11, -0.837] | 0.0043 | 0.021 | -0.80 | -0.75 | 14/0/1 |
 | kalos_turbo | rosenbrock2 | 15 | -0.0436 [-0.176, 0.00961] | 0.42 | 0.61 | -0.25 | -0.38 | 10/0/5 |
 | kalos_turbo | beale | 15 | -0.284 [-1.01, -0.107] | 0.073 | 0.29 | -0.53 | -0.48 | 12/0/3 |
 | kalos_turbo | rastrigin4 | 15 | -1.1 [-7.44, 0.394] | 0.19 | 0.56 | -0.40 | -0.20 | 10/0/5 |
 | kalos_turbo | ackley10 | 15 | -1.25 [-1.76, 1.4] | 0.3 | 0.61 | -0.32 | -0.20 | 11/0/4 |
-| baybe_default | ackley2 | 15 | -0.157 [-1.15, 0.189] | 0.12 | 0.48 | -0.47 | -0.39 | 10/0/5 |
+| baybe_default | ackley2 | 15 | -0.157 [-1.15, 0.189] | 0.12 | 0.6 | -0.47 | -0.39 | 10/0/5 |
 | baybe_default | rosenbrock2 | 15 | -0.0525 [-0.108, 0.0871] | 0.68 | 1 | -0.13 | -0.25 | 9/0/6 |
 | baybe_default | beale | 15 | 0 [-1.21, 1.14] | 0.79 | 1 | +0.10 | +0.08 | 7/2/6 |
 | baybe_default | rastrigin4 | 15 | -3.08 [-6.87, 3.86] | 0.64 | 1 | -0.15 | -0.04 | 9/0/6 |
-| baybe_default | ackley10 | 15 | -3.05 [-5.7, -1.88] | 6.1e-05 | 0.00031 | -1.00 | -0.71 | 15/0/0 |
+| baybe_default | ackley10 | 15 | -3.05 [-5.7, -1.88] | 6.1e-05 | 0.00037 | -1.00 | -0.71 | 15/0/0 |
+| baybe_default | mixed_hartmann3_cat3 | 15 | 8.48e-05 [-0.00688, 0.000456] | 0.76 | 1 | +0.10 | -0.01 | 6/0/9 |
 
 **Paired on shared seeds: method minus `kalos_baseline`, log10-regret AUC** (negative difference = the method beats `kalos_baseline`; W/T/L counted for the method; Holm across problems within each method)
 
@@ -1138,11 +1227,13 @@ Unit status counts (method: status=n): baybe_default: ok=75; kalos_baseline: ok=
 | kalos_matern | beale | 15 | 0.025 [-0.0695, 0.523] | 0.24 | 0.49 | +0.38 | +0.23 | 5/2/8 |
 | kalos_matern | rastrigin4 | 15 | -0.0924 [-0.165, -0.00868] | 0.068 | 0.2 | -0.56 | -0.33 | 12/1/2 |
 | kalos_matern | ackley10 | 15 | -0.0575 [-0.0899, -0.025] | 0.00012 | 0.00061 | -0.98 | -0.74 | 14/0/1 |
-| kalos_turbo_matern | ackley2 | 15 | -0.279 [-0.379, -0.145] | 0.0034 | 0.013 | -0.82 | -0.68 | 13/0/2 |
-| kalos_turbo_matern | rosenbrock2 | 15 | -0.0929 [-0.197, 0.398] | 0.76 | 0.76 | -0.10 | -0.17 | 10/0/5 |
-| kalos_turbo_matern | beale | 15 | -0.054 [-0.7, 0.158] | 0.3 | 0.61 | -0.32 | -0.24 | 10/0/5 |
-| kalos_turbo_matern | rastrigin4 | 15 | -0.0682 [-0.156, -0.0381] | 0.083 | 0.25 | -0.52 | -0.31 | 12/0/3 |
-| kalos_turbo_matern | ackley10 | 15 | -0.0576 [-0.068, -0.0348] | 0.00012 | 0.00061 | -0.98 | -0.75 | 14/0/1 |
+| kalos_turbo_matern | ackley2 | 15 | -0.279 [-0.379, -0.145] | 0.0034 | 0.017 | -0.82 | -0.68 | 13/0/2 |
+| kalos_turbo_matern | rosenbrock2 | 15 | -0.0929 [-0.197, 0.398] | 0.76 | 1 | -0.10 | -0.17 | 10/0/5 |
+| kalos_turbo_matern | beale | 15 | -0.054 [-0.7, 0.158] | 0.3 | 0.91 | -0.32 | -0.24 | 10/0/5 |
+| kalos_turbo_matern | rastrigin4 | 15 | -0.0682 [-0.156, -0.0381] | 0.083 | 0.33 | -0.52 | -0.31 | 12/0/3 |
+| kalos_turbo_matern | ackley10 | 15 | -0.0576 [-0.068, -0.0348] | 0.00012 | 0.00073 | -0.98 | -0.75 | 14/0/1 |
+| kalos_turbo_matern | mixed_hartmann3_cat3 | 15 | -0.0371 [-0.339, 0.07] | 0.56 | 1 | -0.18 | -0.13 | 9/0/6 |
+| kalos_turbo_matern_fit1 | mixed_hartmann3_cat3 | 15 | -0.037 [-0.405, 0.197] | 0.68 | 0.68 | -0.13 | -0.01 | 9/0/6 |
 | kalos_turbo | ackley2 | 15 | -0.108 [-0.256, -0.0328] | 0.035 | 0.18 | -0.62 | -0.53 | 13/0/2 |
 | kalos_turbo | rosenbrock2 | 15 | -0.126 [-0.517, 0.148] | 0.33 | 1 | -0.30 | -0.19 | 9/0/6 |
 | kalos_turbo | beale | 15 | -0.269 [-0.6, 0.423] | 0.33 | 1 | -0.30 | -0.24 | 11/0/4 |
@@ -1152,27 +1243,31 @@ Unit status counts (method: status=n): baybe_default: ok=75; kalos_baseline: ok=
 | baybe_default | rosenbrock2 | 15 | 0.0605 [-0.0714, 0.304] | 0.6 | 1 | +0.17 | +0.09 | 6/0/9 |
 | baybe_default | beale | 15 | 0 [-0.358, 0.607] | 0.54 | 1 | +0.21 | +0.16 | 6/2/7 |
 | baybe_default | rastrigin4 | 15 | -0.0215 [-0.111, 0.0138] | 0.56 | 1 | -0.18 | -0.01 | 9/0/6 |
-| baybe_default | ackley10 | 15 | -0.0515 [-0.0714, -0.0179] | 0.00043 | 0.0021 | -0.93 | -0.63 | 13/0/2 |
+| baybe_default | ackley10 | 15 | -0.0515 [-0.0714, -0.0179] | 0.00043 | 0.0026 | -0.93 | -0.63 | 13/0/2 |
+| baybe_default | mixed_hartmann3_cat3 | 15 | 0.0368 [-0.36, 0.393] | 0.85 | 1 | +0.07 | +0.00 | 7/0/8 |
 
 **Paired on shared seeds: method minus `baybe_default`, final simple regret** (negative difference = the method beats `baybe_default`; W/T/L counted for the method; Holm across problems within each method)
 
 | method | problem | n | median diff [95% bootstrap CI] | Wilcoxon p | Holm p | rank-biserial | Cliff's delta | W/T/L |
 |---|---|---|---|---|---|---|---|---|
-| kalos_baseline | ackley2 | 15 | 0.157 [-0.189, 1.15] | 0.12 | 0.48 | +0.47 | +0.39 | 5/0/10 |
+| kalos_baseline | ackley2 | 15 | 0.157 [-0.189, 1.15] | 0.12 | 0.6 | +0.47 | +0.39 | 5/0/10 |
 | kalos_baseline | rosenbrock2 | 15 | 0.0525 [-0.0871, 0.108] | 0.68 | 1 | +0.13 | +0.25 | 6/0/9 |
 | kalos_baseline | beale | 15 | 0 [-1.14, 1.21] | 0.79 | 1 | -0.10 | -0.08 | 6/2/7 |
 | kalos_baseline | rastrigin4 | 15 | 3.08 [-3.86, 6.87] | 0.64 | 1 | +0.15 | +0.04 | 6/0/9 |
-| kalos_baseline | ackley10 | 15 | 3.05 [1.88, 5.7] | 6.1e-05 | 0.00031 | +1.00 | +0.71 | 0/0/15 |
+| kalos_baseline | ackley10 | 15 | 3.05 [1.88, 5.7] | 6.1e-05 | 0.00037 | +1.00 | +0.71 | 0/0/15 |
+| kalos_baseline | mixed_hartmann3_cat3 | 15 | -8.48e-05 [-0.000456, 0.00688] | 0.76 | 1 | -0.10 | +0.01 | 9/0/6 |
 | kalos_matern | ackley2 | 15 | -0.357 [-1.12, 0.526] | 0.14 | 0.41 | -0.45 | -0.30 | 9/0/6 |
 | kalos_matern | rosenbrock2 | 15 | 0.0268 [-0.000822, 0.112] | 0.36 | 0.72 | +0.28 | +0.24 | 5/0/10 |
 | kalos_matern | beale | 15 | 0.0663 [-0.209, 0.388] | 0.38 | 0.72 | +0.30 | +0.06 | 5/2/8 |
 | kalos_matern | rastrigin4 | 15 | -7.68 [-8.57, 0.884] | 0.015 | 0.075 | -0.70 | -0.40 | 11/0/4 |
 | kalos_matern | ackley10 | 15 | -0.453 [-3.32, 0.314] | 0.073 | 0.29 | -0.53 | -0.31 | 11/0/4 |
-| kalos_turbo_matern | ackley2 | 15 | -0.969 [-1.84, 0.0668] | 0.0043 | 0.021 | -0.80 | -0.69 | 11/0/4 |
+| kalos_turbo_matern | ackley2 | 15 | -0.969 [-1.84, 0.0668] | 0.0043 | 0.026 | -0.80 | -0.69 | 11/0/4 |
 | kalos_turbo_matern | rosenbrock2 | 15 | -0.00201 [-0.132, 0.232] | 0.8 | 1 | +0.08 | +0.05 | 8/0/7 |
-| kalos_turbo_matern | beale | 15 | -0.663 [-1.33, -0.0287] | 0.012 | 0.05 | -0.72 | -0.52 | 12/0/3 |
-| kalos_turbo_matern | rastrigin4 | 15 | -2.64 [-11.3, 3.24] | 0.19 | 0.56 | -0.40 | -0.34 | 9/0/6 |
+| kalos_turbo_matern | beale | 15 | -0.663 [-1.33, -0.0287] | 0.012 | 0.062 | -0.72 | -0.52 | 12/0/3 |
+| kalos_turbo_matern | rastrigin4 | 15 | -2.64 [-11.3, 3.24] | 0.19 | 0.75 | -0.40 | -0.34 | 9/0/6 |
 | kalos_turbo_matern | ackley10 | 15 | 0.26 [-1.66, 1.39] | 0.89 | 1 | -0.05 | -0.10 | 7/0/8 |
+| kalos_turbo_matern | mixed_hartmann3_cat3 | 15 | 0.000133 [-0.00125, 0.000837] | 0.6 | 1 | +0.17 | +0.04 | 7/0/8 |
+| kalos_turbo_matern_fit1 | mixed_hartmann3_cat3 | 15 | 0.000393 [-0.000687, 0.498] | 0.28 | 0.28 | +0.33 | +0.16 | 6/0/9 |
 | kalos_turbo | ackley2 | 15 | -0.959 [-1.87, -0.409] | 0.048 | 0.14 | -0.58 | -0.52 | 11/0/4 |
 | kalos_turbo | rosenbrock2 | 15 | -0.00571 [-0.131, 0.0866] | 0.85 | 0.98 | -0.07 | -0.08 | 9/0/6 |
 | kalos_turbo | beale | 15 | -0.399 [-1.25, -0.0204] | 0.018 | 0.072 | -0.68 | -0.43 | 12/0/3 |
@@ -1187,17 +1282,20 @@ Unit status counts (method: status=n): baybe_default: ok=75; kalos_baseline: ok=
 | kalos_baseline | rosenbrock2 | 15 | -0.0605 [-0.304, 0.0714] | 0.6 | 1 | -0.17 | -0.09 | 9/0/6 |
 | kalos_baseline | beale | 15 | 0 [-0.607, 0.358] | 0.54 | 1 | -0.21 | -0.16 | 7/2/6 |
 | kalos_baseline | rastrigin4 | 15 | 0.0215 [-0.0138, 0.111] | 0.56 | 1 | +0.18 | +0.01 | 6/0/9 |
-| kalos_baseline | ackley10 | 15 | 0.0515 [0.0179, 0.0714] | 0.00043 | 0.0021 | +0.93 | +0.63 | 2/0/13 |
+| kalos_baseline | ackley10 | 15 | 0.0515 [0.0179, 0.0714] | 0.00043 | 0.0026 | +0.93 | +0.63 | 2/0/13 |
+| kalos_baseline | mixed_hartmann3_cat3 | 15 | -0.0368 [-0.393, 0.36] | 0.85 | 1 | -0.07 | -0.00 | 8/0/7 |
 | kalos_matern | ackley2 | 15 | -0.00468 [-0.239, 0.0448] | 0.3 | 0.91 | -0.32 | -0.19 | 9/0/6 |
 | kalos_matern | rosenbrock2 | 15 | 0.0149 [-0.121, 0.149] | 0.76 | 0.99 | +0.10 | +0.08 | 6/0/9 |
 | kalos_matern | beale | 15 | 0 [-0.0995, 0.355] | 0.5 | 0.99 | +0.23 | +0.05 | 6/2/7 |
 | kalos_matern | rastrigin4 | 15 | -0.0742 [-0.12, -0.00979] | 0.064 | 0.28 | -0.55 | -0.33 | 12/0/3 |
 | kalos_matern | ackley10 | 15 | -0.0138 [-0.0292, -0.00712] | 0.055 | 0.28 | -0.57 | -0.16 | 12/0/3 |
-| kalos_turbo_matern | ackley2 | 15 | -0.175 [-0.26, -0.0418] | 0.0043 | 0.021 | -0.80 | -0.53 | 12/0/3 |
+| kalos_turbo_matern | ackley2 | 15 | -0.175 [-0.26, -0.0418] | 0.0043 | 0.026 | -0.80 | -0.53 | 12/0/3 |
 | kalos_turbo_matern | rosenbrock2 | 15 | -0.0256 [-0.253, 0.249] | 0.93 | 0.93 | -0.03 | -0.16 | 8/0/7 |
-| kalos_turbo_matern | beale | 15 | -0.387 [-0.694, 0.028] | 0.022 | 0.086 | -0.67 | -0.32 | 11/0/4 |
-| kalos_turbo_matern | rastrigin4 | 15 | -0.033 [-0.138, 0.0303] | 0.15 | 0.45 | -0.43 | -0.26 | 10/0/5 |
-| kalos_turbo_matern | ackley10 | 15 | -0.0169 [-0.0282, 0.00756] | 0.33 | 0.66 | -0.30 | -0.16 | 8/0/7 |
+| kalos_turbo_matern | beale | 15 | -0.387 [-0.694, 0.028] | 0.022 | 0.11 | -0.67 | -0.32 | 11/0/4 |
+| kalos_turbo_matern | rastrigin4 | 15 | -0.033 [-0.138, 0.0303] | 0.15 | 0.61 | -0.43 | -0.26 | 10/0/5 |
+| kalos_turbo_matern | ackley10 | 15 | -0.0169 [-0.0282, 0.00756] | 0.33 | 0.83 | -0.30 | -0.16 | 8/0/7 |
+| kalos_turbo_matern | mixed_hartmann3_cat3 | 15 | -0.0944 [-0.556, 0.0215] | 0.28 | 0.83 | -0.33 | -0.18 | 9/0/6 |
+| kalos_turbo_matern_fit1 | mixed_hartmann3_cat3 | 15 | 0.0111 [-0.351, 0.411] | 0.85 | 0.85 | +0.07 | -0.08 | 7/0/8 |
 | kalos_turbo | ackley2 | 15 | -0.0747 [-0.218, 0.15] | 0.42 | 0.84 | -0.25 | -0.19 | 10/0/5 |
 | kalos_turbo | rosenbrock2 | 15 | -0.0965 [-0.529, 0.219] | 0.19 | 0.61 | -0.40 | -0.14 | 8/0/7 |
 | kalos_turbo | beale | 15 | -0.269 [-0.634, 0.0487] | 0.15 | 0.61 | -0.43 | -0.28 | 9/0/6 |
@@ -1209,19 +1307,21 @@ Unit status counts (method: status=n): baybe_default: ok=75; kalos_baseline: ok=
 | method vs reference | significantly better on | significantly worse on | no significant difference |
 |---|---|---|---|
 | kalos_matern vs kalos_baseline | ackley2, rastrigin4, ackley10 | - | rosenbrock2, beale |
-| kalos_turbo_matern vs kalos_baseline | ackley2, ackley10 | - | rosenbrock2, beale, rastrigin4 |
+| kalos_turbo_matern vs kalos_baseline | ackley2, ackley10 | - | rosenbrock2, beale, rastrigin4, mixed_hartmann3_cat3 |
+| kalos_turbo_matern_fit1 vs kalos_baseline | - | - | mixed_hartmann3_cat3 |
 | kalos_turbo vs kalos_baseline | ackley2 | - | rosenbrock2, beale, rastrigin4, ackley10 |
-| baybe_default vs kalos_baseline | ackley10 | - | ackley2, rosenbrock2, beale, rastrigin4 |
-| kalos_baseline vs baybe_default | - | ackley10 | ackley2, rosenbrock2, beale, rastrigin4 |
+| baybe_default vs kalos_baseline | ackley10 | - | ackley2, rosenbrock2, beale, rastrigin4, mixed_hartmann3_cat3 |
+| kalos_baseline vs baybe_default | - | ackley10 | ackley2, rosenbrock2, beale, rastrigin4, mixed_hartmann3_cat3 |
 | kalos_matern vs baybe_default | - | - | ackley2, rosenbrock2, beale, rastrigin4, ackley10 |
-| kalos_turbo_matern vs baybe_default | ackley2, beale | - | rosenbrock2, rastrigin4, ackley10 |
+| kalos_turbo_matern vs baybe_default | ackley2 | - | rosenbrock2, beale, rastrigin4, ackley10, mixed_hartmann3_cat3 |
+| kalos_turbo_matern_fit1 vs baybe_default | - | - | mixed_hartmann3_cat3 |
 | kalos_turbo vs baybe_default | - | ackley10 | ackley2, rosenbrock2, beale, rastrigin4 |
 
 **Recorded failures (crashed units; exception text verbatim)**
 
 None: no unit crashed.
 
-Environment: Apple M4 Max, 14 logical cores, Python 3.12.15, macOS-27.2.1-arm64-arm-64bit; packages {"torch": "2.13.0", "botorch": "0.18.1", "gpytorch": "1.15.2", "numpy": "2.5.1", "scipy": "1.18.0", "pandas": "3.0.3", "baybe": "0.15.2", "optuna": "5.1.0"}; git SHA(s) at launch: 97236585f6d49c88347f417c9bd436c421995c4a.
+Environment: Apple M4 Max, 14 logical cores, Python 3.12.15, macOS-27.2.1-arm64-arm-64bit; packages {"torch": "2.13.0", "botorch": "0.18.1", "gpytorch": "1.15.2", "numpy": "2.5.1", "scipy": "1.18.0", "pandas": "3.0.3", "baybe": "0.15.2", "optuna": "5.1.0"}; git SHA(s) at launch: 97236585f6d49c88347f417c9bd436c421995c4a, f1b2d4e6dce5f8160fb814a35713079ae0d2cc91.
 
 ![dev_regret_curves](../benchmarks/results/kalos2/figures/dev_regret_curves.png)
 

@@ -101,7 +101,9 @@ See [`docs/python_api.md`](docs/python_api.md) for the exact signatures and
 - In batch mode (one problem, 10 seeds) the new default is significantly better than the served
   strategy and not different from BayBE. On the one constrained problem (10 seeds) it has the
   lowest median regret, but some seeds still end far from the optimum and the served strategy
-  was not distinguishable from random search. No multi-objective comparison was run.
+  was not distinguishable from random search.
+- Multi-objective (two problems, 10 seeds): Kalos and BayBE both reach far more hypervolume than
+  random designs, with no significant difference between them.
 - For calibrating small ODE models, least squares was far better than Bayesian optimisation
   (Kalos or BayBE).
 

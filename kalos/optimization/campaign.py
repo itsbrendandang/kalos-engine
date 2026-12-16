@@ -71,6 +71,30 @@ class _QLogNEHVI(Strategy):
     name = "qlognehvi"
     acquisition = "qLogNoisyExpectedHypervolumeImprovement (kalos.core.multiobjective)"
     surrogate_name = "kalos.core.multiobjective.MultiObjectiveSurrogate (one GP per objective)"
+    _sur: Any = None  # the fitted multi-objective surrogate of this recommendation
+    _ref: Any = None  # the caller's reference point in model units, or None for the core rule
+
+    def score(self, state: CampaignState, X: np.ndarray, pending: np.ndarray) -> np.ndarray | None:
+        """qLogNEHVI of each row as its own q = 1 candidate, given `pending`. Used only to
+        rank the seeded feasible pool when an optimized candidate had to be dropped."""
+        sur = self._sur
+        if sur is None or sur.model is None:
+            return None
+        import torch
+        from botorch.acquisition.multi_objective.logei import (
+            qLogNoisyExpectedHypervolumeImprovement,
+        )
+        from botorch.sampling.normal import SobolQMCNormalSampler
+
+        from .strategies import _eval_acq, _pending_t
+
+        rp = np.asarray(sur.default_ref_point() if self._ref is None else self._ref, float).reshape(-1)
+        signs = sur._signs if sur._signs is not None else np.ones(len(rp))
+        acq = qLogNoisyExpectedHypervolumeImprovement(
+            model=sur.model, ref_point=torch.as_tensor(rp * signs, dtype=torch.float64),
+            X_baseline=sur._X, prune_baseline=True, X_pending=_pending_t(pending),
+            sampler=SobolQMCNormalSampler(sample_shape=torch.Size([128]), seed=state.seed))
+        return _eval_acq(acq, X)
 
 
 @dataclass
@@ -382,8 +406,6 @@ class Campaign:
             if pool_size is not None:
                 parts.append(f"the seeded feasible repair pool held {pool_size} distinct candidate(s)"
                              + (f", which strategy {strat.name!r} does not rank" if unrankable else ""))
-            elif strat.name == "qlognehvi":
-                parts.append("qlognehvi has no single-point ranking, so dropped rows are not replaced")
             else:
                 parts.append("the design could not find more distinct feasible points (the feasible "
                              "region or the discrete space is exhausted or very small)")
@@ -412,7 +434,6 @@ class Campaign:
                 "scalarise and use single-objective strategies.", "incompatible_strategy")
         strat = _QLogNEHVI()
         strat.why = why
-        strat.model_based = False  # no single-point ranking for repair: short batch instead
         if state.n < 2:
             raise RecommendationError(
                 f"qlognehvi needs at least 2 successful observations, the campaign has {state.n}; "
@@ -436,6 +457,7 @@ class Campaign:
                 state.X, Ym, space.bounds, noise=self.noise, cat_dims=space.cat_dims or None,
                 maximize=maximize, restarts=proposal_restarts(state.n, space.dim), restart_seed=state.seed)
             state.timings["fit_s"] = time.perf_counter() - t0
+            strat._sur, strat._ref = sur, ref
             X = propose_multiobjective(
                 sur, space.bounds, ref, q, seed=state.seed,
                 pending=state.pending if len(state.pending) else None,

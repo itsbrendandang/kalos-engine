@@ -1,6 +1,6 @@
-Tier `extra`: 270 units (270 raw lines) in `benchmarks/results/kalos2/extra.jsonl` (+ `extra.part-*.jsonl`). **Seeds per problem shared by every method: min 10, max 10** - SHORT of the 30-seed target. All problems are SYNTHETIC test functions. Lower is better in every table.
+Tier `extra`: 310 units (310 raw lines) in `benchmarks/results/kalos2/extra.jsonl` (+ `extra.part-*.jsonl`). **Seeds per problem shared by every method: min 10, max 10** - SHORT of the 30-seed target. All problems are SYNTHETIC test functions. Lower is better in every table.
 
-Unit status counts (method: status=n): baybe_default: ok=10; baybe_default: unsupported=20; botorch_reference: ok=10; botorch_reference: unsupported=20; kalos_baseline: ok=10; kalos_baseline: unsupported=20; kalos_matern: ok=10; kalos_matern: unsupported=20; kalos_turbo_matern: ok=10; kalos_turbo_matern: unsupported=20; lhs: ok=30; optuna_tpe: ok=10; optuna_tpe: unsupported=20; random: ok=30; sobol: ok=30.
+Unit status counts (method: status=n): baybe_default: ok=10; baybe_default: unsupported=20; baybe_pareto: ok=20; botorch_reference: ok=10; botorch_reference: unsupported=20; kalos_baseline: ok=10; kalos_baseline: unsupported=20; kalos_matern: ok=10; kalos_matern: unsupported=20; kalos_pareto: ok=20; kalos_turbo_matern: ok=10; kalos_turbo_matern: unsupported=20; lhs: ok=30; optuna_tpe: ok=10; optuna_tpe: unsupported=20; random: ok=30; sobol: ok=30.
 
 | problem | d | n_init | BO evals | seeds |
 |---|---|---|---|---|
@@ -122,9 +122,13 @@ Unit status counts (method: status=n): baybe_default: ok=10; baybe_default: unsu
 | branin_currin | random | 10 | 15.361 [0.20021, 29.622] | 59.3601 | 0.2588 |
 | branin_currin | sobol | 10 | 13.218 [6.5619, 30.565] | 59.3601 | 0.2227 |
 | branin_currin | lhs | 10 | 12.353 [0, 23.437] | 59.3601 | 0.2081 |
+| branin_currin | kalos_pareto | 10 | 51.822 [50.307, 52.401] | 59.3601 | 0.873 |
+| branin_currin | baybe_pareto | 10 | 45.853 [44.399, 47.383] | 59.3601 | 0.7725 |
 | zdt1_5 | random | 10 | 102.14 [99.719, 104.64] | 120.667 | 0.8465 |
 | zdt1_5 | sobol | 10 | 99.609 [98.298, 104.25] | 120.667 | 0.8255 |
 | zdt1_5 | lhs | 10 | 101.59 [99.359, 101.97] | 120.667 | 0.8419 |
+| zdt1_5 | baybe_pareto | 10 | 117.83 [117.36, 118.73] | 120.667 | 0.9765 |
+| zdt1_5 | kalos_pareto | 10 | 118.56 [118.19, 119.22] | 120.667 | 0.9826 |
 
 **Recorded failures (crashed units; exception text verbatim)**
 
@@ -153,4 +157,4 @@ None: no unit crashed.
 - `kalos_turbo_matern`: unsupported - kalos_turbo_matern has no multi-objective acquisition in this suite
 - `optuna_tpe`: unsupported - optuna_tpe has no multi-objective acquisition in this suite
 
-Environment: Apple M4 Max, 14 logical cores, Python 3.12.15, macOS-27.2.1-arm64-arm-64bit; packages {"torch": "2.13.0", "botorch": "0.18.1", "gpytorch": "1.15.2", "numpy": "2.5.1", "scipy": "1.18.0", "pandas": "3.0.3", "baybe": "0.15.2", "optuna": "5.1.0"}; git SHA(s) at launch: 0ceb35e2fc3efa643aa8b7fc8ca2ffc6a058a054, 9bc03132531748f8969b6d08efacdbdee3e3e791.
+Environment: Apple M4 Max, 14 logical cores, Python 3.12.15, macOS-27.2.1-arm64-arm-64bit; packages {"torch": "2.13.0", "botorch": "0.18.1", "gpytorch": "1.15.2", "numpy": "2.5.1", "scipy": "1.18.0", "pandas": "3.0.3", "baybe": "0.15.2", "optuna": "5.1.0"}; git SHA(s) at launch: 0ceb35e2fc3efa643aa8b7fc8ca2ffc6a058a054, 9bc03132531748f8969b6d08efacdbdee3e3e791, f1b2d4e6dce5f8160fb814a35713079ae0d2cc91.

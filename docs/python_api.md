@@ -170,8 +170,9 @@ Campaign(search_space, objective, strategy="auto", seed=None, noise=None, strate
 | `thompson` | joint posterior samples over a 1024-point feasible Sobol set | resolution limited by the candidate set |
 | `ucb` | qUCB, `beta=2.0` unless `strategy_options={"beta": ...}` | `beta` is a stated default, not tuned |
 | `logei` | analytic LogEI | `batch_size=1` and `noise=0.0` only; refused otherwise |
-| `qlognehvi` | Pareto campaigns only | dropped rows are not replaced (short batch with reason) |
+| `qlognehvi` | Pareto campaigns only | a dropped candidate is replaced by the best-scoring row of the seeded feasible pool |
 | `qlognei_matern`, `turbo_matern` | as `qlognei` / `turbo` | with the opt-in `matern_dimscaled` kernel of `kalos.core.surrogate` (ARD Matern-5/2, dimension-scaled Gamma lengthscale prior, Gamma noise prior) on continuous spaces; identical to `qlognei` / `turbo` when the space has categorical parameters |
+| `turbo_matern_fit1` | as `turbo_matern` | experimental: one hyperparameter start for the fit instead of three; faster on mixed spaces, not shown to be as good (`docs/benchmark_results.md`, third round); never chosen by `auto` |
 | `auto` | see below | |
 
 `auto` rule: fewer than `min(max(2*d, 5), 20)` successful observations ->

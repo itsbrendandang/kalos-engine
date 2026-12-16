@@ -77,6 +77,8 @@ class CampaignState:
     seed: int
     turbo: dict[str, Any] = field(default_factory=dict)
     kernel: str = "default"
+    # Hyperparameter starts for the fit; None = `kalos.core.surrogate.proposal_restarts`.
+    fit_restarts: int | None = None
     timings: dict[str, float] = field(default_factory=dict)
     notes: list[str] = field(default_factory=list)
     _surrogate: Any = None
@@ -119,7 +121,8 @@ class CampaignState:
             sur = Surrogate().fit(
                 self.X, self.y_model, self.space.bounds, noise=self.noise,
                 cat_dims=self.space.cat_dims or None,
-                restarts=proposal_restarts(self.n, self.space.dim), restart_seed=self.seed,
+                restarts=self.fit_restarts or proposal_restarts(self.n, self.space.dim),
+                restart_seed=self.seed,
                 kernel=self.kernel,
             )
         except Exception as exc:  # FitError, linear-algebra and shape errors alike
@@ -319,11 +322,13 @@ class QLogNEIStrategy(Strategy):
         return state.space.bounds
 
     kernel = "default"
+    fit_restarts: int | None = None
 
     def propose(self, state: CampaignState, batch_size: int, pending: np.ndarray | None = None) -> np.ndarray:
         from kalos.core.optimize import propose_batch
 
         state.kernel = self.kernel
+        state.fit_restarts = self.fit_restarts
         sur = state.surrogate()
         pend = pending if pending is not None and len(pending) else None
         try:
@@ -339,6 +344,7 @@ class QLogNEIStrategy(Strategy):
 
     def score(self, state: CampaignState, X: np.ndarray, pending: np.ndarray) -> np.ndarray | None:
         state.kernel = self.kernel
+        state.fit_restarts = self.fit_restarts
         return _eval_acq(_qlognei_acq(state, pending), X)
 
 
@@ -431,6 +437,15 @@ class TurboMaternStrategy(TurboStrategy):
     name = "turbo_matern"
     kernel = "matern_dimscaled"
     surrogate_name = QLogNEIMaternStrategy.surrogate_name
+
+
+class TurboMaternFit1Strategy(TurboMaternStrategy):
+    """Experimental: `turbo_matern` with a single hyperparameter start instead of the
+    core rule's three. Exists to measure what the extra starts cost and buy
+    (docs/benchmark_results.md); not selected by `auto`."""
+
+    name = "turbo_matern_fit1"
+    fit_restarts = 1
 
 
 class ThompsonStrategy(Strategy):
@@ -561,6 +576,7 @@ STRATEGIES: dict[str, type[Strategy]] = {
     "qlognei": QLogNEIStrategy, "turbo": TurboStrategy, "thompson": ThompsonStrategy,
     "ucb": UCBStrategy, "logei": LogEIStrategy,
     "qlognei_matern": QLogNEIMaternStrategy, "turbo_matern": TurboMaternStrategy,
+    "turbo_matern_fit1": TurboMaternFit1Strategy,
 }
 
 AUTO_MAX_INITIAL_DESIGN = 20
