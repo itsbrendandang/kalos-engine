@@ -33,7 +33,13 @@ from typing import Any
 import numpy as np
 
 from kalos.twins.simulate import Trajectory, simulate
-from kalos.twins.systems import BudgetError, DataError, DynamicSystem, IntegrationError, ParameterError
+from kalos.twins.systems import (
+    BudgetError,
+    DataError,
+    DynamicSystem,
+    IntegrationError,
+    ParameterError,
+)
 
 LOSSES = ("rmse", "nrmse")
 
@@ -245,7 +251,7 @@ def calibrate_least_squares(problem: CalibrationProblem, budget: int, seed: int,
     done, msg = 0, ""
     try:
         for x0 in starts:
-            res = least_squares(c.residuals, _interior(problem, x0), method="trf", x_scale=width,
+            res = least_squares(c.residuals, _interior(problem, x0), method="trf", x_scale=width,  # type: ignore[call-overload]
                                 bounds=(problem.bounds[:, 0], problem.bounds[:, 1]), diff_step=1e-5)
             done += int(res.status > 0)
             msg = f"{done}/{len(starts)} starts converged; last: {res.message}"
@@ -310,7 +316,7 @@ def calibrate_differential_evolution(problem: CalibrationProblem, budget: int, s
     msg, conv = "", False
     try:
         res = differential_evolution(
-            c.loss, bounds=[tuple(b) for b in problem.bounds], init=pop, seed=int(seed), polish=False,
+            c.loss, bounds=[(float(b[0]), float(b[1])) for b in problem.bounds], init=pop, seed=int(seed), polish=False,
             tol=1e-10, atol=0.0, maxiter=10 * budget, updating="immediate",
         )
         msg, conv = str(res.message), bool(res.success)

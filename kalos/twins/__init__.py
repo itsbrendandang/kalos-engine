@@ -16,7 +16,13 @@ from kalos.twins.calibrate import (
     calibrate,
     initial_design,
 )
-from kalos.twins.simulate import KINDS, Trajectory, add_measurement_noise, simulate, synthetic_reference
+from kalos.twins.simulate import (
+    KINDS,
+    Trajectory,
+    add_measurement_noise,
+    simulate,
+    synthetic_reference,
+)
 from kalos.twins.systems import (
     BudgetError,
     DampedOscillator,

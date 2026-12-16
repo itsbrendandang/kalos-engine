@@ -125,7 +125,7 @@ def simulate(
         def fun(tt: float, s: np.ndarray) -> np.ndarray:
             return system.rhs(tt, s, float(u(tt)), th)
     try:
-        sol = solve_ivp(fun, (t[0], t[-1]), s0a, t_eval=t, method=method, rtol=rtol, atol=atol, events=blew_up)
+        sol = solve_ivp(fun, (t[0], t[-1]), s0a, t_eval=t, method=method, rtol=rtol, atol=atol, events=blew_up)  # type: ignore[call-overload]
     except (ValueError, FloatingPointError, OverflowError) as exc:
         raise IntegrationError(f"{system.name}: solver raised {type(exc).__name__}: {exc}") from exc
     if not sol.success or sol.status != 0 or sol.y.shape[1] != t.shape[0]:
