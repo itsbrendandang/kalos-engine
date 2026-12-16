@@ -262,6 +262,89 @@ Plot: `benchmarks/results/twins/active_learning_design.png`. Raw: `active_learni
   zero; pure `improvement` did not (interval includes zero). Ten seeds, 24 candidates, one system.
 <!--RESULTS-END-->
 
+## 3.5 Bioprocess twin: predicting the next fed-batch run (`kalos.twins.bioprocess`)
+
+**SYNTHETIC data only. Nothing in this section is wet-lab verified, and the twin is not connected
+to the served API or to `Campaign`.**
+
+Model `FedBatchBioreactor`: states biomass X, substrate S, product P [g/L] and volume V [L]; input
+`u(t)` = feed rate F [L/h] of a feed at `s_feed` [g/L]; `D = F / V`:
+
+    mu = mu_max S / (Ks + S)
+    dX/dt = mu X - D X
+    dS/dt = -mu X / Yxs + D (s_feed - S)
+    dP/dt = (alpha mu + beta) X - D P
+    dV/dt = F
+
+X, S and P are observed. Physical checks: non-negative concentrations, volume never decreases,
+biomass formed = Yxs x substrate consumed.
+
+```python
+from kalos.twins import BioprocessTwin, constant_feed, run_from_measurements
+
+runs = [run_from_measurements(t, biomass, substrate, product, v0=2.0, kind="measured",
+                              feed=constant_feed(0.02, start=10.0), label="run 1"), ...]
+twin = BioprocessTwin(s_feed=400.0).fit(runs)
+twin.status()        # parameters with intervals, identifiability verdict, data kinds, can_predict
+twin.validate()      # leave-one-run-out error and measured band hit rate (needs >= 3 runs)
+pred = twin.predict_run(s0=(0.3, 18.0, 0.0, 2.0), t_eval=t, feed=constant_feed(0.028, start=9.0))
+pred.final["P"]      # {"central", "median", "lower", "upper"} for end-of-run product
+twin.rank_candidates([{"label": ..., "s0": ..., "t_eval": ..., "feed": ...}, ...])
+```
+
+What it will and will not say:
+
+- `kind` in `run_from_measurements` has no default; only data stated to be measured is measured.
+  A missing value raises with the column and row; nothing is imputed.
+- A prediction is `kind="predicted"`, `wet_lab_verified=False`. Its band is Monte-Carlo
+  propagation of the parameter covariance (truncated to the parameter bounds) plus residual
+  noise, at a nominal level. It ignores model discrepancy and is not a calibrated interval.
+- `status="not_judged"` with a reason and a fix, and no numbers, when there are fewer than 3 time
+  points per parameter, the fit fails, the parameters are not identifiable, or the parameter
+  uncertainty does not fit inside the bounds.
+- `extrapolation` lists every way a proposed run leaves the fitted runs' range (initial state,
+  duration, peak feed rate).
+- A parameter estimate at a bound is reported with `at_bound: true`.
+
+### Measured on synthetic cultures
+
+Command: `KALOS_NO_PAID_CALLS=1 .venv/bin/python examples/digital_twin_bioprocess.py` (20 seeds,
+260 s with 10 workers; output `benchmarks/results/twins/bioprocess_twin.json`). Five past runs
+(16 samples each, 3 % relative + 0.02 g/L noise) are fitted, then four new feed strategies are
+predicted and compared with the synthetic culture. `matched`: the culture is the twin's own model.
+`mismatched`: the culture also has substrate inhibition and maintenance, which the model lacks.
+
+| | matched | mismatched |
+|---|---|---|
+| identifiability verdict (20 seeds) | 13 identifiable, 7 weakly | 20 weakly |
+| seeds with a parameter at its bound | 1 (Ks) | 18 (Ks) |
+| leave-one-run-out: median hit rate of the 90 % band | 0.88 (range 0.84 to 0.92) | 0.89 (range 0.83 to 0.93) |
+| leave-one-run-out: median hit rate by channel X / S / P | 0.89 / 0.85 / 0.91 | 0.91 / 0.81 / 0.93 |
+| new runs inside the fitted range (strategies A, B, C; 60 predictions): median abs. error of final P | 0.11 g/L (true 12 to 18 g/L) | 0.10 g/L (true 11 to 17 g/L) |
+| same: true final P inside the band | 60 of 60 | 60 of 60 |
+| strategy D, flagged as extrapolation in 20 of 20 seeds: median abs. error of final P | 0.16 g/L (true 28.0) | 1.13 g/L (true 24.3) |
+| same: true final P inside the band | 20 of 20 | 16 of 20 |
+| predicted order of the four strategies equals the true order | 20 of 20 | 20 of 20 |
+
+![Predicted next run against the synthetic culture](../benchmarks/results/twins/bioprocess_twin_prediction.png)
+
+Reading:
+
+- On these synthetic cultures the twin predicts the end-of-run product of a new run inside the
+  fitted range to about 1 % and its band contained the true value every time. The band's hit
+  rate on held-out time points is slightly below the nominal 0.90, lowest for substrate.
+- Where the culture differs from the model, the error appears where the twin said it would: the
+  strategy outside the fitted feed range is off by about 5 % and the band misses in 4 of 20 seeds.
+  The flag is a range check; it does not measure how wrong the model is.
+- The ordering test is easy here (more feed gives more product), so "20 of 20" shows no more than
+  that the twin gets a monotone effect right.
+- With the mismatched culture the fit pushes Ks to its lower bound in 18 of 20 seeds: the
+  inhibition the model lacks is absorbed into the other parameters. The parameter values are then
+  not estimates of the culture's kinetics, even though the predictions inside the range are good.
+- Not tested: real fermentation data, other organisms or kinetics (oxygen limitation, product
+  inhibition, death, induction), pH or temperature effects, sparse or irregular sampling, offline
+  assay delay, more than one feed.
+
 ## 4. Limitations
 
 - **No hardware validation.** Everything here is synthetic; real rigs bring unmodelled dynamics,

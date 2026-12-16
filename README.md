@@ -104,6 +104,8 @@ See [`docs/python_api.md`](docs/python_api.md) for the exact signatures and
   was not distinguishable from random search.
 - Multi-objective (two problems, 10 seeds): Kalos and BayBE both reach far more hypervolume than
   random designs, with no significant difference between them.
+- A bioprocess twin (`kalos.twins.BioprocessTwin`) fits a fed-batch model to past runs and predicts a
+  proposed run with a band; tested on synthetic cultures only (`docs/digital_twins.md`, 3.5).
 - For calibrating small ODE models, least squares was far better than Bayesian optimisation
   (Kalos or BayBE).
 

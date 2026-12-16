@@ -4,6 +4,18 @@ Newest first.
 
 ## Unreleased
 
+### Added - bioprocess digital twin (`kalos.twins.bioprocess`)
+
+- `FedBatchBioreactor` (Monod growth, Luedeking-Piret product formation, fed-batch dilution) and
+  `BioprocessTwin`: fit past runs, leave-one-run-out validation, `predict_run` for a proposed run
+  with a nominal model band, `rank_candidates`. Predictions are `kind="predicted"`,
+  `wet_lab_verified=False`; weak data gives `not_judged` with a reason and a fix; runs outside the
+  fitted range are flagged. Helpers `run_from_measurements`, `constant_feed`, `exponential_feed`.
+- Measured on SYNTHETIC cultures only (`docs/digital_twins.md`, section 3.5; 20 seeds): final
+  product of new in-range runs within the band in 120 of 120 predictions; on a culture the model
+  does not match, the flagged out-of-range run missed the band in 4 of 20 seeds. Not connected to
+  the API; no real fermentation data.
+
 ### Added - `KALOS_CONFORMAL_STRICT_SMALL_N` (opt-in, default unchanged)
 
 - On: `conformal_q` is null when the analysis has fewer than 9 held-out residuals (the minimum for

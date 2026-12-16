@@ -9,6 +9,15 @@ numpy + scipy only at import time; torch/BoTorch and BayBE are imported lazily
 inside the two BO calibrators. See docs/digital_twins.md. No physical hardware
 validation has been done: every demonstration uses SYNTHETIC reference data.
 """
+from kalos.twins.bioprocess import (
+    BioprocessTwin,
+    FedBatchBioreactor,
+    RunPrediction,
+    TwinValidation,
+    constant_feed,
+    exponential_feed,
+    run_from_measurements,
+)
 from kalos.twins.calibrate import (
     CALIBRATORS,
     CalibrationProblem,
@@ -41,6 +50,7 @@ from kalos.twins.systems import (
 __all__ = [
     "CALIBRATORS",
     "KINDS",
+    "BioprocessTwin",
     "BudgetError",
     "CalibrationProblem",
     "CalibrationResult",
@@ -48,17 +58,23 @@ __all__ = [
     "DataError",
     "DiscreteStateSpace",
     "DynamicSystem",
+    "FedBatchBioreactor",
     "IntegrationError",
     "NonlinearOscillator",
     "ParameterError",
     "Pendulum",
     "PhysicalCheck",
+    "RunPrediction",
     "ThermalRC",
     "Trajectory",
     "TwinError",
+    "TwinValidation",
     "add_measurement_noise",
     "calibrate",
+    "constant_feed",
+    "exponential_feed",
     "initial_design",
+    "run_from_measurements",
     "simulate",
     "synthetic_reference",
 ]
