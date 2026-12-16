@@ -125,7 +125,7 @@ def test_inf_and_bad_inputs_are_rejected_with_clear_errors():
         c.add_observations([{"damping": 0.5, "stiffness": 5.0, "e": "high"}])
     with pytest.raises(ValueError, match="missing objective column"):
         c.add_observations([{"damping": 0.5, "stiffness": 5.0}])
-    with pytest.raises(ValueError, match="row 0: parameter 'damping': value 9.0 is outside its bounds"):
+    with pytest.raises(ValueError, match=r"row 0: parameter 'damping': value 9\.0 is outside its bounds"):
         c.add_observations([{"damping": 9.0, "stiffness": 5.0, "e": 1.0}])
     with pytest.raises(ValueError, match="finite"):
         c.add_observations([{"damping": float("nan"), "stiffness": 5.0, "e": 1.0}])
