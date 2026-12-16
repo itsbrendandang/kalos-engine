@@ -47,8 +47,12 @@ upper-case name on GitHub); `uv.lock` was not regenerated for the `compare` extr
   the test worker with a segmentation fault in about 2 of 3 runs: the test queued a second job,
   the runner started its thread, and the fixture closed the store's SQLite connection while that
   thread was reading. The test now waits for the second job (12 of 12 isolated runs pass). The
-  crash was in the test's own setup; production workers are separate processes. The full suite
-  has not been re-run since this fix.
+  crash was in the test's own setup; production workers are separate processes.
+- Full suite re-run after that fix (same command): **3883 passed, 14 failed, 109 errors, 8 skipped,
+  2 xfailed** in 402 s. `test_jobs_api.py` passes. The 14 failures are exactly the baseline's
+  files below, including one in `tests/test_security_and_memory_fixes.py` (an untracked file that
+  is not part of this work), which passed in the previous run and failed in this one and in the
+  baseline; it was not investigated.
 - `pytest -m serial`: 6 passed, 6 skipped, 1 xpassed.
 
 ## Test baseline (before any 2.0 module is imported by existing code)
@@ -70,8 +74,14 @@ Result: 3352 passed, 14 failed, 109 errors, 8 skipped, 2 xfailed in 722 s.
 
 ## Findings from the audit that need a decision (not changed here)
 
-- The continuous GP is BoTorch's default RBF kernel without an output scale; docstrings in
-  `kalos/core/surrogate.py` and `kalos/core/gp_shape.py` say Matern.
+- The served continuous GP is BoTorch's default RBF kernel without an output scale. The
+  `gp_shape.py` docstring that said Matern is corrected. Whether the served API should move to the
+  Matern kernel is open: it needs a flag in `kalos/config/settings.py` and a `trust_golden`
+  scoreboard, and that settings file carries uncommitted edits that are not part of this work.
+- Mixed-space ask latency is 1.16 s against BayBE's 0.25 s on mixed_branin_cat4. The mixed path
+  solves one acquisition problem per category combination (`kalos/core/optimize.py`), which is
+  the likely cause; it was not profiled, and that file carries uncommitted edits, so it was not
+  touched.
 - `kalos/core/conformal.py::q_from_residuals` returns the largest residual instead of refusing when
   there are too few calibration points. Fixing it changes user-facing output, so it needs an opt-in
   flag and a `scripts/trust_golden.py` scoreboard.
