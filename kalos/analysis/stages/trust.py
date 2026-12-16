@@ -48,7 +48,7 @@ from kalos.config.settings import (
     cv_workers_setting,
     feas_onehot_cat_setting,
 )
-from kalos.core.conformal import q_from_residuals
+from kalos.core.conformal import min_n_for_alpha, q_from_residuals
 from kalos.core.splits import row_hash_groups
 from kalos.domains import ColumnRoles
 from kalos.ingest.cells import cell_labels, to_numbers
@@ -571,6 +571,12 @@ def evaluate_trust(
 
     resid = np.asarray(oof_a, float) - np.asarray(oof_p, float)
     conformal_q = round(q_from_residuals(resid, alpha=CONFORMAL_ALPHA), 4) if len(resid) else None
+    from kalos.config.settings import conformal_strict_small_n_setting
+
+    if conformal_strict_small_n_setting() and len(resid) < min_n_for_alpha(CONFORMAL_ALPHA):
+        # Too few held-out residuals for the nominal coverage: report no half-width
+        # (run predictions then refuse a band) instead of the largest residual.
+        conformal_q = None
     interval_cal = calibrate_normalized(oof_a, oof_p, oof_s, INTERVAL_LEVELS)
     selection_cal = calibrate_selection_aware(
         rep.get("oof_repeats", []), INTERVAL_LEVELS, maximize=not _minimize

@@ -94,6 +94,7 @@ FEAS_ONEHOT_CAT_VAR = "KALOS_FEAS_ONEHOT_CAT"
 SPACE_FILLING_SMALL_N_VAR = "KALOS_SPACE_FILLING_SMALL_N"
 CV_WORKERS_VAR = "KALOS_CV_WORKERS"
 GP_KERNEL_VAR = "KALOS_GP_KERNEL"
+CONFORMAL_STRICT_SMALL_N_VAR = "KALOS_CONFORMAL_STRICT_SMALL_N"
 GP_KERNELS = ("default", "matern_dimscaled")
 _STRICT_ON = ("1", "true", "yes", "on")
 _STRICT_OFF = ("0", "false", "no", "off")
@@ -127,6 +128,14 @@ def gp_kernel_setting() -> str:
     a kernel itself; sheets with categorical inputs are unaffected. Opt-in: it
     changes predictions, intervals and proposals (docs/gp_kernel_flag.md)."""
     return env_enum(GP_KERNEL_VAR, GP_KERNELS, "default")
+
+
+def conformal_strict_small_n_setting() -> bool:
+    """`KALOS_CONFORMAL_STRICT_SMALL_N`: off (default) or on (`1`/`true`/`yes`/`on`).
+    On: the analysis reports no conformal half-width when there are too few held-out
+    residuals for the requested coverage (fewer than 9 at 90 %), instead of the
+    largest residual. Off keeps the previous output."""
+    return env_enum(CONFORMAL_STRICT_SMALL_N_VAR, _STRICT_ON + _STRICT_OFF, "0") in _STRICT_ON
 
 
 def cv_workers_setting() -> int:
@@ -214,6 +223,7 @@ def check_env_settings() -> None:
     space_filling_small_n_setting()
     cv_workers_setting()
     gp_kernel_setting()
+    conformal_strict_small_n_setting()
     audit_retention_days()
     llm_provider_setting()
     calibration_mode_setting()

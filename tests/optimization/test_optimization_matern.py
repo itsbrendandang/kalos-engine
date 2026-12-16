@@ -144,3 +144,32 @@ def test_gp_kernel_flag_rejects_unknown_values_and_disables_the_cache(monkeypatc
     assert get_surrogate_cache(tmp_path) is None
     monkeypatch.setenv("KALOS_GP_KERNEL", "default")
     assert get_surrogate_cache(tmp_path) is not None
+
+
+# --- KALOS_CONFORMAL_STRICT_SMALL_N ---------------------------------------------------------
+
+
+def test_min_n_for_alpha_matches_the_conformal_rank():
+    from kalos.core.conformal import min_n_for_alpha, q_from_residuals
+
+    assert min_n_for_alpha(0.1) == 9 and min_n_for_alpha(0.2) == 4
+    # Unchanged default behaviour below the minimum: the largest residual.
+    assert q_from_residuals([0.1, 0.5, 0.2], alpha=0.1) == 0.5
+
+
+def test_conformal_strict_flag_is_off_by_default_and_validated(monkeypatch):
+    import pytest
+
+    from kalos.config.env import ConfigError
+    from kalos.config.settings import (
+        check_env_settings,
+        conformal_strict_small_n_setting,
+    )
+
+    monkeypatch.delenv("KALOS_CONFORMAL_STRICT_SMALL_N", raising=False)
+    assert conformal_strict_small_n_setting() is False
+    monkeypatch.setenv("KALOS_CONFORMAL_STRICT_SMALL_N", "1")
+    assert conformal_strict_small_n_setting() is True
+    monkeypatch.setenv("KALOS_CONFORMAL_STRICT_SMALL_N", "perhaps")
+    with pytest.raises(ConfigError, match="KALOS_CONFORMAL_STRICT_SMALL_N"):
+        check_env_settings()

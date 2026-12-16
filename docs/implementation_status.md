@@ -85,6 +85,7 @@ Result: 3352 passed, 14 failed, 109 errors, 8 skipped, 2 xfailed in 722 s.
   version of this page guessed the acquisition step; a profile shows about 90 % of it is the GP
   fit (three hyperparameter starts of the mixed kernel). One start is faster but not clearly as
   good (`docs/benchmark_results.md`, third round), so the gap is open.
-- `kalos/core/conformal.py::q_from_residuals` returns the largest residual instead of refusing when
-  there are too few calibration points. Fixing it changes user-facing output, so it needs an opt-in
-  flag and a `scripts/trust_golden.py` scoreboard.
+- `kalos/core/conformal.py::q_from_residuals` returns the largest residual when there are too few
+  calibration points. The served analysis now has the opt-in `KALOS_CONFORMAL_STRICT_SMALL_N`
+  flag (off by default) that reports no half-width in that case. The function itself and its two
+  callers in `kalos/scale/readout.py` are unchanged (one already requires 10 residuals; the other was not examined).

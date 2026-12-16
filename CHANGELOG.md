@@ -4,6 +4,13 @@ Newest first.
 
 ## Unreleased
 
+### Added - `KALOS_CONFORMAL_STRICT_SMALL_N` (opt-in, default unchanged)
+
+- On: `conformal_q` is null when the analysis has fewer than 9 held-out residuals (the minimum for
+  the 90 % conformal rank) instead of the largest residual, so run predictions refuse a band.
+  `trust_golden` scoreboard: output identical on all eight sheets (each has at least 20 rows), so
+  the flag's effect is only covered by the unit test of the threshold, not by a golden sheet.
+
 ### Fixed - Pareto campaigns returned nothing when qLogNEHVI re-proposed an observed point
 
 - `kalos.optimization.Campaign` with a Pareto `MultiObjective` now replaces a dropped duplicate or
