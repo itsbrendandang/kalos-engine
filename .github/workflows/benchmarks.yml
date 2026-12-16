@@ -1,0 +1,56 @@
+name: Benchmarks
+
+# The expensive comparison suite (docs/benchmark_methodology.md). Never runs on
+# push or pull_request: it is CPU-hours of GP fits. Run it by hand, or weekly.
+# Raw per-unit results are uploaded as an artifact; nothing is committed by CI.
+on:
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: "Benchmark tier (smoke | main | full)"
+        default: "smoke"
+        required: true
+      seeds:
+        description: "Independent seeds per (problem, method)"
+        default: "5"
+        required: true
+  schedule:
+    - cron: "17 3 * * 0"
+
+env:
+  OMP_NUM_THREADS: "1"
+  MKL_NUM_THREADS: "1"
+  OPENBLAS_NUM_THREADS: "1"
+  KALOS_TORCH_THREADS: "1"
+  KALOS_NO_PAID_CALLS: "1"
+  UV_TORCH_BACKEND: cpu
+  PYTHON_VERSION: "3.11"
+
+jobs:
+  suite:
+    name: comparison suite (${{ inputs.tier || 'smoke' }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          prune-cache: false
+      - name: Install (ml, compare; CPU torch)
+        run: |
+          uv venv --python "$PYTHON_VERSION" .venv
+          uv pip install -e ".[ml,compare,dev]"
+          uv pip show torch botorch gpytorch baybe optuna | grep -E '^(Name|Version)'
+      - name: Run
+        run: >
+          KALOS_STATE_DIR="$RUNNER_TEMP/kalos-state"
+          uv run --no-sync python -m kalos.bench.suite run
+          --tier "${{ inputs.tier || 'smoke' }}" --seeds "${{ inputs.seeds || '5' }}" --workers 4
+      - name: Report
+        run: uv run --no-sync python -m kalos.bench.suite report --tier "${{ inputs.tier || 'smoke' }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: benchmark-results-${{ inputs.tier || 'smoke' }}
+          path: benchmarks/results/kalos2/
