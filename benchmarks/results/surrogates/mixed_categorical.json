@@ -1,0 +1,4263 @@
+{
+ "function": "mixed_categorical",
+ "about": "2 continuous + 1 three-level categorical (integer coded), n=40, Gaussian noise sd=0.1",
+ "synthetic": true,
+ "wet_lab_verified": false,
+ "n_train": 40,
+ "n_test": 500,
+ "seeds": 10,
+ "candidates": [
+  "gp",
+  "gp_matern52",
+  "gp_matern32",
+  "gp_rq",
+  "gp_additive",
+  "gp_warped",
+  "heteroscedastic_gp",
+  "bayesian_linear",
+  "bayesian_quadratic",
+  "random_forest",
+  "extra_trees",
+  "gradient_boosting"
+ ],
+ "command": "KALOS_TORCH_THREADS=1 .venv/bin/python -m kalos.surrogates.compare --seeds 10 --workers 3",
+ "aggregate": {
+  "models": {
+   "gp": {
+    "status": "ok",
+    "n_seeds": 10,
+    "n_failed": 0,
+    "test_rmse_mean": 0.3727111163533739,
+    "test_rmse_sd": 0.15133878682143997,
+    "test_nlpd_mean": 0.03279663592276542,
+    "test_nlpd_sd": 0.30185581560985314,
+    "test_coverage_mean": 0.8257999999999999,
+    "test_coverage_sd": 0.08134672020978403,
+    "test_interval_width_mean": 0.7268651839058855,
+    "test_interval_width_sd": 0.08802719017794038,
+    "test_fit_predict_seconds_mean": 0.9471400000000001,
+    "test_fit_predict_seconds_sd": 0.3647395180125126,
+    "cv_rmse_mean": 0.38961919046891397,
+    "cv_nlpd_mean": 0.18790858528254514,
+    "cv_coverage_mean": 0.835,
+    "cv_seconds_mean": 4.07184
+   },
+   "gp_matern52": {
+    "status": "unsupported",
+    "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+    "n_seeds": 0
+   },
+   "gp_matern32": {
+    "status": "unsupported",
+    "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+    "n_seeds": 0
+   },
+   "gp_rq": {
+    "status": "unsupported",
+    "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+    "n_seeds": 0
+   },
+   "gp_additive": {
+    "status": "unsupported",
+    "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+    "n_seeds": 0
+   },
+   "gp_warped": {
+    "status": "unsupported",
+    "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+    "n_seeds": 0
+   },
+   "heteroscedastic_gp": {
+    "status": "unsupported",
+    "reason": "HeteroscedasticGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+    "n_seeds": 0
+   },
+   "bayesian_linear": {
+    "status": "unsupported",
+    "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+    "n_seeds": 0
+   },
+   "bayesian_quadratic": {
+    "status": "unsupported",
+    "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+    "n_seeds": 0
+   },
+   "random_forest": {
+    "status": "ok",
+    "n_seeds": 10,
+    "n_failed": 0,
+    "test_rmse_mean": 0.8614086398067151,
+    "test_rmse_sd": 0.10278263509644424,
+    "test_nlpd_mean": 1.2023622922108697,
+    "test_nlpd_sd": 0.15155727234372665,
+    "test_coverage_mean": 0.8744,
+    "test_coverage_sd": 0.051335930670221415,
+    "test_interval_width_mean": 2.6345485574152887,
+    "test_interval_width_sd": 0.42750120949431114,
+    "test_fit_predict_seconds_mean": 0.10203,
+    "test_fit_predict_seconds_sd": 0.010479509106399554,
+    "cv_rmse_mean": 0.9660561115410353,
+    "cv_nlpd_mean": 1.406306653166862,
+    "cv_coverage_mean": 0.8625,
+    "cv_seconds_mean": 0.48843999999999993
+   },
+   "extra_trees": {
+    "status": "ok",
+    "n_seeds": 10,
+    "n_failed": 0,
+    "test_rmse_mean": 0.6597185140302607,
+    "test_rmse_sd": 0.16284661544569223,
+    "test_nlpd_mean": 742379954907.4945,
+    "test_nlpd_sd": 2347611546757.446,
+    "test_coverage_mean": 0.9298,
+    "test_coverage_sd": 0.047379789409034354,
+    "test_interval_width_mean": 2.7720109606338816,
+    "test_interval_width_sd": 0.3717892193570159,
+    "test_fit_predict_seconds_mean": 0.07132,
+    "test_fit_predict_seconds_sd": 0.007488183283606838,
+    "cv_rmse_mean": 0.8464189579878212,
+    "cv_nlpd_mean": 12599840259220.723,
+    "cv_coverage_mean": 0.905,
+    "cv_seconds_mean": 0.31614
+   },
+   "gradient_boosting": {
+    "status": "ok",
+    "n_seeds": 10,
+    "n_failed": 0,
+    "test_rmse_mean": 0.7991869549222491,
+    "test_rmse_sd": 0.13071700892247679,
+    "test_nlpd_mean": 31.33170076366157,
+    "test_nlpd_sd": 14.82870364386042,
+    "test_coverage_mean": 0.21539999999999998,
+    "test_coverage_sd": 0.042447876533723346,
+    "test_interval_width_mean": 0.37520837095615667,
+    "test_interval_width_sd": 0.07637851723319634,
+    "test_fit_predict_seconds_mean": 0.17112000000000002,
+    "test_fit_predict_seconds_sd": 0.0264435583418302,
+    "cv_rmse_mean": 0.8954285946055617,
+    "cv_nlpd_mean": 45.50380474889821,
+    "cv_coverage_mean": 0.22749999999999998,
+    "cv_seconds_mean": 0.8210599999999999
+   }
+  },
+  "chosen_counts": {
+   "gp": 10
+  },
+  "oracle_test_nlpd_counts": {
+   "gp": 10
+  },
+  "chosen_minus_oracle_test_nlpd_mean": 0.0,
+  "chosen_minus_oracle_test_nlpd_max": 0.0
+ },
+ "records": [
+  {
+   "function": "mixed_categorical",
+   "seed": 0,
+   "chosen": "gp",
+   "status": "ok",
+   "cv": {
+    "status": "ok",
+    "chosen": "gp",
+    "reasons": [
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_matern52",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_matern32",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_rq",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_additive",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_warped",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "heteroscedastic_gp",
+       "reason": "HeteroscedasticGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "bayesian_linear",
+       "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "bayesian_quadratic",
+       "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "point_model_ranked_on_rmse",
+      "detail": {
+       "name": "gradient_boosting",
+       "uncertainty_kind": "ensemble_spread"
+      }
+     },
+     {
+      "code": "point_model_ranked_on_rmse",
+      "detail": {
+       "name": "extra_trees",
+       "uncertainty_kind": "ensemble_spread"
+      }
+     },
+     {
+      "code": "point_model_ranked_on_rmse",
+      "detail": {
+       "name": "random_forest",
+       "uncertainty_kind": "ensemble_spread"
+      }
+     },
+     {
+      "code": "lowest_nlpd_within_guardrail",
+      "detail": {
+       "chosen": "gp",
+       "chosen_nlpd": 0.12568077237016767,
+       "best_nlpd_model": "gp",
+       "best_nlpd": 0.12568077237016767,
+       "nlpd_se": 0.15314313234210034,
+       "tied": [
+        "gp"
+       ],
+       "coverage_tolerance": 0.1
+      }
+     }
+    ],
+    "table": [
+     {
+      "name": "gp",
+      "registry_name": "gp",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "posterior",
+      "complexity": 30,
+      "distributional": true,
+      "rank": 1,
+      "n": 40,
+      "rmse": 0.49792121079096685,
+      "mae": 0.3014944626047463,
+      "spearman": 0.9227016885553473,
+      "nlpd": 0.12568077237016767,
+      "nlpd_se": 0.15314313234210034,
+      "coverage": 0.925,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.025000000000000022,
+      "interval_width": 1.0243062207429385,
+      "interval_score": 1.3384686852519418,
+      "n_zero_std": 0,
+      "fit_seconds": 4.0623,
+      "predict_seconds": 0.0125,
+      "coverage_guardrail": "pass"
+     },
+     {
+      "name": "gradient_boosting",
+      "registry_name": "gradient_boosting",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "ensemble_spread",
+      "complexity": 65,
+      "distributional": false,
+      "rank": 2,
+      "n": 40,
+      "rmse": 1.0090974388689213,
+      "mae": 0.7741899552482128,
+      "spearman": 0.7418386491557225,
+      "nlpd": 27.80358784921425,
+      "nlpd_se": 9.573442715826083,
+      "coverage": 0.225,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.675,
+      "interval_width": 0.5758459658952575,
+      "interval_score": 11.076162027419649,
+      "n_zero_std": 0,
+      "fit_seconds": 0.7611,
+      "predict_seconds": 0.0061,
+      "coverage_guardrail": "not_applicable"
+     },
+     {
+      "name": "extra_trees",
+      "registry_name": "extra_trees",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "ensemble_spread",
+      "complexity": 60,
+      "distributional": false,
+      "rank": 3,
+      "n": 40,
+      "rmse": 1.0347319370693242,
+      "mae": 0.6716524186229293,
+      "spearman": 0.7840525328330207,
+      "nlpd": 1.3577511468205328,
+      "nlpd_se": 0.14247274859723083,
+      "coverage": 0.875,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.025000000000000022,
+      "interval_width": 3.4618648701446957,
+      "interval_score": 4.678159953897207,
+      "n_zero_std": 0,
+      "fit_seconds": 0.2844,
+      "predict_seconds": 0.0361,
+      "coverage_guardrail": "not_applicable"
+     },
+     {
+      "name": "random_forest",
+      "registry_name": "random_forest",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "ensemble_spread",
+      "complexity": 60,
+      "distributional": false,
+      "rank": 4,
+      "n": 40,
+      "rmse": 1.1810616098277584,
+      "mae": 0.8823965651533697,
+      "spearman": 0.6643527204502816,
+      "nlpd": 1.6293464194155458,
+      "nlpd_se": 0.19216698789718503,
+      "coverage": 0.825,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.07500000000000007,
+      "interval_width": 3.3212073489971603,
+      "interval_score": 4.899076676074239,
+      "n_zero_std": 0,
+      "fit_seconds": 0.4267,
+      "predict_seconds": 0.0594,
+      "coverage_guardrail": "not_applicable"
+     },
+     {
+      "name": "bayesian_linear",
+      "registry_name": "bayesian_linear",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 10,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "bayesian_quadratic",
+      "registry_name": "bayesian_quadratic",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 10,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_additive",
+      "registry_name": "gp_additive",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_matern32",
+      "registry_name": "gp_matern32",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_matern52",
+      "registry_name": "gp_matern52",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_rq",
+      "registry_name": "gp_rq",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_warped",
+      "registry_name": "gp_warped",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "heteroscedastic_gp",
+      "registry_name": "heteroscedastic_gp",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "HeteroscedasticGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 45,
+      "distributional": true,
+      "rank": null
+     }
+    ],
+    "n": 40,
+    "n_groups": 40,
+    "n_splits": 5,
+    "seed": 0,
+    "coverage_nominal": 0.9,
+    "rule": "1. Each candidate is scored on pooled out-of-fold predictions from grouped K-fold CV. 2. 'Distributional' candidates are those with uncertainty_kind='posterior'; ensemble-spread and point-only models are 'point' candidates. 3. Coverage guard-rail: a distributional candidate passes when its empirical 90% coverage error |coverage - 0.9| is at most max(0.10, 2*sqrt(0.9*0.1/n)). 4. Among distributional candidates that pass (all of them if none pass, flagged), the best is the lowest NLPD. Candidates whose NLPD is within one standard error of the best (SE of the best model's per-point NLPD) are tied, and the tie goes to the lowest declared complexity, then the lowest NLPD. 5. Point candidates are ranked after all distributional ones, by RMSE, and are chosen only when no distributional candidate was scored. If a point candidate's RMSE is more than 10% below the chosen model's, that is reported as a reason code, not acted on. 6. Failed or unsupported candidates are listed unranked with the reason.",
+    "nested": null,
+    "fold_sizes": [
+     8,
+     8,
+     8,
+     8,
+     8
+    ]
+   },
+   "test": {
+    "gp": {
+     "n": 500,
+     "rmse": 0.3064586864178144,
+     "mae": 0.1790743257960202,
+     "spearman": 0.992694274777099,
+     "nlpd": -0.22802192041926372,
+     "nlpd_se": 0.050190341387473435,
+     "coverage": 0.848,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.052000000000000046,
+     "interval_width": 0.5858872383613385,
+     "interval_score": 1.0946476479865614,
+     "n_zero_std": 0,
+     "uncertainty_kind": "posterior",
+     "fit_predict_seconds": 0.3773
+    },
+    "gp_matern52": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_matern32": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_rq": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_additive": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_warped": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "heteroscedastic_gp": {
+     "status": "unsupported",
+     "reason": "HeteroscedasticGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "bayesian_linear": {
+     "status": "unsupported",
+     "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "bayesian_quadratic": {
+     "status": "unsupported",
+     "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "random_forest": {
+     "n": 500,
+     "rmse": 0.868946037571812,
+     "mae": 0.6333261467456259,
+     "spearman": 0.8783352317017744,
+     "nlpd": 1.0837540365890181,
+     "nlpd_se": 0.03171746860840321,
+     "coverage": 0.936,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.03600000000000003,
+     "interval_width": 2.7974068250406035,
+     "interval_score": 3.147154119412061,
+     "n_zero_std": 0,
+     "uncertainty_kind": "ensemble_spread",
+     "fit_predict_seconds": 0.1071
+    },
+    "extra_trees": {
+     "n": 500,
+     "rmse": 0.5103958372981822,
+     "mae": 0.3700938711480699,
+     "spearman": 0.9712185321833737,
+     "nlpd": 7423799549065.459,
+     "nlpd_se": 7423799549064.639,
+     "coverage": 0.982,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.08199999999999996,
+     "interval_width": 2.8227191022671305,
+     "interval_score": 2.8733474834671098,
+     "n_zero_std": 1,
+     "uncertainty_kind": "ensemble_spread",
+     "fit_predict_seconds": 0.0726
+    },
+    "gradient_boosting": {
+     "n": 500,
+     "rmse": 0.783786690111567,
+     "mae": 0.5723495810274665,
+     "spearman": 0.9098390620453648,
+     "nlpd": 15.33057807633736,
+     "nlpd_se": 1.105818290800802,
+     "coverage": 0.236,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.664,
+     "interval_width": 0.4141490634316584,
+     "interval_score": 8.24418471246094,
+     "n_zero_std": 0,
+     "uncertainty_kind": "ensemble_spread",
+     "fit_predict_seconds": 0.1576
+    }
+   },
+   "seconds": 6.37
+  },
+  {
+   "function": "mixed_categorical",
+   "seed": 1,
+   "chosen": "gp",
+   "status": "ok",
+   "cv": {
+    "status": "ok",
+    "chosen": "gp",
+    "reasons": [
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_matern52",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_matern32",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_rq",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_additive",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_warped",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "heteroscedastic_gp",
+       "reason": "HeteroscedasticGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "bayesian_linear",
+       "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "bayesian_quadratic",
+       "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "point_model_ranked_on_rmse",
+      "detail": {
+       "name": "extra_trees",
+       "uncertainty_kind": "ensemble_spread"
+      }
+     },
+     {
+      "code": "point_model_ranked_on_rmse",
+      "detail": {
+       "name": "gradient_boosting",
+       "uncertainty_kind": "ensemble_spread"
+      }
+     },
+     {
+      "code": "point_model_ranked_on_rmse",
+      "detail": {
+       "name": "random_forest",
+       "uncertainty_kind": "ensemble_spread"
+      }
+     },
+     {
+      "code": "lowest_nlpd_within_guardrail",
+      "detail": {
+       "chosen": "gp",
+       "chosen_nlpd": 0.1430692900766334,
+       "best_nlpd_model": "gp",
+       "best_nlpd": 0.1430692900766334,
+       "nlpd_se": 0.2544181740446415,
+       "tied": [
+        "gp"
+       ],
+       "coverage_tolerance": 0.1
+      }
+     }
+    ],
+    "table": [
+     {
+      "name": "gp",
+      "registry_name": "gp",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "posterior",
+      "complexity": 30,
+      "distributional": true,
+      "rank": 1,
+      "n": 40,
+      "rmse": 0.43829600778097655,
+      "mae": 0.24758538109150446,
+      "spearman": 0.9485928705440902,
+      "nlpd": 0.1430692900766334,
+      "nlpd_se": 0.2544181740446415,
+      "coverage": 0.85,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.050000000000000044,
+      "interval_width": 0.7543537254392143,
+      "interval_score": 1.8291824786367108,
+      "n_zero_std": 0,
+      "fit_seconds": 3.1091,
+      "predict_seconds": 0.0167,
+      "coverage_guardrail": "pass"
+     },
+     {
+      "name": "extra_trees",
+      "registry_name": "extra_trees",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "ensemble_spread",
+      "complexity": 60,
+      "distributional": false,
+      "rank": 2,
+      "n": 40,
+      "rmse": 0.8126110844176253,
+      "mae": 0.537547995722597,
+      "spearman": 0.8420262664165103,
+      "nlpd": 0.9209222737949674,
+      "nlpd_se": 0.19252573490117053,
+      "coverage": 0.875,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.025000000000000022,
+      "interval_width": 2.694221661918539,
+      "interval_score": 3.650809706883753,
+      "n_zero_std": 0,
+      "fit_seconds": 0.2575,
+      "predict_seconds": 0.0545,
+      "coverage_guardrail": "not_applicable"
+     },
+     {
+      "name": "gradient_boosting",
+      "registry_name": "gradient_boosting",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "ensemble_spread",
+      "complexity": 65,
+      "distributional": false,
+      "rank": 3,
+      "n": 40,
+      "rmse": 1.0483655399698693,
+      "mae": 0.6750477159502255,
+      "spearman": 0.7318949343339588,
+      "nlpd": 36.085488071084015,
+      "nlpd_se": 15.234282633881302,
+      "coverage": 0.25,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.65,
+      "interval_width": 0.4228729655802609,
+      "interval_score": 10.38356007679496,
+      "n_zero_std": 0,
+      "fit_seconds": 0.7807,
+      "predict_seconds": 0.0051,
+      "coverage_guardrail": "not_applicable"
+     },
+     {
+      "name": "random_forest",
+      "registry_name": "random_forest",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "ensemble_spread",
+      "complexity": 60,
+      "distributional": false,
+      "rank": 4,
+      "n": 40,
+      "rmse": 1.0947477032050084,
+      "mae": 0.7309801031691692,
+      "spearman": 0.7050656660412759,
+      "nlpd": 1.3319732500726897,
+      "nlpd_se": 0.30350976377574085,
+      "coverage": 0.85,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.050000000000000044,
+      "interval_width": 2.4312767862449762,
+      "interval_score": 5.257066308626085,
+      "n_zero_std": 0,
+      "fit_seconds": 0.4147,
+      "predict_seconds": 0.0561,
+      "coverage_guardrail": "not_applicable"
+     },
+     {
+      "name": "bayesian_linear",
+      "registry_name": "bayesian_linear",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 10,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "bayesian_quadratic",
+      "registry_name": "bayesian_quadratic",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 10,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_additive",
+      "registry_name": "gp_additive",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_matern32",
+      "registry_name": "gp_matern32",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_matern52",
+      "registry_name": "gp_matern52",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_rq",
+      "registry_name": "gp_rq",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_warped",
+      "registry_name": "gp_warped",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "heteroscedastic_gp",
+      "registry_name": "heteroscedastic_gp",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "HeteroscedasticGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 45,
+      "distributional": true,
+      "rank": null
+     }
+    ],
+    "n": 40,
+    "n_groups": 40,
+    "n_splits": 5,
+    "seed": 1,
+    "coverage_nominal": 0.9,
+    "rule": "1. Each candidate is scored on pooled out-of-fold predictions from grouped K-fold CV. 2. 'Distributional' candidates are those with uncertainty_kind='posterior'; ensemble-spread and point-only models are 'point' candidates. 3. Coverage guard-rail: a distributional candidate passes when its empirical 90% coverage error |coverage - 0.9| is at most max(0.10, 2*sqrt(0.9*0.1/n)). 4. Among distributional candidates that pass (all of them if none pass, flagged), the best is the lowest NLPD. Candidates whose NLPD is within one standard error of the best (SE of the best model's per-point NLPD) are tied, and the tie goes to the lowest declared complexity, then the lowest NLPD. 5. Point candidates are ranked after all distributional ones, by RMSE, and are chosen only when no distributional candidate was scored. If a point candidate's RMSE is more than 10% below the chosen model's, that is reported as a reason code, not acted on. 6. Failed or unsupported candidates are listed unranked with the reason.",
+    "nested": null,
+    "fold_sizes": [
+     8,
+     8,
+     8,
+     8,
+     8
+    ]
+   },
+   "test": {
+    "gp": {
+     "n": 500,
+     "rmse": 0.5918400529324647,
+     "mae": 0.2784444346426661,
+     "spearman": 0.9529049956199824,
+     "nlpd": 0.04150404011660481,
+     "nlpd_se": 0.06983389129623677,
+     "coverage": 0.806,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.09399999999999997,
+     "interval_width": 0.7516212399648368,
+     "interval_score": 2.0356928188783963,
+     "n_zero_std": 0,
+     "uncertainty_kind": "posterior",
+     "fit_predict_seconds": 0.7307
+    },
+    "gp_matern52": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_matern32": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_rq": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_additive": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_warped": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "heteroscedastic_gp": {
+     "status": "unsupported",
+     "reason": "HeteroscedasticGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "bayesian_linear": {
+     "status": "unsupported",
+     "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "bayesian_quadratic": {
+     "status": "unsupported",
+     "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "random_forest": {
+     "n": 500,
+     "rmse": 0.7145496155658835,
+     "mae": 0.5307229122995382,
+     "spearman": 0.9326669654202729,
+     "nlpd": 1.0088467026258805,
+     "nlpd_se": 0.043439094243896303,
+     "coverage": 0.894,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.006000000000000005,
+     "interval_width": 2.5566392173178194,
+     "interval_score": 3.0897066548349876,
+     "n_zero_std": 0,
+     "uncertainty_kind": "ensemble_spread",
+     "fit_predict_seconds": 0.0904
+    },
+    "extra_trees": {
+     "n": 500,
+     "rmse": 0.5317756090015789,
+     "mae": 0.38763427819973895,
+     "spearman": 0.9547486306503956,
+     "nlpd": 1.341981275971063,
+     "nlpd_se": 0.12119103682080938,
+     "coverage": 0.862,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.038000000000000034,
+     "interval_width": 2.3214246549226147,
+     "interval_score": 3.2226508813441015,
+     "n_zero_std": 0,
+     "uncertainty_kind": "ensemble_spread",
+     "fit_predict_seconds": 0.0699
+    },
+    "gradient_boosting": {
+     "n": 500,
+     "rmse": 0.5757973649711604,
+     "mae": 0.4363201951189535,
+     "spearman": 0.9552466971719502,
+     "nlpd": 21.765555527157584,
+     "nlpd_se": 1.9163165622665297,
+     "coverage": 0.228,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.672,
+     "interval_width": 0.3474387088104761,
+     "interval_score": 6.072878789402681,
+     "n_zero_std": 0,
+     "uncertainty_kind": "ensemble_spread",
+     "fit_predict_seconds": 0.1669
+    }
+   },
+   "seconds": 5.76
+  },
+  {
+   "function": "mixed_categorical",
+   "seed": 2,
+   "chosen": "gp",
+   "status": "ok",
+   "cv": {
+    "status": "ok",
+    "chosen": "gp",
+    "reasons": [
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_matern52",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_matern32",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_rq",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_additive",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_warped",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "heteroscedastic_gp",
+       "reason": "HeteroscedasticGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "bayesian_linear",
+       "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "bayesian_quadratic",
+       "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "point_model_ranked_on_rmse",
+      "detail": {
+       "name": "extra_trees",
+       "uncertainty_kind": "ensemble_spread"
+      }
+     },
+     {
+      "code": "point_model_ranked_on_rmse",
+      "detail": {
+       "name": "gradient_boosting",
+       "uncertainty_kind": "ensemble_spread"
+      }
+     },
+     {
+      "code": "point_model_ranked_on_rmse",
+      "detail": {
+       "name": "random_forest",
+       "uncertainty_kind": "ensemble_spread"
+      }
+     },
+     {
+      "code": "no_candidate_within_coverage_guardrail",
+      "detail": {
+       "tolerance": 0.1,
+       "coverage": {
+        "gp": 0.775
+       }
+      }
+     },
+     {
+      "code": "lowest_nlpd_within_guardrail",
+      "detail": {
+       "chosen": "gp",
+       "chosen_nlpd": 0.06186821619426612,
+       "best_nlpd_model": "gp",
+       "best_nlpd": 0.06186821619426612,
+       "nlpd_se": 0.20926559936997288,
+       "tied": [
+        "gp"
+       ],
+       "coverage_tolerance": 0.1
+      }
+     }
+    ],
+    "table": [
+     {
+      "name": "gp",
+      "registry_name": "gp",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "posterior",
+      "complexity": 30,
+      "distributional": true,
+      "rank": 1,
+      "n": 40,
+      "rmse": 0.3142072724132068,
+      "mae": 0.21845401690398977,
+      "spearman": 0.9602251407129457,
+      "nlpd": 0.06186821619426612,
+      "nlpd_se": 0.20926559936997288,
+      "coverage": 0.775,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.125,
+      "interval_width": 0.7105276692334941,
+      "interval_score": 1.3225585975908125,
+      "n_zero_std": 0,
+      "fit_seconds": 4.7378,
+      "predict_seconds": 0.0219,
+      "coverage_guardrail": "fail"
+     },
+     {
+      "name": "extra_trees",
+      "registry_name": "extra_trees",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "ensemble_spread",
+      "complexity": 60,
+      "distributional": false,
+      "rank": 2,
+      "n": 40,
+      "rmse": 0.6360373965347711,
+      "mae": 0.42514395267360144,
+      "spearman": 0.9056285178236398,
+      "nlpd": 1.031439551697885,
+      "nlpd_se": 0.3008584375903258,
+      "coverage": 0.95,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.04999999999999993,
+      "interval_width": 2.6251999278055878,
+      "interval_score": 2.8915755055636994,
+      "n_zero_std": 0,
+      "fit_seconds": 0.2691,
+      "predict_seconds": 0.052,
+      "coverage_guardrail": "not_applicable"
+     },
+     {
+      "name": "gradient_boosting",
+      "registry_name": "gradient_boosting",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "ensemble_spread",
+      "complexity": 65,
+      "distributional": false,
+      "rank": 3,
+      "n": 40,
+      "rmse": 0.794955903526121,
+      "mae": 0.5807305748494489,
+      "spearman": 0.8664165103189494,
+      "nlpd": 30.125788906350532,
+      "nlpd_se": 10.370837859915463,
+      "coverage": 0.275,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.625,
+      "interval_width": 0.41033009349279637,
+      "interval_score": 8.573458493061812,
+      "n_zero_std": 0,
+      "fit_seconds": 0.8384,
+      "predict_seconds": 0.007,
+      "coverage_guardrail": "not_applicable"
+     },
+     {
+      "name": "random_forest",
+      "registry_name": "random_forest",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "ensemble_spread",
+      "complexity": 60,
+      "distributional": false,
+      "rank": 4,
+      "n": 40,
+      "rmse": 0.8335591378822396,
+      "mae": 0.6562577622490856,
+      "spearman": 0.8467166979362103,
+      "nlpd": 1.0793362791386407,
+      "nlpd_se": 0.12490341140606283,
+      "coverage": 0.9,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.0,
+      "interval_width": 3.1610632071461877,
+      "interval_score": 3.5529615566454,
+      "n_zero_std": 0,
+      "fit_seconds": 0.4506,
+      "predict_seconds": 0.0385,
+      "coverage_guardrail": "not_applicable"
+     },
+     {
+      "name": "bayesian_linear",
+      "registry_name": "bayesian_linear",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 10,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "bayesian_quadratic",
+      "registry_name": "bayesian_quadratic",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 10,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_additive",
+      "registry_name": "gp_additive",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_matern32",
+      "registry_name": "gp_matern32",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_matern52",
+      "registry_name": "gp_matern52",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_rq",
+      "registry_name": "gp_rq",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_warped",
+      "registry_name": "gp_warped",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "heteroscedastic_gp",
+      "registry_name": "heteroscedastic_gp",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "HeteroscedasticGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 45,
+      "distributional": true,
+      "rank": null
+     }
+    ],
+    "n": 40,
+    "n_groups": 40,
+    "n_splits": 5,
+    "seed": 2,
+    "coverage_nominal": 0.9,
+    "rule": "1. Each candidate is scored on pooled out-of-fold predictions from grouped K-fold CV. 2. 'Distributional' candidates are those with uncertainty_kind='posterior'; ensemble-spread and point-only models are 'point' candidates. 3. Coverage guard-rail: a distributional candidate passes when its empirical 90% coverage error |coverage - 0.9| is at most max(0.10, 2*sqrt(0.9*0.1/n)). 4. Among distributional candidates that pass (all of them if none pass, flagged), the best is the lowest NLPD. Candidates whose NLPD is within one standard error of the best (SE of the best model's per-point NLPD) are tied, and the tie goes to the lowest declared complexity, then the lowest NLPD. 5. Point candidates are ranked after all distributional ones, by RMSE, and are chosen only when no distributional candidate was scored. If a point candidate's RMSE is more than 10% below the chosen model's, that is reported as a reason code, not acted on. 6. Failed or unsupported candidates are listed unranked with the reason.",
+    "nested": null,
+    "fold_sizes": [
+     8,
+     8,
+     8,
+     8,
+     8
+    ]
+   },
+   "test": {
+    "gp": {
+     "n": 500,
+     "rmse": 0.6652174545019279,
+     "mae": 0.38134493587547763,
+     "spearman": 0.9215912063648255,
+     "nlpd": 0.637975952834337,
+     "nlpd_se": 0.08896153483273744,
+     "coverage": 0.728,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.17200000000000004,
+     "interval_width": 0.8772422904337237,
+     "interval_score": 2.9344087661783576,
+     "n_zero_std": 0,
+     "uncertainty_kind": "posterior",
+     "fit_predict_seconds": 0.9464
+    },
+    "gp_matern52": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_matern32": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_rq": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_additive": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_warped": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "heteroscedastic_gp": {
+     "status": "unsupported",
+     "reason": "HeteroscedasticGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "bayesian_linear": {
+     "status": "unsupported",
+     "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "bayesian_quadratic": {
+     "status": "unsupported",
+     "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "random_forest": {
+     "n": 500,
+     "rmse": 1.0472937874358916,
+     "mae": 0.7636462464281949,
+     "spearman": 0.8427296645253267,
+     "nlpd": 1.350447695263358,
+     "nlpd_se": 0.06232929214070009,
+     "coverage": 0.868,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.03200000000000003,
+     "interval_width": 2.7012943729101715,
+     "interval_score": 4.4324403317052905,
+     "n_zero_std": 0,
+     "uncertainty_kind": "ensemble_spread",
+     "fit_predict_seconds": 0.0861
+    },
+    "extra_trees": {
+     "n": 500,
+     "rmse": 1.0633140640753562,
+     "mae": 0.752569141322059,
+     "spearman": 0.8457840315259163,
+     "nlpd": 1.4239219245086592,
+     "nlpd_se": 0.09624475096750199,
+     "coverage": 0.852,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.04800000000000004,
+     "interval_width": 2.684370285199982,
+     "interval_score": 4.415018545007819,
+     "n_zero_std": 0,
+     "uncertainty_kind": "ensemble_spread",
+     "fit_predict_seconds": 0.0756
+    },
+    "gradient_boosting": {
+     "n": 500,
+     "rmse": 1.0265604694970498,
+     "mae": 0.7124992422784929,
+     "spearman": 0.8578593842807662,
+     "nlpd": 47.31094719202228,
+     "nlpd_se": 4.632283231963481,
+     "coverage": 0.174,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.726,
+     "interval_width": 0.3431199868856829,
+     "interval_score": 11.481889242407892,
+     "n_zero_std": 0,
+     "uncertainty_kind": "ensemble_spread",
+     "fit_predict_seconds": 0.1421
+    }
+   },
+   "seconds": 7.67
+  },
+  {
+   "function": "mixed_categorical",
+   "seed": 3,
+   "chosen": "gp",
+   "status": "ok",
+   "cv": {
+    "status": "ok",
+    "chosen": "gp",
+    "reasons": [
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_matern52",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_matern32",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_rq",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_additive",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_warped",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "heteroscedastic_gp",
+       "reason": "HeteroscedasticGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "bayesian_linear",
+       "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "bayesian_quadratic",
+       "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "point_model_ranked_on_rmse",
+      "detail": {
+       "name": "gradient_boosting",
+       "uncertainty_kind": "ensemble_spread"
+      }
+     },
+     {
+      "code": "point_model_ranked_on_rmse",
+      "detail": {
+       "name": "random_forest",
+       "uncertainty_kind": "ensemble_spread"
+      }
+     },
+     {
+      "code": "point_model_ranked_on_rmse",
+      "detail": {
+       "name": "extra_trees",
+       "uncertainty_kind": "ensemble_spread"
+      }
+     },
+     {
+      "code": "lowest_nlpd_within_guardrail",
+      "detail": {
+       "chosen": "gp",
+       "chosen_nlpd": 0.013059140051405405,
+       "best_nlpd_model": "gp",
+       "best_nlpd": 0.013059140051405405,
+       "nlpd_se": 0.15963925506766063,
+       "tied": [
+        "gp"
+       ],
+       "coverage_tolerance": 0.1
+      }
+     }
+    ],
+    "table": [
+     {
+      "name": "gp",
+      "registry_name": "gp",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "posterior",
+      "complexity": 30,
+      "distributional": true,
+      "rank": 1,
+      "n": 40,
+      "rmse": 0.30842468682407304,
+      "mae": 0.20259621600956387,
+      "spearman": 0.9763602251407131,
+      "nlpd": 0.013059140051405405,
+      "nlpd_se": 0.15963925506766063,
+      "coverage": 0.825,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.07500000000000007,
+      "interval_width": 1.0580588345138946,
+      "interval_score": 1.4413284836556737,
+      "n_zero_std": 0,
+      "fit_seconds": 3.86,
+      "predict_seconds": 0.0186,
+      "coverage_guardrail": "pass"
+     },
+     {
+      "name": "gradient_boosting",
+      "registry_name": "gradient_boosting",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "ensemble_spread",
+      "complexity": 65,
+      "distributional": false,
+      "rank": 2,
+      "n": 40,
+      "rmse": 0.5263397984164406,
+      "mae": 0.3216627550643369,
+      "spearman": 0.9562851782363978,
+      "nlpd": 72.03422745400938,
+      "nlpd_se": 28.998562811231572,
+      "coverage": 0.25,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.65,
+      "interval_width": 0.2527066288839744,
+      "interval_score": 4.60137238413609,
+      "n_zero_std": 0,
+      "fit_seconds": 0.793,
+      "predict_seconds": 0.0103,
+      "coverage_guardrail": "not_applicable"
+     },
+     {
+      "name": "random_forest",
+      "registry_name": "random_forest",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "ensemble_spread",
+      "complexity": 60,
+      "distributional": false,
+      "rank": 3,
+      "n": 40,
+      "rmse": 0.5712416796249007,
+      "mae": 0.3581373624068357,
+      "spearman": 0.9405253283302066,
+      "nlpd": 0.6446069757987173,
+      "nlpd_se": 0.19711761241844877,
+      "coverage": 0.85,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.050000000000000044,
+      "interval_width": 1.6798531093644484,
+      "interval_score": 2.5977323510334402,
+      "n_zero_std": 0,
+      "fit_seconds": 0.4691,
+      "predict_seconds": 0.05,
+      "coverage_guardrail": "not_applicable"
+     },
+     {
+      "name": "extra_trees",
+      "registry_name": "extra_trees",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "ensemble_spread",
+      "complexity": 60,
+      "distributional": false,
+      "rank": 4,
+      "n": 40,
+      "rmse": 0.6155023128622281,
+      "mae": 0.3550462961602542,
+      "spearman": 0.9540337711069421,
+      "nlpd": 125998402592196.17,
+      "nlpd_se": 125998402592195.69,
+      "coverage": 0.875,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.025000000000000022,
+      "interval_width": 2.2258935545163965,
+      "interval_score": 2.471076278335044,
+      "n_zero_std": 1,
+      "fit_seconds": 0.2689,
+      "predict_seconds": 0.055,
+      "coverage_guardrail": "not_applicable"
+     },
+     {
+      "name": "bayesian_linear",
+      "registry_name": "bayesian_linear",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 10,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "bayesian_quadratic",
+      "registry_name": "bayesian_quadratic",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 10,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_additive",
+      "registry_name": "gp_additive",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_matern32",
+      "registry_name": "gp_matern32",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_matern52",
+      "registry_name": "gp_matern52",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_rq",
+      "registry_name": "gp_rq",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_warped",
+      "registry_name": "gp_warped",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "heteroscedastic_gp",
+      "registry_name": "heteroscedastic_gp",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "HeteroscedasticGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 45,
+      "distributional": true,
+      "rank": null
+     }
+    ],
+    "n": 40,
+    "n_groups": 40,
+    "n_splits": 5,
+    "seed": 3,
+    "coverage_nominal": 0.9,
+    "rule": "1. Each candidate is scored on pooled out-of-fold predictions from grouped K-fold CV. 2. 'Distributional' candidates are those with uncertainty_kind='posterior'; ensemble-spread and point-only models are 'point' candidates. 3. Coverage guard-rail: a distributional candidate passes when its empirical 90% coverage error |coverage - 0.9| is at most max(0.10, 2*sqrt(0.9*0.1/n)). 4. Among distributional candidates that pass (all of them if none pass, flagged), the best is the lowest NLPD. Candidates whose NLPD is within one standard error of the best (SE of the best model's per-point NLPD) are tied, and the tie goes to the lowest declared complexity, then the lowest NLPD. 5. Point candidates are ranked after all distributional ones, by RMSE, and are chosen only when no distributional candidate was scored. If a point candidate's RMSE is more than 10% below the chosen model's, that is reported as a reason code, not acted on. 6. Failed or unsupported candidates are listed unranked with the reason.",
+    "nested": null,
+    "fold_sizes": [
+     8,
+     8,
+     8,
+     8,
+     8
+    ]
+   },
+   "test": {
+    "gp": {
+     "n": 500,
+     "rmse": 0.4012234646408388,
+     "mae": 0.2610553565313231,
+     "spearman": 0.9725284341137364,
+     "nlpd": 0.03297703603174878,
+     "nlpd_se": 0.05372354123151479,
+     "coverage": 0.844,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.05600000000000005,
+     "interval_width": 0.8109372863948086,
+     "interval_score": 1.1480500721357811,
+     "n_zero_std": 0,
+     "uncertainty_kind": "posterior",
+     "fit_predict_seconds": 0.9806
+    },
+    "gp_matern52": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_matern32": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_rq": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_additive": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_warped": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "heteroscedastic_gp": {
+     "status": "unsupported",
+     "reason": "HeteroscedasticGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "bayesian_linear": {
+     "status": "unsupported",
+     "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "bayesian_quadratic": {
+     "status": "unsupported",
+     "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "random_forest": {
+     "n": 500,
+     "rmse": 0.7522139545301502,
+     "mae": 0.5112132080495653,
+     "spearman": 0.9098209848278885,
+     "nlpd": 1.5019292613463735,
+     "nlpd_se": 0.144278826884008,
+     "coverage": 0.764,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.136,
+     "interval_width": 1.8269595564473238,
+     "interval_score": 3.4162288284734394,
+     "n_zero_std": 0,
+     "uncertainty_kind": "ensemble_spread",
+     "fit_predict_seconds": 0.1113
+    },
+    "extra_trees": {
+     "n": 500,
+     "rmse": 0.5953283475103692,
+     "mae": 0.39591781208105986,
+     "spearman": 0.9475523704332547,
+     "nlpd": 0.8391689661263712,
+     "nlpd_se": 0.07371666768649082,
+     "coverage": 0.914,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.014000000000000012,
+     "interval_width": 2.459043911030258,
+     "interval_score": 2.837582052813328,
+     "n_zero_std": 0,
+     "uncertainty_kind": "ensemble_spread",
+     "fit_predict_seconds": 0.0788
+    },
+    "gradient_boosting": {
+     "n": 500,
+     "rmse": 0.6764516915196822,
+     "mae": 0.46655499124970146,
+     "spearman": 0.9252640599450161,
+     "nlpd": 50.568326661041446,
+     "nlpd_se": 5.421659685049419,
+     "coverage": 0.194,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.706,
+     "interval_width": 0.2741998855070417,
+     "interval_score": 7.237904650661143,
+     "n_zero_std": 0,
+     "uncertainty_kind": "ensemble_spread",
+     "fit_predict_seconds": 0.1726
+    }
+   },
+   "seconds": 6.87
+  },
+  {
+   "function": "mixed_categorical",
+   "seed": 4,
+   "chosen": "gp",
+   "status": "ok",
+   "cv": {
+    "status": "ok",
+    "chosen": "gp",
+    "reasons": [
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_matern52",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_matern32",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_rq",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_additive",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_warped",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "heteroscedastic_gp",
+       "reason": "HeteroscedasticGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "bayesian_linear",
+       "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "bayesian_quadratic",
+       "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "point_model_ranked_on_rmse",
+      "detail": {
+       "name": "gradient_boosting",
+       "uncertainty_kind": "ensemble_spread"
+      }
+     },
+     {
+      "code": "point_model_ranked_on_rmse",
+      "detail": {
+       "name": "random_forest",
+       "uncertainty_kind": "ensemble_spread"
+      }
+     },
+     {
+      "code": "point_model_ranked_on_rmse",
+      "detail": {
+       "name": "extra_trees",
+       "uncertainty_kind": "ensemble_spread"
+      }
+     },
+     {
+      "code": "lowest_nlpd_within_guardrail",
+      "detail": {
+       "chosen": "gp",
+       "chosen_nlpd": 0.22825850193060307,
+       "best_nlpd_model": "gp",
+       "best_nlpd": 0.22825850193060307,
+       "nlpd_se": 0.14940490635839876,
+       "tied": [
+        "gp"
+       ],
+       "coverage_tolerance": 0.1
+      }
+     }
+    ],
+    "table": [
+     {
+      "name": "gp",
+      "registry_name": "gp",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "posterior",
+      "complexity": 30,
+      "distributional": true,
+      "rank": 1,
+      "n": 40,
+      "rmse": 0.35803554416836136,
+      "mae": 0.2687263399199689,
+      "spearman": 0.9772983114446532,
+      "nlpd": 0.22825850193060307,
+      "nlpd_se": 0.14940490635839876,
+      "coverage": 0.8,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.09999999999999998,
+      "interval_width": 1.086849625790411,
+      "interval_score": 1.4298811296704481,
+      "n_zero_std": 0,
+      "fit_seconds": 5.5416,
+      "predict_seconds": 0.0186,
+      "coverage_guardrail": "pass"
+     },
+     {
+      "name": "gradient_boosting",
+      "registry_name": "gradient_boosting",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "ensemble_spread",
+      "complexity": 65,
+      "distributional": false,
+      "rank": 2,
+      "n": 40,
+      "rmse": 1.1886109306779227,
+      "mae": 0.7698761511433416,
+      "spearman": 0.8465290806754223,
+      "nlpd": 34.666135422833456,
+      "nlpd_se": 8.9205448072475,
+      "coverage": 0.175,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.7250000000000001,
+      "interval_width": 0.4010372658579504,
+      "interval_score": 12.191564202084553,
+      "n_zero_std": 0,
+      "fit_seconds": 0.7733,
+      "predict_seconds": 0.006,
+      "coverage_guardrail": "not_applicable"
+     },
+     {
+      "name": "random_forest",
+      "registry_name": "random_forest",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "ensemble_spread",
+      "complexity": 60,
+      "distributional": false,
+      "rank": 3,
+      "n": 40,
+      "rmse": 1.318607327185282,
+      "mae": 0.8849521898768545,
+      "spearman": 0.7831144465290808,
+      "nlpd": 1.592699617255525,
+      "nlpd_se": 0.22785236697473044,
+      "coverage": 0.85,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.050000000000000044,
+      "interval_width": 3.2652913948524565,
+      "interval_score": 6.399304632612038,
+      "n_zero_std": 0,
+      "fit_seconds": 0.4627,
+      "predict_seconds": 0.055,
+      "coverage_guardrail": "not_applicable"
+     },
+     {
+      "name": "extra_trees",
+      "registry_name": "extra_trees",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "ensemble_spread",
+      "complexity": 60,
+      "distributional": false,
+      "rank": 4,
+      "n": 40,
+      "rmse": 1.31909109601223,
+      "mae": 0.7647214316139739,
+      "spearman": 0.776360225140713,
+      "nlpd": 1.5600420561829074,
+      "nlpd_se": 0.2708667743952047,
+      "coverage": 0.875,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.025000000000000022,
+      "interval_width": 3.202392921802944,
+      "interval_score": 6.796912996481055,
+      "n_zero_std": 0,
+      "fit_seconds": 0.2502,
+      "predict_seconds": 0.0504,
+      "coverage_guardrail": "not_applicable"
+     },
+     {
+      "name": "bayesian_linear",
+      "registry_name": "bayesian_linear",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 10,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "bayesian_quadratic",
+      "registry_name": "bayesian_quadratic",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 10,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_additive",
+      "registry_name": "gp_additive",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_matern32",
+      "registry_name": "gp_matern32",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_matern52",
+      "registry_name": "gp_matern52",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_rq",
+      "registry_name": "gp_rq",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_warped",
+      "registry_name": "gp_warped",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "heteroscedastic_gp",
+      "registry_name": "heteroscedastic_gp",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "HeteroscedasticGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 45,
+      "distributional": true,
+      "rank": null
+     }
+    ],
+    "n": 40,
+    "n_groups": 40,
+    "n_splits": 5,
+    "seed": 4,
+    "coverage_nominal": 0.9,
+    "rule": "1. Each candidate is scored on pooled out-of-fold predictions from grouped K-fold CV. 2. 'Distributional' candidates are those with uncertainty_kind='posterior'; ensemble-spread and point-only models are 'point' candidates. 3. Coverage guard-rail: a distributional candidate passes when its empirical 90% coverage error |coverage - 0.9| is at most max(0.10, 2*sqrt(0.9*0.1/n)). 4. Among distributional candidates that pass (all of them if none pass, flagged), the best is the lowest NLPD. Candidates whose NLPD is within one standard error of the best (SE of the best model's per-point NLPD) are tied, and the tie goes to the lowest declared complexity, then the lowest NLPD. 5. Point candidates are ranked after all distributional ones, by RMSE, and are chosen only when no distributional candidate was scored. If a point candidate's RMSE is more than 10% below the chosen model's, that is reported as a reason code, not acted on. 6. Failed or unsupported candidates are listed unranked with the reason.",
+    "nested": null,
+    "fold_sizes": [
+     8,
+     8,
+     8,
+     8,
+     8
+    ]
+   },
+   "test": {
+    "gp": {
+     "n": 500,
+     "rmse": 0.34908700474639554,
+     "mae": 0.24052382684845447,
+     "spearman": 0.987192492769971,
+     "nlpd": 0.09597194653573289,
+     "nlpd_se": 0.0545293443368567,
+     "coverage": 0.804,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.09599999999999997,
+     "interval_width": 0.7271412786221413,
+     "interval_score": 1.3060515408819984,
+     "n_zero_std": 0,
+     "uncertainty_kind": "posterior",
+     "fit_predict_seconds": 1.1264
+    },
+    "gp_matern52": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_matern32": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_rq": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_additive": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_warped": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "heteroscedastic_gp": {
+     "status": "unsupported",
+     "reason": "HeteroscedasticGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "bayesian_linear": {
+     "status": "unsupported",
+     "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "bayesian_quadratic": {
+     "status": "unsupported",
+     "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "random_forest": {
+     "n": 500,
+     "rmse": 0.8345853681894745,
+     "mae": 0.6021786192155282,
+     "spearman": 0.8947486185836294,
+     "nlpd": 1.1896589456441697,
+     "nlpd_se": 0.042358034189346444,
+     "coverage": 0.892,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.008000000000000007,
+     "interval_width": 2.883614340354904,
+     "interval_score": 3.925981080663583,
+     "n_zero_std": 0,
+     "uncertainty_kind": "ensemble_spread",
+     "fit_predict_seconds": 0.0969
+    },
+    "extra_trees": {
+     "n": 500,
+     "rmse": 0.5908295217406161,
+     "mae": 0.4007135147194978,
+     "spearman": 0.9568130752523009,
+     "nlpd": 1.0334545120181373,
+     "nlpd_se": 0.03779574349900231,
+     "coverage": 0.978,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.07799999999999996,
+     "interval_width": 3.316313439667916,
+     "interval_score": 3.48719731810942,
+     "n_zero_std": 0,
+     "uncertainty_kind": "ensemble_spread",
+     "fit_predict_seconds": 0.0826
+    },
+    "gradient_boosting": {
+     "n": 500,
+     "rmse": 0.7613676031880424,
+     "mae": 0.5551863755430445,
+     "spearman": 0.9056388524380861,
+     "nlpd": 21.988701717997774,
+     "nlpd_se": 2.1046294068453575,
+     "coverage": 0.246,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.654,
+     "interval_width": 0.3960308128691133,
+     "interval_score": 8.023892416271032,
+     "n_zero_std": 0,
+     "uncertainty_kind": "ensemble_spread",
+     "fit_predict_seconds": 0.1418
+    }
+   },
+   "seconds": 8.61
+  },
+  {
+   "function": "mixed_categorical",
+   "seed": 5,
+   "chosen": "gp",
+   "status": "ok",
+   "cv": {
+    "status": "ok",
+    "chosen": "gp",
+    "reasons": [
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_matern52",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_matern32",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_rq",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_additive",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_warped",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "heteroscedastic_gp",
+       "reason": "HeteroscedasticGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "bayesian_linear",
+       "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "bayesian_quadratic",
+       "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "point_model_ranked_on_rmse",
+      "detail": {
+       "name": "extra_trees",
+       "uncertainty_kind": "ensemble_spread"
+      }
+     },
+     {
+      "code": "point_model_ranked_on_rmse",
+      "detail": {
+       "name": "gradient_boosting",
+       "uncertainty_kind": "ensemble_spread"
+      }
+     },
+     {
+      "code": "point_model_ranked_on_rmse",
+      "detail": {
+       "name": "random_forest",
+       "uncertainty_kind": "ensemble_spread"
+      }
+     },
+     {
+      "code": "lowest_nlpd_within_guardrail",
+      "detail": {
+       "chosen": "gp",
+       "chosen_nlpd": 0.23795424517405567,
+       "best_nlpd_model": "gp",
+       "best_nlpd": 0.23795424517405567,
+       "nlpd_se": 0.17837902631955058,
+       "tied": [
+        "gp"
+       ],
+       "coverage_tolerance": 0.1
+      }
+     }
+    ],
+    "table": [
+     {
+      "name": "gp",
+      "registry_name": "gp",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "posterior",
+      "complexity": 30,
+      "distributional": true,
+      "rank": 1,
+      "n": 40,
+      "rmse": 0.3915066957412183,
+      "mae": 0.27231280978542427,
+      "spearman": 0.9495309568480301,
+      "nlpd": 0.23795424517405567,
+      "nlpd_se": 0.17837902631955058,
+      "coverage": 0.875,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.025000000000000022,
+      "interval_width": 1.0301112206338723,
+      "interval_score": 1.593227234073387,
+      "n_zero_std": 0,
+      "fit_seconds": 4.3181,
+      "predict_seconds": 0.0153,
+      "coverage_guardrail": "pass"
+     },
+     {
+      "name": "extra_trees",
+      "registry_name": "extra_trees",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "ensemble_spread",
+      "complexity": 60,
+      "distributional": false,
+      "rank": 2,
+      "n": 40,
+      "rmse": 0.9941491866820328,
+      "mae": 0.7338880703223764,
+      "spearman": 0.8557223264540338,
+      "nlpd": 1.4333740192225295,
+      "nlpd_se": 0.17975859119688267,
+      "coverage": 0.925,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.025000000000000022,
+      "interval_width": 3.8187514559222846,
+      "interval_score": 4.901568091651169,
+      "n_zero_std": 0,
+      "fit_seconds": 0.3088,
+      "predict_seconds": 0.0467,
+      "coverage_guardrail": "not_applicable"
+     },
+     {
+      "name": "gradient_boosting",
+      "registry_name": "gradient_boosting",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "ensemble_spread",
+      "complexity": 65,
+      "distributional": false,
+      "rank": 3,
+      "n": 40,
+      "rmse": 1.182611598741437,
+      "mae": 0.8921524500303999,
+      "spearman": 0.8118198874296436,
+      "nlpd": 30.283313846059166,
+      "nlpd_se": 9.260597428354584,
+      "coverage": 0.15,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.75,
+      "interval_width": 0.5312295140688322,
+      "interval_score": 13.643971108722502,
+      "n_zero_std": 0,
+      "fit_seconds": 0.7843,
+      "predict_seconds": 0.0046,
+      "coverage_guardrail": "not_applicable"
+     },
+     {
+      "name": "random_forest",
+      "registry_name": "random_forest",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "ensemble_spread",
+      "complexity": 60,
+      "distributional": false,
+      "rank": 4,
+      "n": 40,
+      "rmse": 1.3586724253393667,
+      "mae": 1.055138309721792,
+      "spearman": 0.7864915572232647,
+      "nlpd": 2.2163492491776253,
+      "nlpd_se": 0.5662764421720862,
+      "coverage": 0.85,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.050000000000000044,
+      "interval_width": 3.370947233876481,
+      "interval_score": 5.119575210785295,
+      "n_zero_std": 0,
+      "fit_seconds": 0.4282,
+      "predict_seconds": 0.0451,
+      "coverage_guardrail": "not_applicable"
+     },
+     {
+      "name": "bayesian_linear",
+      "registry_name": "bayesian_linear",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 10,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "bayesian_quadratic",
+      "registry_name": "bayesian_quadratic",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 10,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_additive",
+      "registry_name": "gp_additive",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_matern32",
+      "registry_name": "gp_matern32",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_matern52",
+      "registry_name": "gp_matern52",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_rq",
+      "registry_name": "gp_rq",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_warped",
+      "registry_name": "gp_warped",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "heteroscedastic_gp",
+      "registry_name": "heteroscedastic_gp",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "HeteroscedasticGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 45,
+      "distributional": true,
+      "rank": null
+     }
+    ],
+    "n": 40,
+    "n_groups": 40,
+    "n_splits": 5,
+    "seed": 5,
+    "coverage_nominal": 0.9,
+    "rule": "1. Each candidate is scored on pooled out-of-fold predictions from grouped K-fold CV. 2. 'Distributional' candidates are those with uncertainty_kind='posterior'; ensemble-spread and point-only models are 'point' candidates. 3. Coverage guard-rail: a distributional candidate passes when its empirical 90% coverage error |coverage - 0.9| is at most max(0.10, 2*sqrt(0.9*0.1/n)). 4. Among distributional candidates that pass (all of them if none pass, flagged), the best is the lowest NLPD. Candidates whose NLPD is within one standard error of the best (SE of the best model's per-point NLPD) are tied, and the tie goes to the lowest declared complexity, then the lowest NLPD. 5. Point candidates are ranked after all distributional ones, by RMSE, and are chosen only when no distributional candidate was scored. If a point candidate's RMSE is more than 10% below the chosen model's, that is reported as a reason code, not acted on. 6. Failed or unsupported candidates are listed unranked with the reason.",
+    "nested": null,
+    "fold_sizes": [
+     8,
+     8,
+     8,
+     8,
+     8
+    ]
+   },
+   "test": {
+    "gp": {
+     "n": 500,
+     "rmse": 0.1936630414466386,
+     "mae": 0.14655919085291377,
+     "spearman": 0.9922428809715238,
+     "nlpd": -0.3578457543182791,
+     "nlpd_se": 0.029053299811888856,
+     "coverage": 0.926,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.026000000000000023,
+     "interval_width": 0.6650521287091449,
+     "interval_score": 0.7342182526458798,
+     "n_zero_std": 0,
+     "uncertainty_kind": "posterior",
+     "fit_predict_seconds": 0.7078
+    },
+    "gp_matern52": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_matern32": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_rq": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_additive": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_warped": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "heteroscedastic_gp": {
+     "status": "unsupported",
+     "reason": "HeteroscedasticGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "bayesian_linear": {
+     "status": "unsupported",
+     "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "bayesian_quadratic": {
+     "status": "unsupported",
+     "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "random_forest": {
+     "n": 500,
+     "rmse": 1.0153880610665313,
+     "mae": 0.7249513893330409,
+     "spearman": 0.8478820573051633,
+     "nlpd": 1.235048091006771,
+     "nlpd_se": 0.04001955769939551,
+     "coverage": 0.93,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.030000000000000027,
+     "interval_width": 3.526864590451904,
+     "interval_score": 3.951147135544326,
+     "n_zero_std": 0,
+     "uncertainty_kind": "ensemble_spread",
+     "fit_predict_seconds": 0.0911
+    },
+    "extra_trees": {
+     "n": 500,
+     "rmse": 0.536547690617635,
+     "mae": 0.3980758421769199,
+     "spearman": 0.9541703515814951,
+     "nlpd": 0.9755254436076987,
+     "nlpd_se": 0.03074433524971984,
+     "coverage": 0.98,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.07999999999999996,
+     "interval_width": 3.4665236925428253,
+     "interval_score": 3.579202590989028,
+     "n_zero_std": 0,
+     "uncertainty_kind": "ensemble_spread",
+     "fit_predict_seconds": 0.0741
+    },
+    "gradient_boosting": {
+     "n": 500,
+     "rmse": 0.9828321608770847,
+     "mae": 0.645056498407826,
+     "spearman": 0.8695880028842311,
+     "nlpd": 16.605801351836593,
+     "nlpd_se": 1.6377322544353479,
+     "coverage": 0.282,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.6180000000000001,
+     "interval_width": 0.5396380413573588,
+     "interval_score": 8.833619241763477,
+     "n_zero_std": 0,
+     "uncertainty_kind": "ensemble_spread",
+     "fit_predict_seconds": 0.1853
+    }
+   },
+   "seconds": 7.01
+  },
+  {
+   "function": "mixed_categorical",
+   "seed": 6,
+   "chosen": "gp",
+   "status": "ok",
+   "cv": {
+    "status": "ok",
+    "chosen": "gp",
+    "reasons": [
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_matern52",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_matern32",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_rq",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_additive",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_warped",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "heteroscedastic_gp",
+       "reason": "HeteroscedasticGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "bayesian_linear",
+       "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "bayesian_quadratic",
+       "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "point_model_ranked_on_rmse",
+      "detail": {
+       "name": "extra_trees",
+       "uncertainty_kind": "ensemble_spread"
+      }
+     },
+     {
+      "code": "point_model_ranked_on_rmse",
+      "detail": {
+       "name": "gradient_boosting",
+       "uncertainty_kind": "ensemble_spread"
+      }
+     },
+     {
+      "code": "point_model_ranked_on_rmse",
+      "detail": {
+       "name": "random_forest",
+       "uncertainty_kind": "ensemble_spread"
+      }
+     },
+     {
+      "code": "lowest_nlpd_within_guardrail",
+      "detail": {
+       "chosen": "gp",
+       "chosen_nlpd": 0.19274031298176109,
+       "best_nlpd_model": "gp",
+       "best_nlpd": 0.19274031298176109,
+       "nlpd_se": 0.1673424461760187,
+       "tied": [
+        "gp"
+       ],
+       "coverage_tolerance": 0.1
+      }
+     }
+    ],
+    "table": [
+     {
+      "name": "gp",
+      "registry_name": "gp",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "posterior",
+      "complexity": 30,
+      "distributional": true,
+      "rank": 1,
+      "n": 40,
+      "rmse": 0.33971614452645504,
+      "mae": 0.2282914450668824,
+      "spearman": 0.9763602251407131,
+      "nlpd": 0.19274031298176109,
+      "nlpd_se": 0.1673424461760187,
+      "coverage": 0.825,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.07500000000000007,
+      "interval_width": 0.8940747792256893,
+      "interval_score": 1.1891150437652211,
+      "n_zero_std": 0,
+      "fit_seconds": 4.109,
+      "predict_seconds": 0.0185,
+      "coverage_guardrail": "pass"
+     },
+     {
+      "name": "extra_trees",
+      "registry_name": "extra_trees",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "ensemble_spread",
+      "complexity": 60,
+      "distributional": false,
+      "rank": 2,
+      "n": 40,
+      "rmse": 0.7410502332159195,
+      "mae": 0.5235096785383394,
+      "spearman": 0.9088180112570359,
+      "nlpd": 1.0964522103899936,
+      "nlpd_se": 0.15131261477332825,
+      "coverage": 0.925,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.025000000000000022,
+      "interval_width": 2.9144636328461595,
+      "interval_score": 3.9262730716088283,
+      "n_zero_std": 0,
+      "fit_seconds": 0.2421,
+      "predict_seconds": 0.0577,
+      "coverage_guardrail": "not_applicable"
+     },
+     {
+      "name": "gradient_boosting",
+      "registry_name": "gradient_boosting",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "ensemble_spread",
+      "complexity": 65,
+      "distributional": false,
+      "rank": 3,
+      "n": 40,
+      "rmse": 0.8185689350164127,
+      "mae": 0.6093774922643996,
+      "spearman": 0.8992495309568482,
+      "nlpd": 76.29889939121527,
+      "nlpd_se": 34.73253996773848,
+      "coverage": 0.125,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.775,
+      "interval_width": 0.35503284433023136,
+      "interval_score": 9.333138748192535,
+      "n_zero_std": 0,
+      "fit_seconds": 0.8503,
+      "predict_seconds": 0.005,
+      "coverage_guardrail": "not_applicable"
+     },
+     {
+      "name": "random_forest",
+      "registry_name": "random_forest",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "ensemble_spread",
+      "complexity": 60,
+      "distributional": false,
+      "rank": 4,
+      "n": 40,
+      "rmse": 0.9120641172660335,
+      "mae": 0.6842117899076506,
+      "spearman": 0.8592870544090058,
+      "nlpd": 1.4916070729896345,
+      "nlpd_se": 0.3064108748342198,
+      "coverage": 0.875,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.025000000000000022,
+      "interval_width": 2.572890887617141,
+      "interval_score": 4.50474832247774,
+      "n_zero_std": 0,
+      "fit_seconds": 0.4252,
+      "predict_seconds": 0.0477,
+      "coverage_guardrail": "not_applicable"
+     },
+     {
+      "name": "bayesian_linear",
+      "registry_name": "bayesian_linear",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 10,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "bayesian_quadratic",
+      "registry_name": "bayesian_quadratic",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 10,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_additive",
+      "registry_name": "gp_additive",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_matern32",
+      "registry_name": "gp_matern32",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_matern52",
+      "registry_name": "gp_matern52",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_rq",
+      "registry_name": "gp_rq",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_warped",
+      "registry_name": "gp_warped",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "heteroscedastic_gp",
+      "registry_name": "heteroscedastic_gp",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "HeteroscedasticGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 45,
+      "distributional": true,
+      "rank": null
+     }
+    ],
+    "n": 40,
+    "n_groups": 40,
+    "n_splits": 5,
+    "seed": 6,
+    "coverage_nominal": 0.9,
+    "rule": "1. Each candidate is scored on pooled out-of-fold predictions from grouped K-fold CV. 2. 'Distributional' candidates are those with uncertainty_kind='posterior'; ensemble-spread and point-only models are 'point' candidates. 3. Coverage guard-rail: a distributional candidate passes when its empirical 90% coverage error |coverage - 0.9| is at most max(0.10, 2*sqrt(0.9*0.1/n)). 4. Among distributional candidates that pass (all of them if none pass, flagged), the best is the lowest NLPD. Candidates whose NLPD is within one standard error of the best (SE of the best model's per-point NLPD) are tied, and the tie goes to the lowest declared complexity, then the lowest NLPD. 5. Point candidates are ranked after all distributional ones, by RMSE, and are chosen only when no distributional candidate was scored. If a point candidate's RMSE is more than 10% below the chosen model's, that is reported as a reason code, not acted on. 6. Failed or unsupported candidates are listed unranked with the reason.",
+    "nested": null,
+    "fold_sizes": [
+     8,
+     8,
+     8,
+     8,
+     8
+    ]
+   },
+   "test": {
+    "gp": {
+     "n": 500,
+     "rmse": 0.24414161637314213,
+     "mae": 0.14635276957866186,
+     "spearman": 0.9933069492277969,
+     "nlpd": -0.2532918626021607,
+     "nlpd_se": 0.034658114921653396,
+     "coverage": 0.942,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.041999999999999926,
+     "interval_width": 0.7903883830686946,
+     "interval_score": 1.0332562535172412,
+     "n_zero_std": 0,
+     "uncertainty_kind": "posterior",
+     "fit_predict_seconds": 1.7521
+    },
+    "gp_matern52": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_matern32": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_rq": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_additive": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_warped": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "heteroscedastic_gp": {
+     "status": "unsupported",
+     "reason": "HeteroscedasticGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "bayesian_linear": {
+     "status": "unsupported",
+     "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "bayesian_quadratic": {
+     "status": "unsupported",
+     "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "random_forest": {
+     "n": 500,
+     "rmse": 0.8315017072927808,
+     "mae": 0.5853350469241513,
+     "spearman": 0.8951475370966072,
+     "nlpd": 1.0607972556046679,
+     "nlpd_se": 0.04020868216507504,
+     "coverage": 0.896,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.0040000000000000036,
+     "interval_width": 2.667719920987012,
+     "interval_score": 3.3077602554654035,
+     "n_zero_std": 0,
+     "uncertainty_kind": "ensemble_spread",
+     "fit_predict_seconds": 0.1007
+    },
+    "extra_trees": {
+     "n": 500,
+     "rmse": 0.7662106216574737,
+     "mae": 0.4746337584993041,
+     "spearman": 0.9348015249470504,
+     "nlpd": 1.086501112511587,
+     "nlpd_se": 0.12176375556484713,
+     "coverage": 0.946,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.04599999999999993,
+     "interval_width": 2.8330309774756905,
+     "interval_score": 3.0839021312149844,
+     "n_zero_std": 0,
+     "uncertainty_kind": "ensemble_spread",
+     "fit_predict_seconds": 0.0653
+    },
+    "gradient_boosting": {
+     "n": 500,
+     "rmse": 0.8313575837962719,
+     "mae": 0.5441606944959749,
+     "spearman": 0.8964538020535343,
+     "nlpd": 32.47117484919025,
+     "nlpd_se": 4.285596450687861,
+     "coverage": 0.232,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.668,
+     "interval_width": 0.3576906642374247,
+     "interval_score": 8.09627042116782,
+     "n_zero_std": 0,
+     "uncertainty_kind": "ensemble_spread",
+     "fit_predict_seconds": 0.1652
+    }
+   },
+   "seconds": 7.85
+  },
+  {
+   "function": "mixed_categorical",
+   "seed": 7,
+   "chosen": "gp",
+   "status": "ok",
+   "cv": {
+    "status": "ok",
+    "chosen": "gp",
+    "reasons": [
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_matern52",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_matern32",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_rq",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_additive",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_warped",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "heteroscedastic_gp",
+       "reason": "HeteroscedasticGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "bayesian_linear",
+       "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "bayesian_quadratic",
+       "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "point_model_ranked_on_rmse",
+      "detail": {
+       "name": "extra_trees",
+       "uncertainty_kind": "ensemble_spread"
+      }
+     },
+     {
+      "code": "point_model_ranked_on_rmse",
+      "detail": {
+       "name": "random_forest",
+       "uncertainty_kind": "ensemble_spread"
+      }
+     },
+     {
+      "code": "point_model_ranked_on_rmse",
+      "detail": {
+       "name": "gradient_boosting",
+       "uncertainty_kind": "ensemble_spread"
+      }
+     },
+     {
+      "code": "lowest_nlpd_within_guardrail",
+      "detail": {
+       "chosen": "gp",
+       "chosen_nlpd": 0.08660229664056555,
+       "best_nlpd_model": "gp",
+       "best_nlpd": 0.08660229664056555,
+       "nlpd_se": 0.18447764156657717,
+       "tied": [
+        "gp"
+       ],
+       "coverage_tolerance": 0.1
+      }
+     }
+    ],
+    "table": [
+     {
+      "name": "gp",
+      "registry_name": "gp",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "posterior",
+      "complexity": 30,
+      "distributional": true,
+      "rank": 1,
+      "n": 40,
+      "rmse": 0.31304048211942387,
+      "mae": 0.22279511065063023,
+      "spearman": 0.980112570356473,
+      "nlpd": 0.08660229664056555,
+      "nlpd_se": 0.18447764156657717,
+      "coverage": 0.825,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.07500000000000007,
+      "interval_width": 0.7263447434602925,
+      "interval_score": 1.234194034094642,
+      "n_zero_std": 0,
+      "fit_seconds": 3.14,
+      "predict_seconds": 0.0118,
+      "coverage_guardrail": "pass"
+     },
+     {
+      "name": "extra_trees",
+      "registry_name": "extra_trees",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "ensemble_spread",
+      "complexity": 60,
+      "distributional": false,
+      "rank": 2,
+      "n": 40,
+      "rmse": 0.7736523139873952,
+      "mae": 0.5496094177205251,
+      "spearman": 0.9116322701688557,
+      "nlpd": 1.0709766165034487,
+      "nlpd_se": 0.18505299050388976,
+      "coverage": 0.925,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.025000000000000022,
+      "interval_width": 2.9951039831267425,
+      "interval_score": 3.7862589896360475,
+      "n_zero_std": 0,
+      "fit_seconds": 0.2774,
+      "predict_seconds": 0.0423,
+      "coverage_guardrail": "not_applicable"
+     },
+     {
+      "name": "random_forest",
+      "registry_name": "random_forest",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "ensemble_spread",
+      "complexity": 60,
+      "distributional": false,
+      "rank": 3,
+      "n": 40,
+      "rmse": 0.8767573995522312,
+      "mae": 0.6364738932484991,
+      "spearman": 0.8981238273921203,
+      "nlpd": 1.231680395866432,
+      "nlpd_se": 0.22740438354397138,
+      "coverage": 0.8,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.09999999999999998,
+      "interval_width": 2.379869058025304,
+      "interval_score": 3.8488674169187833,
+      "n_zero_std": 0,
+      "fit_seconds": 0.4201,
+      "predict_seconds": 0.0493,
+      "coverage_guardrail": "not_applicable"
+     },
+     {
+      "name": "gradient_boosting",
+      "registry_name": "gradient_boosting",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "ensemble_spread",
+      "complexity": 65,
+      "distributional": false,
+      "rank": 4,
+      "n": 40,
+      "rmse": 0.881807763716396,
+      "mae": 0.6153286512186231,
+      "spearman": 0.8870544090056287,
+      "nlpd": 39.13333774420431,
+      "nlpd_se": 15.53939845171254,
+      "coverage": 0.325,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.575,
+      "interval_width": 0.4245261095032452,
+      "interval_score": 9.300673992594563,
+      "n_zero_std": 0,
+      "fit_seconds": 0.8212,
+      "predict_seconds": 0.0066,
+      "coverage_guardrail": "not_applicable"
+     },
+     {
+      "name": "bayesian_linear",
+      "registry_name": "bayesian_linear",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 10,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "bayesian_quadratic",
+      "registry_name": "bayesian_quadratic",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 10,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_additive",
+      "registry_name": "gp_additive",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_matern32",
+      "registry_name": "gp_matern32",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_matern52",
+      "registry_name": "gp_matern52",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_rq",
+      "registry_name": "gp_rq",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_warped",
+      "registry_name": "gp_warped",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "heteroscedastic_gp",
+      "registry_name": "heteroscedastic_gp",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "HeteroscedasticGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 45,
+      "distributional": true,
+      "rank": null
+     }
+    ],
+    "n": 40,
+    "n_groups": 40,
+    "n_splits": 5,
+    "seed": 7,
+    "coverage_nominal": 0.9,
+    "rule": "1. Each candidate is scored on pooled out-of-fold predictions from grouped K-fold CV. 2. 'Distributional' candidates are those with uncertainty_kind='posterior'; ensemble-spread and point-only models are 'point' candidates. 3. Coverage guard-rail: a distributional candidate passes when its empirical 90% coverage error |coverage - 0.9| is at most max(0.10, 2*sqrt(0.9*0.1/n)). 4. Among distributional candidates that pass (all of them if none pass, flagged), the best is the lowest NLPD. Candidates whose NLPD is within one standard error of the best (SE of the best model's per-point NLPD) are tied, and the tie goes to the lowest declared complexity, then the lowest NLPD. 5. Point candidates are ranked after all distributional ones, by RMSE, and are chosen only when no distributional candidate was scored. If a point candidate's RMSE is more than 10% below the chosen model's, that is reported as a reason code, not acted on. 6. Failed or unsupported candidates are listed unranked with the reason.",
+    "nested": null,
+    "fold_sizes": [
+     8,
+     8,
+     8,
+     8,
+     8
+    ]
+   },
+   "test": {
+    "gp": {
+     "n": 500,
+     "rmse": 0.33331335603484885,
+     "mae": 0.20372992047622485,
+     "spearman": 0.9899794799179196,
+     "nlpd": 0.09953551888847784,
+     "nlpd_se": 0.08445141569502825,
+     "coverage": 0.806,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.09399999999999997,
+     "interval_width": 0.6196118771475758,
+     "interval_score": 1.4672474689514359,
+     "n_zero_std": 0,
+     "uncertainty_kind": "posterior",
+     "fit_predict_seconds": 0.7246
+    },
+    "gp_matern52": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_matern32": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_rq": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_additive": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_warped": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "heteroscedastic_gp": {
+     "status": "unsupported",
+     "reason": "HeteroscedasticGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "bayesian_linear": {
+     "status": "unsupported",
+     "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "bayesian_quadratic": {
+     "status": "unsupported",
+     "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "random_forest": {
+     "n": 500,
+     "rmse": 0.8745942063659733,
+     "mae": 0.6365947085477797,
+     "spearman": 0.8990539589164515,
+     "nlpd": 1.3191340627508545,
+     "nlpd_se": 0.07099884503740579,
+     "coverage": 0.816,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.08400000000000007,
+     "interval_width": 2.510395125277352,
+     "interval_score": 3.9318151930974037,
+     "n_zero_std": 0,
+     "uncertainty_kind": "ensemble_spread",
+     "fit_predict_seconds": 0.1111
+    },
+    "extra_trees": {
+     "n": 500,
+     "rmse": 0.6357173498882321,
+     "mae": 0.3979617754233259,
+     "spearman": 0.9603787215148859,
+     "nlpd": 0.8982378021198817,
+     "nlpd_se": 0.04846017680723259,
+     "coverage": 0.956,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.05599999999999994,
+     "interval_width": 2.81247055989468,
+     "interval_score": 3.0754538781266985,
+     "n_zero_std": 0,
+     "uncertainty_kind": "ensemble_spread",
+     "fit_predict_seconds": 0.068
+    },
+    "gradient_boosting": {
+     "n": 500,
+     "rmse": 0.7874884113272252,
+     "mae": 0.5741325470818375,
+     "spearman": 0.9273008187346024,
+     "nlpd": 25.274828705418912,
+     "nlpd_se": 2.725137825845011,
+     "coverage": 0.242,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.658,
+     "interval_width": 0.41537005080728157,
+     "interval_score": 8.393195793134733,
+     "n_zero_std": 0,
+     "uncertainty_kind": "ensemble_spread",
+     "fit_predict_seconds": 0.2345
+    }
+   },
+   "seconds": 5.91
+  },
+  {
+   "function": "mixed_categorical",
+   "seed": 8,
+   "chosen": "gp",
+   "status": "ok",
+   "cv": {
+    "status": "ok",
+    "chosen": "gp",
+    "reasons": [
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_matern52",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_matern32",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_rq",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_additive",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_warped",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "heteroscedastic_gp",
+       "reason": "HeteroscedasticGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "bayesian_linear",
+       "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "bayesian_quadratic",
+       "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "point_model_ranked_on_rmse",
+      "detail": {
+       "name": "random_forest",
+       "uncertainty_kind": "ensemble_spread"
+      }
+     },
+     {
+      "code": "point_model_ranked_on_rmse",
+      "detail": {
+       "name": "gradient_boosting",
+       "uncertainty_kind": "ensemble_spread"
+      }
+     },
+     {
+      "code": "point_model_ranked_on_rmse",
+      "detail": {
+       "name": "extra_trees",
+       "uncertainty_kind": "ensemble_spread"
+      }
+     },
+     {
+      "code": "lowest_nlpd_within_guardrail",
+      "detail": {
+       "chosen": "gp",
+       "chosen_nlpd": 0.47462888253070884,
+       "best_nlpd_model": "gp",
+       "best_nlpd": 0.47462888253070884,
+       "nlpd_se": 0.5293467135892604,
+       "tied": [
+        "gp"
+       ],
+       "coverage_tolerance": 0.1
+      }
+     }
+    ],
+    "table": [
+     {
+      "name": "gp",
+      "registry_name": "gp",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "posterior",
+      "complexity": 30,
+      "distributional": true,
+      "rank": 1,
+      "n": 40,
+      "rmse": 0.5507869838740854,
+      "mae": 0.2928025218283218,
+      "spearman": 0.9711069418386492,
+      "nlpd": 0.47462888253070884,
+      "nlpd_se": 0.5293467135892604,
+      "coverage": 0.825,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.07500000000000007,
+      "interval_width": 0.831040315112413,
+      "interval_score": 2.4658825443711825,
+      "n_zero_std": 0,
+      "fit_seconds": 3.9705,
+      "predict_seconds": 0.0116,
+      "coverage_guardrail": "pass"
+     },
+     {
+      "name": "random_forest",
+      "registry_name": "random_forest",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "ensemble_spread",
+      "complexity": 60,
+      "distributional": false,
+      "rank": 2,
+      "n": 40,
+      "rmse": 0.7075804994624149,
+      "mae": 0.5495298560587086,
+      "spearman": 0.9095684803001878,
+      "nlpd": 0.9965321855937581,
+      "nlpd_se": 0.10463796255004346,
+      "coverage": 0.95,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.04999999999999993,
+      "interval_width": 2.8414709763627073,
+      "interval_score": 3.10767938576249,
+      "n_zero_std": 0,
+      "fit_seconds": 0.4561,
+      "predict_seconds": 0.0431,
+      "coverage_guardrail": "not_applicable"
+     },
+     {
+      "name": "gradient_boosting",
+      "registry_name": "gradient_boosting",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "ensemble_spread",
+      "complexity": 65,
+      "distributional": false,
+      "rank": 3,
+      "n": 40,
+      "rmse": 0.7259490524028225,
+      "mae": 0.5286525704460192,
+      "spearman": 0.9067542213883679,
+      "nlpd": 54.14907493597434,
+      "nlpd_se": 33.56941890465966,
+      "coverage": 0.275,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.625,
+      "interval_width": 0.4206521338154327,
+      "interval_score": 7.624137083025315,
+      "n_zero_std": 0,
+      "fit_seconds": 0.8418,
+      "predict_seconds": 0.0047,
+      "coverage_guardrail": "not_applicable"
+     },
+     {
+      "name": "extra_trees",
+      "registry_name": "extra_trees",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "ensemble_spread",
+      "complexity": 60,
+      "distributional": false,
+      "rank": 4,
+      "n": 40,
+      "rmse": 0.7411992520199937,
+      "mae": 0.4717943874116097,
+      "spearman": 0.9360225140712947,
+      "nlpd": 1.1622870830826009,
+      "nlpd_se": 0.19563254933629456,
+      "coverage": 0.875,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.025000000000000022,
+      "interval_width": 2.6723801212735174,
+      "interval_score": 3.500691315704343,
+      "n_zero_std": 0,
+      "fit_seconds": 0.2835,
+      "predict_seconds": 0.044,
+      "coverage_guardrail": "not_applicable"
+     },
+     {
+      "name": "bayesian_linear",
+      "registry_name": "bayesian_linear",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 10,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "bayesian_quadratic",
+      "registry_name": "bayesian_quadratic",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 10,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_additive",
+      "registry_name": "gp_additive",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_matern32",
+      "registry_name": "gp_matern32",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_matern52",
+      "registry_name": "gp_matern52",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_rq",
+      "registry_name": "gp_rq",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_warped",
+      "registry_name": "gp_warped",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "heteroscedastic_gp",
+      "registry_name": "heteroscedastic_gp",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "HeteroscedasticGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 45,
+      "distributional": true,
+      "rank": null
+     }
+    ],
+    "n": 40,
+    "n_groups": 40,
+    "n_splits": 5,
+    "seed": 8,
+    "coverage_nominal": 0.9,
+    "rule": "1. Each candidate is scored on pooled out-of-fold predictions from grouped K-fold CV. 2. 'Distributional' candidates are those with uncertainty_kind='posterior'; ensemble-spread and point-only models are 'point' candidates. 3. Coverage guard-rail: a distributional candidate passes when its empirical 90% coverage error |coverage - 0.9| is at most max(0.10, 2*sqrt(0.9*0.1/n)). 4. Among distributional candidates that pass (all of them if none pass, flagged), the best is the lowest NLPD. Candidates whose NLPD is within one standard error of the best (SE of the best model's per-point NLPD) are tied, and the tie goes to the lowest declared complexity, then the lowest NLPD. 5. Point candidates are ranked after all distributional ones, by RMSE, and are chosen only when no distributional candidate was scored. If a point candidate's RMSE is more than 10% below the chosen model's, that is reported as a reason code, not acted on. 6. Failed or unsupported candidates are listed unranked with the reason.",
+    "nested": null,
+    "fold_sizes": [
+     8,
+     8,
+     8,
+     8,
+     8
+    ]
+   },
+   "test": {
+    "gp": {
+     "n": 500,
+     "rmse": 0.396321472198793,
+     "mae": 0.2684035359479943,
+     "spearman": 0.9767806751227005,
+     "nlpd": 0.37865961370298395,
+     "nlpd_se": 0.06968228111678708,
+     "coverage": 0.678,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.22199999999999998,
+     "interval_width": 0.7124271329759212,
+     "interval_score": 1.6061290791119582,
+     "n_zero_std": 0,
+     "uncertainty_kind": "posterior",
+     "fit_predict_seconds": 0.9886
+    },
+    "gp_matern52": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_matern32": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_rq": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_additive": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_warped": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "heteroscedastic_gp": {
+     "status": "unsupported",
+     "reason": "HeteroscedasticGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "bayesian_linear": {
+     "status": "unsupported",
+     "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "bayesian_quadratic": {
+     "status": "unsupported",
+     "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "random_forest": {
+     "n": 500,
+     "rmse": 0.8245212407592377,
+     "mae": 0.6111836697338826,
+     "spearman": 0.8876078478379433,
+     "nlpd": 1.1302580228268886,
+     "nlpd_se": 0.05485232064177778,
+     "coverage": 0.878,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.02200000000000002,
+     "interval_width": 2.3987308910198752,
+     "interval_score": 3.45456943649008,
+     "n_zero_std": 0,
+     "uncertainty_kind": "ensemble_spread",
+     "fit_predict_seconds": 0.1092
+    },
+    "extra_trees": {
+     "n": 500,
+     "rmse": 0.6826853692450328,
+     "mae": 0.48493447946797086,
+     "spearman": 0.923371629486518,
+     "nlpd": 0.9013268614324225,
+     "nlpd_se": 0.0412053912376044,
+     "coverage": 0.902,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.0020000000000000018,
+     "interval_width": 2.462445262541165,
+     "interval_score": 3.0047681913842554,
+     "n_zero_std": 0,
+     "uncertainty_kind": "ensemble_spread",
+     "fit_predict_seconds": 0.0706
+    },
+    "gradient_boosting": {
+     "n": 500,
+     "rmse": 0.7789109931943664,
+     "mae": 0.5796145567446095,
+     "spearman": 0.8977200808766512,
+     "nlpd": 56.443698983165646,
+     "nlpd_se": 6.830540324636313,
+     "coverage": 0.138,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.762,
+     "interval_width": 0.2779221057209928,
+     "interval_score": 9.277482022665694,
+     "n_zero_std": 0,
+     "uncertainty_kind": "ensemble_spread",
+     "fit_predict_seconds": 0.1807
+    }
+   },
+   "seconds": 7.02
+  },
+  {
+   "function": "mixed_categorical",
+   "seed": 9,
+   "chosen": "gp",
+   "status": "ok",
+   "cv": {
+    "status": "ok",
+    "chosen": "gp",
+    "reasons": [
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_matern52",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_matern32",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_rq",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_additive",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "gp_warped",
+       "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "heteroscedastic_gp",
+       "reason": "HeteroscedasticGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "bayesian_linear",
+       "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "candidate_unsupported",
+      "detail": {
+       "name": "bayesian_quadratic",
+       "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+      }
+     },
+     {
+      "code": "point_model_ranked_on_rmse",
+      "detail": {
+       "name": "gradient_boosting",
+       "uncertainty_kind": "ensemble_spread"
+      }
+     },
+     {
+      "code": "point_model_ranked_on_rmse",
+      "detail": {
+       "name": "extra_trees",
+       "uncertainty_kind": "ensemble_spread"
+      }
+     },
+     {
+      "code": "point_model_ranked_on_rmse",
+      "detail": {
+       "name": "random_forest",
+       "uncertainty_kind": "ensemble_spread"
+      }
+     },
+     {
+      "code": "lowest_nlpd_within_guardrail",
+      "detail": {
+       "chosen": "gp",
+       "chosen_nlpd": 0.31522419487528464,
+       "best_nlpd_model": "gp",
+       "best_nlpd": 0.31522419487528464,
+       "nlpd_se": 0.19374635860354966,
+       "tied": [
+        "gp"
+       ],
+       "coverage_tolerance": 0.1
+      }
+     }
+    ],
+    "table": [
+     {
+      "name": "gp",
+      "registry_name": "gp",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "posterior",
+      "complexity": 30,
+      "distributional": true,
+      "rank": 1,
+      "n": 40,
+      "rmse": 0.3842568764503723,
+      "mae": 0.2601999736955216,
+      "spearman": 0.979924953095685,
+      "nlpd": 0.31522419487528464,
+      "nlpd_se": 0.19374635860354966,
+      "coverage": 0.825,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.07500000000000007,
+      "interval_width": 1.017460072056275,
+      "interval_score": 1.6139486559551046,
+      "n_zero_std": 0,
+      "fit_seconds": 3.7058,
+      "predict_seconds": 0.0187,
+      "coverage_guardrail": "pass"
+     },
+     {
+      "name": "gradient_boosting",
+      "registry_name": "gradient_boosting",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "ensemble_spread",
+      "complexity": 65,
+      "distributional": false,
+      "rank": 2,
+      "n": 40,
+      "rmse": 0.7779789847192718,
+      "mae": 0.5968114331437391,
+      "spearman": 0.8966228893058164,
+      "nlpd": 54.45819386803739,
+      "nlpd_se": 22.642284602650072,
+      "coverage": 0.225,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.675,
+      "interval_width": 0.4150485124555695,
+      "interval_score": 8.642467092317384,
+      "n_zero_std": 0,
+      "fit_seconds": 0.9016,
+      "predict_seconds": 0.0095,
+      "coverage_guardrail": "not_applicable"
+     },
+     {
+      "name": "extra_trees",
+      "registry_name": "extra_trees",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "ensemble_spread",
+      "complexity": 60,
+      "distributional": false,
+      "rank": 3,
+      "n": 40,
+      "rmse": 0.7961647670766925,
+      "mae": 0.5281808290927695,
+      "spearman": 0.905065666041276,
+      "nlpd": 1.438323214477116,
+      "nlpd_se": 0.38068047466159555,
+      "coverage": 0.95,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.04999999999999993,
+      "interval_width": 3.0469033974992117,
+      "interval_score": 3.9390263065140614,
+      "n_zero_std": 0,
+      "fit_seconds": 0.2436,
+      "predict_seconds": 0.0372,
+      "coverage_guardrail": "not_applicable"
+     },
+     {
+      "name": "random_forest",
+      "registry_name": "random_forest",
+      "kwargs": {},
+      "status": "ok",
+      "reason": null,
+      "uncertainty_kind": "ensemble_spread",
+      "complexity": 60,
+      "distributional": false,
+      "rank": 4,
+      "n": 40,
+      "rmse": 0.8062692160651188,
+      "mae": 0.6161948608296792,
+      "spearman": 0.878986866791745,
+      "nlpd": 1.8489350863600529,
+      "nlpd_se": 0.5278973507451798,
+      "coverage": 0.875,
+      "coverage_nominal": 0.9,
+      "coverage_error": 0.025000000000000022,
+      "interval_width": 2.5533344616585376,
+      "interval_score": 4.016785072463937,
+      "n_zero_std": 0,
+      "fit_seconds": 0.4431,
+      "predict_seconds": 0.0437,
+      "coverage_guardrail": "not_applicable"
+     },
+     {
+      "name": "bayesian_linear",
+      "registry_name": "bayesian_linear",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 10,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "bayesian_quadratic",
+      "registry_name": "bayesian_quadratic",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 10,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_additive",
+      "registry_name": "gp_additive",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_matern32",
+      "registry_name": "gp_matern32",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_matern52",
+      "registry_name": "gp_matern52",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_rq",
+      "registry_name": "gp_rq",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "gp_warped",
+      "registry_name": "gp_warped",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 35,
+      "distributional": true,
+      "rank": null
+     },
+     {
+      "name": "heteroscedastic_gp",
+      "registry_name": "heteroscedastic_gp",
+      "kwargs": {},
+      "status": "unsupported",
+      "reason": "HeteroscedasticGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream",
+      "uncertainty_kind": "posterior",
+      "complexity": 45,
+      "distributional": true,
+      "rank": null
+     }
+    ],
+    "n": 40,
+    "n_groups": 40,
+    "n_splits": 5,
+    "seed": 9,
+    "coverage_nominal": 0.9,
+    "rule": "1. Each candidate is scored on pooled out-of-fold predictions from grouped K-fold CV. 2. 'Distributional' candidates are those with uncertainty_kind='posterior'; ensemble-spread and point-only models are 'point' candidates. 3. Coverage guard-rail: a distributional candidate passes when its empirical 90% coverage error |coverage - 0.9| is at most max(0.10, 2*sqrt(0.9*0.1/n)). 4. Among distributional candidates that pass (all of them if none pass, flagged), the best is the lowest NLPD. Candidates whose NLPD is within one standard error of the best (SE of the best model's per-point NLPD) are tied, and the tie goes to the lowest declared complexity, then the lowest NLPD. 5. Point candidates are ranked after all distributional ones, by RMSE, and are chosen only when no distributional candidate was scored. If a point candidate's RMSE is more than 10% below the chosen model's, that is reported as a reason code, not acted on. 6. Failed or unsupported candidates are listed unranked with the reason.",
+    "nested": null,
+    "fold_sizes": [
+     8,
+     8,
+     8,
+     8,
+     8
+    ]
+   },
+   "test": {
+    "gp": {
+     "n": 500,
+     "rmse": 0.24584501424087507,
+     "mae": 0.17484320732230402,
+     "spearman": 0.989251797007188,
+     "nlpd": -0.11949821154252752,
+     "nlpd_se": 0.04229844004242654,
+     "coverage": 0.876,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.02400000000000002,
+     "interval_width": 0.7283429833806702,
+     "interval_score": 1.0090233814388467,
+     "n_zero_std": 0,
+     "uncertainty_kind": "posterior",
+     "fit_predict_seconds": 1.1369
+    },
+    "gp_matern52": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_matern32": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_rq": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_additive": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "gp_warped": {
+     "status": "unsupported",
+     "reason": "KernelGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "heteroscedastic_gp": {
+     "status": "unsupported",
+     "reason": "HeteroscedasticGP does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "bayesian_linear": {
+     "status": "unsupported",
+     "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "bayesian_quadratic": {
+     "status": "unsupported",
+     "reason": "BayesianLinearSurrogate does not support categorical columns (cat_dims=[2]); use a model with supports_categorical=True (e.g. 'gp') or one-hot encode upstream"
+    },
+    "random_forest": {
+     "n": 500,
+     "rmse": 0.8504924192894158,
+     "mae": 0.6101079157806989,
+     "spearman": 0.8888401846477255,
+     "nlpd": 1.1437488484507141,
+     "nlpd_se": 0.0538834943212461,
+     "coverage": 0.87,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.030000000000000027,
+     "interval_width": 2.47586073434592,
+     "interval_score": 3.7526107296660993,
+     "n_zero_std": 0,
+     "uncertainty_kind": "ensemble_spread",
+     "fit_predict_seconds": 0.1164
+    },
+    "extra_trees": {
+     "n": 500,
+     "rmse": 0.684380729268131,
+     "mae": 0.46076516040590315,
+     "spearman": 0.9467475537121564,
+     "nlpd": 0.9864178604027057,
+     "nlpd_se": 0.06593410148067254,
+     "coverage": 0.926,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.026000000000000023,
+     "interval_width": 2.541767720796548,
+     "interval_score": 3.1962220259420455,
+     "n_zero_std": 0,
+     "uncertainty_kind": "ensemble_spread",
+     "fit_predict_seconds": 0.0557
+    },
+    "gradient_boosting": {
+     "n": 500,
+     "rmse": 0.7873165807400404,
+     "mae": 0.5859831587655636,
+     "spearman": 0.9100378659242381,
+     "nlpd": 25.557394572447805,
+     "nlpd_se": 2.538050636115149,
+     "coverage": 0.182,
+     "coverage_nominal": 0.9,
+     "coverage_error": 0.718,
+     "interval_width": 0.3865243899345363,
+     "interval_score": 8.575998842891133,
+     "n_zero_std": 0,
+     "uncertainty_kind": "ensemble_spread",
+     "fit_predict_seconds": 0.1645
+    }
+   },
+   "seconds": 6.88
+  }
+ ]
+}
