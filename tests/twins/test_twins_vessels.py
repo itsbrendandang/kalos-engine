@@ -2,6 +2,7 @@
 bioprocess twin (SYNTHETIC data only)."""
 from __future__ import annotations
 
+import itertools
 import typing
 
 import numpy as np
@@ -72,7 +73,8 @@ def test_route_literal_matches_the_vessel_definition():
 
     assert typing.get_args(twin_router._Vessel) == VESSEL_KEYS
     assert [k for k, _ in VESSELS] == list(VESSEL_KEYS)
-    assert vessel_order("well_plate_6") < vessel_order("shake_flask") < vessel_order("production_bioreactor")
+    assert vessel_order("well_plate_6") < vessel_order("microbioreactor") < vessel_order("shake_flask")
+    assert vessel_order("shake_flask") < vessel_order("bench_bioreactor") < vessel_order("production_bioreactor")
     assert vessel_names(["bench_bioreactor", "well_plate_6"]) == "6-well plate, bench bioreactor"
 
 
@@ -108,6 +110,15 @@ def test_a_vessel_with_no_fitted_run_is_flagged_and_changes_no_number(report):
     # Same start, same schedule, no vessel stated: the vessel label is not an input of the model.
     assert preds["bench"]["final"] == preds["unstated"]["final"]
     assert all(p["wet_lab_verified"] is False and p["kind"] == "predicted" for p in preds.values())
+
+
+def test_prediction_carries_the_volume_trajectory_of_the_central_run(report):
+    for p in report["predictions"]:
+        v = p["volume_l"]
+        assert len(v) == len(p["t"]) and v[-1] == p["final_volume_l"]
+        assert all(b >= a - 1e-9 for a, b in itertools.pairwise(v))  # feeding only adds volume
+    pilot = next(p for p in report["predictions"] if p["label"] == "pilot")
+    assert pilot["volume_l"][0] == pytest.approx(200.0)
 
 
 def test_scale_up_check_holds_out_the_latest_vessel(report):

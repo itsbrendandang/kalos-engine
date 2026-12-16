@@ -6,14 +6,25 @@ Newest first.
 
 ### Added - Bioprocess twin workspace in the demo site
 
-`site/` gains a fourth workspace that draws the engine's own output for two synthetic requests
+`site/` gains a fourth workspace that draws the engine's own output for three synthetic requests
 (`site/bioprocess-twin.json`, written by `scripts/export_site_twin.py`): the predicted time course of
 each proposed run with its band, the vessel progression table from 6-well plate to Phase 1 clinical
 trial, and both held-out checks. Nothing is refitted in the browser, and the page says so.
 
+Its Vessel tab is a 3-D schematic of the vessel type (microbioreactor in the default example) with a
+time slider. The outline is a drawing, not geometry, and not to scale; the liquid level (predicted
+volume as a share of the end-of-run volume), the liquid opacity (predicted biomass) and the feed line
+(feed on or off) are the engine's numbers for the selected time.
+
+### Added - microbioreactor vessel and `volume_l` on twin predictions
+
+`microbioreactor` joins the vessel list between the 6-well plate and the shake flask. Each prediction
+now carries `volume_l`, the volume of the central trajectory at every time point (starting volume
+plus the feed). Manifest `docs/openapi.json` regenerated.
+
 ### Added - vessel type and plate-to-clinic progression for the bioprocess twin
 
-`kalos/twins/vessels.py` defines the ordered stages (6-well plate, shake flask, bench, pilot and
+`kalos/twins/vessels.py` defines the ordered stages (6-well plate, microbioreactor, shake flask, bench, pilot and
 production bioreactor, then Phase 1 clinical trial). `POST /api/twin/bioprocess` accepts an optional
 `vessel` on each run and proposed run and a `scale_up_check` flag, and returns `progression` (every
 stage with the runs sent in it) and `scale_up_check`.
@@ -25,7 +36,7 @@ stage with the runs sent in it) and `scale_up_check`.
 - `scale_up_check` predicts the runs in the latest vessel from a fit to the runs in earlier vessels
   and reports the measured band hit rate, or `not_judged` with a reason and a fix.
 - Predictions for requests without `vessel` are unchanged. Manifest `docs/openapi.json` regenerated.
-- 14 tests in `tests/twins/test_twins_vessels.py`. Synthetic evidence only; see
+- 15 tests in `tests/twins/test_twins_vessels.py`. Synthetic evidence only; see
   `docs/digital_twins.md` section 3.7.
 
 ### Added - `POST /api/twin/bioprocess`

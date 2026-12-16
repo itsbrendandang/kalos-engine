@@ -20,7 +20,7 @@ the licence texts sit beside the files.
 | `controls.css` | Buttons, inputs, status words, copyable numbers |
 | `tables.css` | Sticky-header tables |
 | `inspector.css` | Tabs, key-value lists, groups |
-| `charts.css` | Axes, grid, series, legend, empty state |
+| `charts.css` | Axes, grid, series, legend, empty state, the vessel schematic canvas (it reads its colours from the tokens) |
 | `motion.css` | Transitions (functional only) |
 
 Rules: charcoal fill for the one primary action; `--brand` only as a fill behind charcoal text

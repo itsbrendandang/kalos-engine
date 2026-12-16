@@ -20,6 +20,8 @@
 .legend i.ref { border-top: 1px dashed var(--series-reference); } .legend i.prop { border-top: 1px dashed var(--series-proposal); }
 .legend i.band { height: 8px; border: 0; background: var(--series-band); }
 .legend i.pt { width: 6px; height: 6px; border: 0; border-radius: 50%; background: var(--series-measured); }
+.vessel { display: block; width: 100%; height: 280px; margin-bottom: var(--space-1); cursor: grab; touch-action: none; }
+.vessel:active { cursor: grabbing; }
 .empty { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: var(--space-2); color: var(--text-muted); }
 .empty strong { color: var(--text); font-weight: 500; }
 .figure { position: absolute; inset: var(--space-3) var(--space-4); display: grid; place-items: center; }

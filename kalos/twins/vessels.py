@@ -17,6 +17,7 @@ from typing import Any
 #: Culture vessels, smallest stage first. The order is what "earlier" and "later" mean.
 VESSELS: tuple[tuple[str, str], ...] = (
     ("well_plate_6", "6-well plate"),
+    ("microbioreactor", "microbioreactor"),
     ("shake_flask", "shake flask"),
     ("bench_bioreactor", "bench bioreactor"),
     ("pilot_bioreactor", "pilot bioreactor"),

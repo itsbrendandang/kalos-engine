@@ -377,11 +377,12 @@ Each run and each proposed run may state the vessel it is made in. The list is a
 definition with no volumes or geometry in it:
 
 1. 6-well plate (`well_plate_6`)
-2. shake flask (`shake_flask`)
-3. bench bioreactor (`bench_bioreactor`)
-4. pilot bioreactor (`pilot_bioreactor`)
-5. production bioreactor (`production_bioreactor`)
-6. Phase 1 clinical trial (`phase_1_clinical`): listed, never modelled.
+2. microbioreactor (`microbioreactor`)
+3. shake flask (`shake_flask`)
+4. bench bioreactor (`bench_bioreactor`)
+5. pilot bioreactor (`pilot_bioreactor`)
+6. production bioreactor (`production_bioreactor`)
+7. Phase 1 clinical trial (`phase_1_clinical`): listed, never modelled.
 
 Rules:
 
@@ -392,9 +393,11 @@ Rules:
   Two proposed runs with the same start and the same feed per volume get the same predicted
   concentrations whatever vessel they name. What the vessel does is add a note to `extrapolation`
   when no fitted run was made in it (the starting volume and feed rate are checked as before).
-- `progression.stages` lists all six stages in order, each with the number of fitted runs, their
+- `progression.stages` lists all seven stages in order, each with the number of fitted runs, their
   labels, the smallest and largest starting volume among them, and the proposed runs placed there.
   Every count and volume is from the request.
+- Each prediction carries `volume_l`, the volume of the central trajectory at each time point
+  (the starting volume plus the feed; it has no band because the feed is an input).
 - The last stage is `modelled: false` with a note: the twin predicts biomass, substrate and product
   in a culture. It says nothing about product quality, safety, dose or a clinical outcome, and it is
   not a GMP batch record.

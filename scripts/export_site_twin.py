@@ -1,14 +1,17 @@
-"""Write `site/bioprocess-twin.json`: the engine's own answer to two SYNTHETIC
+"""Write `site/bioprocess-twin.json`: the engine's own answer to three SYNTHETIC
 requests, for the static demo's Bioprocess twin workspace.
 
 The demo does not re-implement the twin in JavaScript. It draws exactly what
 `kalos.twins.service.bioprocess_twin_report` returned here, plus the runs that
 were sent. Everything is simulated: no wet-lab data, `wet_lab_verified` false.
 
-    python scripts/export_site_twin.py            # rewrite the file (about two minutes)
+    python scripts/export_site_twin.py            # rewrite the file (about three minutes)
 
 Datasets:
 
+- `microbioreactor`: five simulated 12 mL microbioreactor runs (the `past_runs` designs
+  at 0.006 of the volume and feed rate, numpy seed 2000); two proposed microbioreactor
+  runs and one in a bench bioreactor that no fitted run was made in.
 - `bench`: the five 2 L runs of `examples/digital_twin_bioprocess.py` (`past_runs`,
   numpy seed 1000), values rounded to 4 decimals as in the kalos-web example sheet,
   stated as bench bioreactor runs; four proposed runs, one of them in a pilot
@@ -30,7 +33,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "examples"))
 
-from digital_twin_bioprocess import S_FEED, THETA_TRUE, past_runs  # noqa: E402
+from digital_twin_bioprocess import ABS_NOISE, REL_NOISE, S_FEED, THETA_TRUE, T, past_runs  # noqa: E402
 
 from kalos.twins import FedBatchBioreactor, constant_feed, simulate  # noqa: E402
 from kalos.twins.service import bioprocess_twin_report  # noqa: E402
@@ -65,6 +68,25 @@ def bench_request() -> dict[str, Any]:
             "validate": True, "scale_up_check": True}
 
 
+def microbioreactor_request() -> dict[str, Any]:
+    scale = 0.006  # 2 L designs at 12 mL: same concentrations, volume and feed rate scaled together
+    designs = [((0.2, 15.0, 0.0), 0.010, 10.0), ((0.3, 20.0, 0.0), 0.020, 10.0), ((0.2, 25.0, 0.0), 0.030, 12.0),
+               ((0.4, 10.0, 0.0), 0.015, 8.0), ((0.3, 15.0, 0.0), 0.025, 8.0)]
+    rng = np.random.default_rng(2000)
+    v0 = 2.0 * scale
+    runs = []
+    for i, (c0, rate, start) in enumerate(designs):
+        y = simulate(FedBatchBioreactor(s_feed=S_FEED), THETA_TRUE, (*c0, v0), T, constant_feed(rate * scale, start=start),
+                     kind="synthetic_reference", method="LSODA").observations
+        y = np.clip(y + (REL_NOISE * np.abs(y) + ABS_NOISE) * rng.standard_normal(y.shape), 0.0, None)
+        runs.append(_run(f"microbioreactor run {i + 1}", T, y, v0, rate * scale, start, "microbioreactor"))
+    return {"s_feed_g_l": S_FEED, "runs": runs,
+            "candidates": [_candidate("A: 0.108 mL/h from 9 h", v0, 0.018 * scale, "microbioreactor", 30.0),
+                           _candidate("B: 0.168 mL/h from 9 h", v0, 0.028 * scale, "microbioreactor", 30.0),
+                           _candidate("C: B in a 2 L bench bioreactor", 2.0, 0.028, "bench_bioreactor", 30.0)],
+            "validate": True, "scale_up_check": True}
+
+
 def flask_to_bench_request() -> dict[str, Any]:
     t = np.arange(0.0, 24.1, 2.0)
     designs = [((0.2, 15.0, 0.0, 0.1), 0.0005, 10.0, "shake_flask"), ((0.3, 20.0, 0.0, 0.1), 0.0010, 10.0, "shake_flask"),
@@ -86,7 +108,8 @@ def flask_to_bench_request() -> dict[str, Any]:
 
 def main() -> None:
     datasets = []
-    for key, label, request in (("bench", "Bench runs only", bench_request()),
+    for key, label, request in (("microbioreactor", "Microbioreactor runs", microbioreactor_request()),
+                                ("bench", "Bench runs only", bench_request()),
                                 ("flask_to_bench", "Flask to bench", flask_to_bench_request())):
         report = bioprocess_twin_report(request)
         report.pop("fitted", None)  # not drawn by the demo

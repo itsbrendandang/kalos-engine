@@ -479,6 +479,7 @@
               {
                 "enum": [
                   "well_plate_6",
+                  "microbioreactor",
                   "shake_flask",
                   "bench_bioreactor",
                   "pilot_bioreactor",
@@ -1308,6 +1309,7 @@
               {
                 "enum": [
                   "well_plate_6",
+                  "microbioreactor",
                   "shake_flask",
                   "bench_bioreactor",
                   "pilot_bioreactor",

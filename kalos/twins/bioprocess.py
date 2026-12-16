@@ -196,6 +196,7 @@ class RunPrediction:
     level: float = 0.9
     final: dict[str, dict[str, float]] = field(default_factory=dict)
     final_volume_l: float | None = None
+    volume_l: np.ndarray | None = None  # V(t) of the central trajectory: V0 plus the feed, no uncertainty
     vessel: str | None = None
     extrapolation: list[str] = field(default_factory=list)
     n_used: int = 0
@@ -216,7 +217,7 @@ class RunPrediction:
                 "kind": self.kind, "wet_lab_verified": self.wet_lab_verified, "level": self.level,
                 "observation_names": list(OBSERVED), "t": arr(self.t), "median": arr(self.median),
                 "lower": arr(self.lower), "upper": arr(self.upper), "final": self.final,
-                "final_volume_l": self.final_volume_l, "vessel": self.vessel,
+                "final_volume_l": self.final_volume_l, "volume_l": arr(self.volume_l), "vessel": self.vessel,
                 "extrapolation": list(self.extrapolation),
                 "n_used": self.n_used, "n_rejected": self.n_rejected, "method": self.method,
                 "caveat": self.caveat}
@@ -467,7 +468,7 @@ class BioprocessTwin:
         assert central.states is not None
         return RunPrediction("predicted", label=label, t=central.t, median=med, lower=lo, upper=hi,
                              level=self.level, final=final, final_volume_l=float(central.states[-1, 3]),
-                             vessel=vessel,
+                             volume_l=central.states[:, 3].copy(), vessel=vessel,
                              extrapolation=self._extrapolation(s0, t_eval, feed, runs, vessel),
                              n_used=len(outs), n_rejected=self.n_samples - len(outs))
 

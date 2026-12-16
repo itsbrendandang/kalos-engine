@@ -201,7 +201,7 @@ const BIO = (() => {
   const CH = { P: ["Product", "product_g_l", 2], X: ["Biomass", "biomass_g_l", 0], S: ["Substrate", "substrate_g_l", 1] };
   const cur = () => data.datasets[ds], rep = () => cur().report;
   const preds = () => rep().predictions.filter(p => p.status === "predicted");
-  const sel = () => preds().find(p => p.label === run) || preds()[0] || null;
+  const sel = () => preds().find(p => p.label === run) || preds().find(p => !p.extrapolation.length) || preds()[0] || null; // default: the top run inside the fitted range
   const vessel = k => k ? data.vessel_labels[k] || k : "not stated";
   const cap = s => s.charAt(0).toUpperCase() + s.slice(1);
   const pct = v => Number.isFinite(v) ? `<span class="num" data-copy="${v}" title="Click to copy ${v}">${Math.round(v * 100)}%</span>` : "—";
@@ -226,14 +226,80 @@ const BIO = (() => {
     g += `<path class="band" d="${line(hi)}${lo.map((v, i) => { const q = lo.length - 1 - i; return "L" + sx(p.t[q]).toFixed(1) + " " + sy(lo[q]).toFixed(1); }).join("")}Z"/>`;
     runs.forEach(r => r.t_h.forEach((t, i) => { g += `<circle class="pt s" cx="${sx(t).toFixed(1)}" cy="${sy(r[key][i]).toFixed(1)}" r="1.8"><title>${esc(r.label)}  t = ${t} h  ${r[key][i]} g/L</title></circle>`; }));
     g += `<path class="model" d="${line(med)}"/>`;
+    if (tab.bio === "Vessel") g += `<line class="ref" x1="${sx(p.t[ti])}" x2="${sx(p.t[ti])}" y1="${m.t}" y2="${m.t + ph}"/><circle class="pt" cx="${sx(p.t[ti])}" cy="${sy(med[ti])}" r="3.5"/>`;
     return `<div class="legend"><span><i class="pt"></i>fitted runs (synthetic)</span><span><i></i>predicted median</span><span><i class="band"></i>${level()}% model band</span></div><svg role="img" aria-label="Fitted runs and the predicted ${name.toLowerCase()} of the proposed run ${esc(p.label)} against time">${g}</svg>`;
   }
+
+  /* ---- 3-D vessel schematic. The outline is a drawing (a profile turned about its axis), not geometry data and not to
+     scale. Three things in it are the engine's numbers for the selected time: the liquid volume relative to the end of
+     the run, the biomass (liquid opacity) and whether feed is on. ---- */
+  const SHAPES = { // [radius, height] from the base up
+    well_plate_6: { name: "one well of a 6-well plate", p: [[0.6, 0], [0.62, 0.03], [0.62, 0.46]], stir: false },
+    microbioreactor: { name: "microbioreactor vessel", p: [[0.16, 0], [0.24, 0.05], [0.26, 0.12], [0.26, 1]], stir: true },
+    shake_flask: { name: "shake flask", p: [[0.5, 0], [0.53, 0.04], [0.17, 0.7], [0.17, 1]], stir: false },
+    tank: { name: "stirred tank", p: [[0.14, 0], [0.31, 0.05], [0.37, 0.13], [0.37, 1]], stir: true } };
+  const MARK = 0.68; // the end-of-run volume is drawn at this fraction of the vessel height
+  let ti = 0, yaw = 0.55, pitch = 0.3, timer = null;
+  const shapeOf = k => SHAPES[k] || SHAPES.tank;
+  const radius = (sh, y) => { const p = sh.p; for (let i = 1; i < p.length; i++) if (y <= p[i][1]) { const f = (y - p[i - 1][1]) / (p[i][1] - p[i - 1][1] || 1); return p[i - 1][0] + f * (p[i][0] - p[i - 1][0]); } return p.at(-1)[0]; };
+  function levelFor(sh, frac) { // height whose enclosed drawn volume is `frac` of the drawn volume up to the mark
+    const top = sh.p.at(-1)[1], n = 240, cum = [0]; for (let i = 1; i <= n; i++) { const y = (i - 0.5) / n * top; cum.push(cum[i - 1] + radius(sh, y) ** 2); }
+    const iMark = Math.round(MARK * n), want = Math.max(0, frac) * cum[iMark]; let i = 0; while (i < n && cum[i] < want) i++; return i / n * top; }
+  const feedAt = (p, t) => { const c = cur().request.candidates.find(c => c.label === p.label), f = c && c.feed; return f && f.profile === "constant" && t >= f.start_h ? f.rate_l_h : 0; };
+  const litres = (v, per) => !Number.isFinite(v) ? "—" : Math.abs(v) < 0.1 ? `${num(v * 1000)} mL${per}` : `${num(v)} L${per}`;
+  function paint() {
+    const cv = $("vessel3d"), p = sel(); if (!cv || !p) return;
+    const css = getComputedStyle(document.documentElement), tok = n => css.getPropertyValue(n).trim(), dpr = devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+    if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+    const sh = shapeOf(p.vessel), top = sh.p.at(-1)[1], rMax = Math.max(...sh.p.map(q => q[0])), sc = Math.min((H - 36) / ((top + 0.16) * Math.cos(pitch) + 2 * rMax * Math.sin(pitch)), (W - 150) / (2 * rMax)), cx = W / 2 - 40, cy = H - 14 - sc * rMax * Math.sin(pitch), ca = Math.cos(yaw), sa = Math.sin(yaw), cb = Math.cos(pitch), sb = Math.sin(pitch);
+    const P = (x, y, z) => { const x1 = x * ca + z * sa, z1 = -x * sa + z * ca; return [cx + sc * x1, cy - sc * (y * cb - z1 * sb), y * sb + z1 * cb]; };
+    // A point at angle a is on the near side when sin(a - yaw) > 0 (it then projects lower on the canvas).
+    const ring = (y, r, half, keep) => { if (!keep) g.beginPath(); for (let i = 0; i <= 48; i++) { const a = yaw + (half === "back" ? Math.PI : 0) + i / 48 * (half ? Math.PI : 2 * Math.PI), q = P(r * Math.cos(a), y, r * Math.sin(a)); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); } };
+    const near = a => Math.sin(a - yaw) > 0;
+    const seg = (a, b) => { g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); };
+    const ys = [...new Set([...sh.p.map(q => q[1]), top * 0.5])].sort((a, b) => a - b), edge = tok("--edge-strong"), faint = tok("--edge"), model = tok("--series-model");
+    const V = p.volume_l, vEnd = V.at(-1), lvl = levelFor(sh, V[ti] / vEnd), xEnd = Math.max(...p.median.map(r => r[0])), xNow = Math.max(p.median[ti][0], 0), feed = feedAt(p, p.t[ti]);
+    g.lineWidth = 1; g.strokeStyle = faint; for (const y of ys) { ring(y, radius(sh, y), "back"); g.stroke(); }                         // far side
+    for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; if (near(a)) continue; g.beginPath(); sh.p.forEach((q, i) => { const s = P(q[0] * Math.cos(a), q[1], q[0] * Math.sin(a)); i ? g.lineTo(s[0], s[1]) : g.moveTo(s[0], s[1]); }); g.stroke(); }
+    g.fillStyle = model; g.globalAlpha = 0.1 + 0.45 * (xEnd > 0 ? xNow / xEnd : 0);                                                      // liquid: opacity is biomass
+    g.beginPath(); const steps = 40; for (let i = 0; i <= steps; i++) { const y = i / steps * lvl, q = P(-radius(sh, y) * ca, y, -radius(sh, y) * sa); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); }   // silhouette: left edge up,
+    for (let i = steps; i >= 0; i--) { const y = i / steps * lvl, q = P(radius(sh, y) * ca, y, radius(sh, y) * sa); g.lineTo(q[0], q[1]); } g.closePath();                                              // right edge down,
+    ring(0, radius(sh, 0), null, true); ring(lvl, radius(sh, lvl), null, true); g.fill();                                                                                                                // base and surface: one fill, one opacity
+    g.globalAlpha *= 0.5; ring(lvl, radius(sh, lvl)); g.fill(); g.globalAlpha = 1; g.strokeStyle = model; ring(lvl, radius(sh, lvl)); g.stroke();
+    g.strokeStyle = edge;
+    if (sh.stir) { seg(P(0, top + 0.08, 0), P(0, 0.2, 0)); const r = radius(sh, 0.2) * 0.55; for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2; seg(P(0, 0.2, 0), P(r * Math.cos(a), 0.2, r * Math.sin(a))); } }
+    const fr = radius(sh, top) * 0.6, port = [fr * Math.cos(2.2), fr * Math.sin(2.2)]; seg(P(port[0], top + 0.14, port[1]), P(port[0], top - 0.06, port[1]));   // feed tube
+    if (feed > 0) { g.save(); g.strokeStyle = tok("--series-proposal"); g.setLineDash([3, 3]); seg(P(port[0], top - 0.06, port[1]), P(port[0], lvl, port[1])); g.restore(); }
+    for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; if (!near(a)) continue; g.beginPath(); sh.p.forEach((q, i) => { const s = P(q[0] * Math.cos(a), q[1], q[0] * Math.sin(a)); i ? g.lineTo(s[0], s[1]) : g.moveTo(s[0], s[1]); }); g.stroke(); }
+    for (const y of ys) { ring(y, radius(sh, y), "front"); g.stroke(); } g.lineWidth = 1.5; ring(top, radius(sh, top)); g.stroke(); g.lineWidth = 1;
+    const mk = levelFor(sh, 1), mr = radius(sh, mk), a = P(mr * ca, mk, mr * sa); g.save(); g.strokeStyle = tok("--series-reference"); g.setLineDash([4, 3]); ring(mk, mr, "front"); g.stroke(); seg(a, [a[0] + 14, a[1]]); g.restore();
+    g.fillStyle = tok("--text-muted"); g.font = `11px ${tok("--font-mono")}`; g.textBaseline = "middle"; g.fillText("end-of-run volume", Math.min(a[0] + 18, W - 112), a[1]);
+    cv.setAttribute("aria-label", `Schematic ${sh.name} at ${p.t[ti].toFixed(1)} hours: liquid at ${Math.round(V[ti] / vEnd * 100)} percent of the end-of-run volume, feed ${feed > 0 ? "on" : "off"}.`);
+    const b = k => { const j = CH[k][2]; return `<dd>${num(p.median[ti][j])} <span class="muted">[${num(p.lower[ti][j])}, ${num(p.upper[ti][j])}]</span></dd>`; };
+    $("bioTv").textContent = `${p.t[ti].toFixed(1)} h`; if (+$("bioT").value !== ti) $("bioT").value = ti; $("bioPlay").textContent = timer ? "Pause" : ti >= p.t.length - 1 ? "Replay" : "Play";
+    $("bioRead").innerHTML = `<dt>Volume</dt><dd>${litres(V[ti], "")}</dd><dt>Share of the end-of-run volume</dt><dd>${pct(V[ti] / vEnd)}</dd><dt>Feed rate</dt><dd>${feed > 0 ? litres(feed, "/h") : "off"}</dd><dt>Biomass (g/L)</dt>${b("X")}<dt>Substrate (g/L)</dt>${b("S")}<dt>Product (g/L)</dt>${b("P")}`;
+  }
+  const stop = () => { clearInterval(timer); timer = null; };
+  const frame = () => { paint(); drawChart(); };
+  function play() { const n = sel().t.length; if (timer) { stop(); return paint(); } if (ti >= n - 1) ti = 0; timer = setInterval(() => { ti = Math.min(ti + 1, n - 1); if (ti >= n - 1) stop(); frame(); }, 90); paint(); }
+  document.addEventListener("pointerdown", e => { const cv = e.target.closest && e.target.closest("#vessel3d"); if (!cv) return; e.preventDefault(); const x0 = e.clientX, y0 = e.clientY, a0 = yaw, b0 = pitch;
+    const move = ev => { yaw = a0 + (ev.clientX - x0) * 0.012; pitch = Math.max(0.05, Math.min(1.1, b0 + (ev.clientY - y0) * 0.008)); paint(); };
+    const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); }; addEventListener("pointermove", move); addEventListener("pointerup", up); });
+  const vesselTab = p => `<div class="group"><div class="section">${esc(cap(vessel(p.vessel)))} · ${esc(p.label)}</div>
+      <canvas class="vessel" id="vessel3d" role="img" tabindex="0" title="Drag to turn the drawing"></canvas>
+      <p class="note" style="margin-bottom:12px">Schematic of ${esc(shapeOf(p.vessel).name)}, not to scale.</p>
+      <div class="field"><label for="bioT">Time in the run</label><span class="num" id="bioTv"></span><input id="bioT" type="range" min="0" max="${p.t.length - 1}" step="1" value="${ti}"></div>
+      <p><button class="link" id="bioPlay" data-act="bioPlay">Play</button> <span class="muted">· drag the drawing to turn it</span></p></div>
+    <div class="group"><div class="section">Predicted at this time · ${level()}% model band in brackets</div><dl class="kv" id="bioRead"></dl></div>
+    <div class="group"><p class="note">The outline is a schematic of the vessel type, not its geometry, and it is not to scale. Three things in it are the engine's numbers: the liquid level is the predicted volume as a share of the end-of-run volume (the dashed mark), the liquid gets denser as predicted biomass rises, and the dashed feed line shows when feed is on. The model has no mixing or oxygen term, so the stirrer is drawn still.</p></div>`;
 
   const heldOut = rows => `<dl class="kv">${rows.map(r => `<dt>${esc(r.run)}</dt><dd>${r.status === "predicted" ? `${num(r.final_product_observed)} / ${num(r.final_product_predicted)} · ${r.final_product_in_band ? "inside" : "outside"}` : "not judged"}</dd>`).join("")}</dl><p class="note">Final product in g/L: in the run / predicted without it, and whether the run's value is inside the band.</p>`;
   function inspector(t) {
     if (t === "About") return about();
     if (t === "View") return viewTab("");
     if (!data) return `<p class="muted">${failed ? "The twin data did not load." : "Loading."}</p>`;
+    if (t === "Vessel") return sel() ? vesselTab(sel()) : `<p class="muted">No proposed run was predicted.</p>`;
     const r = rep(), tw = r.twin;
     if (t === "Checks") {
       const v = r.validation, c = r.scale_up_check, poss = r.progression.scale_up_check;
@@ -263,11 +329,12 @@ const BIO = (() => {
       html: st.map((s, i) => { const [word, tone] = standing(s), v = vol(s);
         return `<tr><td class="num">${i + 1}</td><td class="l">${esc(cap(s.label))}</td><td class="num">${s.modelled ? s.n_runs : "n/a"}</td><td>${v ? v.map(num).join(" to ") : `<span class="num muted">n/a</span>`}</td><td class="num">${s.modelled ? s.proposed.length : "n/a"}</td><td class="l">${tone ? `<span class="status ${tone}">${word}</span>` : `<span class="${s.n_runs > 0 ? "" : "muted"}">${word}</span>`}</td><td class="l muted">${esc(s.proposed.join("; "))}</td></tr>`; }).join("") };
   }
-  return { tabs: ["Prediction", "Checks", "View", "About"], title: "Bioprocess twin", sideTitle: "Runs", chart, inspector, table, minBottom: 252, // all six stages visible without scrolling
+  return { tabs: ["Prediction", "Vessel", "Checks", "View", "About"], title: "Bioprocess twin", sideTitle: "Runs", chart, inspector, table, minBottom: 282, // all seven stages visible without scrolling
+    after: () => { if (tab.bio === "Vessel") paint(); else stop(); }, play, stop, setTime: i => { stop(); ti = i; frame(); },
     subtitle: () => data ? `${cur().label} · fed-batch model fitted to ${rep().runs.length} runs · output of the Python engine` : failed ? "data not loaded" : "loading",
     list: () => !data ? [] : [{ head: "Fitted runs" }, ...data.datasets.map((d, i) => ({ id: "d:" + i, label: d.label, meta: `${d.report.runs.length} runs`, cur: i === ds })),
       { head: "Proposed runs" }, ...preds().map(p => ({ id: "r:" + p.label, label: p.label, meta: `${p.final.P.central.toFixed(1)} g/L`, cur: p === sel() }))],
-    pick: id => { if (id.startsWith("d:")) { ds = +id.slice(2); run = null; } else run = id.slice(2); },
+    pick: id => { stop(); if (id.startsWith("d:")) { ds = +id.slice(2); run = null; } else run = id.slice(2); },
     get actions() { if (innerWidth < 760) return `<select id="bioCh" aria-label="Quantity" style="width:auto">${Object.entries(CH).map(([k, v]) => `<option value="${k}" ${k === ch ? "selected" : ""}>${v[0]}</option>`).join("")}</select>`;
       return Object.entries(CH).map(([k, v]) => `<button class="btn" data-act="bioCh" data-ch="${k}" aria-pressed="${k === ch}">${v[0]}</button>`).join(""); },
     setCh: k => { ch = k; } };
@@ -293,7 +360,7 @@ const VIEWS = { optimize: BO, twin: TW, bio: BIO, bench: BM };
 const viewTab = extra => `<div class="group"><div class="section">Display</div>${extra}<div class="field"><label for="prec">Decimal places</label><span></span><select id="prec">${[2, 3, 4, 5, 6].map(n => `<option ${n === S.precision ? "selected" : ""}>${n}</option>`).join("")}</select></div>
   <p class="note">Click any number to copy it at full precision.</p></div>
   <div class="group"><div class="section">Shortcuts</div><dl class="kv"><dt>Command palette</dt><dd><kbd>Ctrl/⌘ K</kbd></dd><dt>Measure proposal</dt><dd><kbd>N</kbd></dd><dt>Calibrate</dt><dd><kbd>C</kbd></dd><dt>Sidebar, inspector, history</dt><dd><kbd>[</kbd> <kbd>]</kbd> <kbd>\\</kbd></dd><dt>Workspaces</dt><dd><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></dd></dl></div>`;
-const about = () => `<div class="group"><p>This page is a static demonstration on synthetic data. Optimize and Digital twin are small JavaScript re-implementations that run in your browser; they are not the Python engine. Bioprocess twin shows output the Python engine computed for two simulated requests and saved with this page (<a href="${REPO}/blob/feat/kalos-2.0/scripts/export_site_twin.py">export_site_twin.py</a>); nothing is refitted in the browser. Nothing here was measured in a lab or on physical hardware.</p></div>
+const about = () => `<div class="group"><p>This page is a static demonstration on synthetic data. Optimize and Digital twin are small JavaScript re-implementations that run in your browser; they are not the Python engine. Bioprocess twin shows output the Python engine computed for three simulated requests and saved with this page (<a href="${REPO}/blob/feat/kalos-2.0/scripts/export_site_twin.py">export_site_twin.py</a>); nothing is refitted in the browser. Nothing here was measured in a lab or on physical hardware.</p></div>
   <div class="group"><div class="section">The real thing</div><p><a href="${REPO}">kalos-engine</a>: the optimization, reliability and digital-twin code, with benchmarks.</p><p><a href="https://github.com/itsbrendandang/kalos-web">kalos-web</a>: the scientist-facing workbench (a server application, not hosted here).</p></div>
   <div class="group"><div class="section">Python API</div><pre class="cmd">from kalos.optimization import Campaign, SearchSpace, Objective\n\nspace = SearchSpace(continuous={"damping": (0.1, 2.0), "stiffness": (1.0, 20.0)})\ncampaign = Campaign(search_space=space, objective=Objective.minimize("trajectory_error"), strategy="auto", seed=42)\ncampaign.add_observations(data)\nrecommendations = campaign.recommend(batch_size=4)\nreport = campaign.evaluate()</pre></div>`;
 
@@ -314,6 +381,7 @@ function render() {
   const tb = v.table(); $("bottom").hidden = !!v.noBottom; $("synth").hidden = !!v.noBottom; $("tableTitle").textContent = tb.title;
   $("tableWrap").innerHTML = tb.html ? `<table><thead><tr>${tb.cols.map(c => Array.isArray(c) ? `<th class="${c[1]}">${c[0]}</th>` : `<th>${c}</th>`).join("")}</tr></thead><tbody>${tb.html}</tbody></table>` : `<p class="pad muted">${tb.empty || ""}</p>`;
   drawChart();
+  if (v.after) v.after();
 }
 function setHot(i) { if (hot === i) return; hot = i; if (S.view !== "optimize") return; drawChart(); document.querySelectorAll("#tableWrap tr[data-i]").forEach(r => r.classList.toggle("hot", +r.dataset.i === hot)); }
 function setTheme(t) { S.theme = t; save(); document.documentElement.classList.toggle("dark", t === "dark" || (t === "system" && matchMedia("(prefers-color-scheme: dark)").matches)); say(`Theme: ${t}`); }
@@ -321,7 +389,7 @@ function downloadCsv() { const tb = VIEWS[S.view].table(); if (!tb.csv.length) {
   const cell = v => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v; // labels can contain commas
   const blob = new Blob([[tb.cols.map(c => Array.isArray(c) ? c[0] : c).join(","), ...tb.csv.map(r => r.map(cell).join(","))].join("\n")], { type: "text/csv" }), a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `kalos-demo-${S.view}.csv`; a.click(); URL.revokeObjectURL(a.href); say("CSV downloaded"); }
 const toggle = k => { S[k] = S[k] === "off" ? "on" : "off"; if (narrow() && S[k] === "on") S[k === "side" ? "insp" : "side"] = k === "bottom" ? S[k === "side" ? "insp" : "side"] : "off"; if (!narrow()) save(); render(); };
-const go = v => { S.view = v; hot = null; filter = ""; $("filter").value = ""; save(); render(); };
+const go = v => { BIO.stop(); S.view = v; hot = null; filter = ""; $("filter").value = ""; save(); render(); };
 
 const COMMANDS = [
   ["Go to Optimize", "1", () => go("optimize")], ["Go to Digital twin", "2", () => go("twin")], ["Go to Bioprocess twin", "3", () => go("bio")], ["Go to Benchmarks", "4", () => go("bench")],
@@ -347,6 +415,7 @@ document.addEventListener("click", e => {
     case "resetProblem": BO.reset(); say("Function restarted"); return render();
     case "reveal": TW.get().revealed = true; return render();
     case "bioCh": BIO.setCh(el.dataset.ch); return render();
+    case "bioPlay": return BIO.play();
     case "iter": { const s = TW.get(), l = s.log[+el.dataset.j]; s.c = l.c; s.k = l.k; say(`Loaded step ${l.start}.${l.iter}`); return render(); }
     case "side": case "insp": case "bottom": return toggle(el.dataset.act);
     case "closeDrawers": S.side = "off"; S.insp = "off"; return render();
@@ -359,6 +428,7 @@ document.addEventListener("input", e => { const t = e.target;
   else if (t.id === "noise") { BO.reset(+t.value); render(); $("noise").focus(); }
   else if (t.id === "twC" || t.id === "twK") { const s = TW.get(); s[t.id === "twC" ? "c" : "k"] = +t.value; t.previousElementSibling.textContent = (+t.value).toFixed(t.id === "twC" ? 3 : 2); drawChart(); $("tableWrap").scrollTop = 0; }
   else if (t.id === "bioCh") { BIO.setCh(t.value); render(); }
+  else if (t.id === "bioT") BIO.setTime(+t.value);
   else if (t.id === "prec") { S.precision = +t.value; save(); render(); }
   else if (t.id === "truth") { S.truth = t.checked; save(); render(); }
   else if (t.id === "paletteInput") { palSel = 0; drawPalette(); } });
