@@ -6,65 +6,99 @@
 <title>Kalos Engine — interactive demo</title>
 <meta name="description" content="Kalos Engine: Bayesian optimization, statistical reliability and digital-twin calibration. Interactive browser demo.">
 <style>
+  /* Tokens are the kalos-web design system (kalos-web/app/globals.css, DESIGN.md), quoted verbatim. */
+  @font-face { font-family: "Geist"; src: url("fonts/Geist-Variable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
+  @font-face { font-family: "Geist Mono"; src: url("fonts/GeistMono-Variable.woff2") format("woff2"); font-weight: 100 900; font-display: swap; }
   :root {
-    --bg: #f6f4ee; --panel: #fffdf8; --ink: #1c1b18; --muted: #6a665c; --line: #dcd7ca;
-    --accent: #0f6b5c; --accent-soft: rgba(15,107,92,.16); --warn: #b4551a; --obs: #1c1b18;
-    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-    --sans: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
-    --ui: system-ui, -apple-system, "Segoe UI", sans-serif;
+    --bg: oklch(0.979 0 0); --surface: oklch(1 0 0); --subtle: oklch(0.956 0.003 286);
+    --border: oklch(0.935 0.004 286); --border-strong: oklch(0.884 0.008 286); --border-input: oklch(0.6 0.008 286);
+    --fg: oklch(0.298 0.002 68); --fg-muted: oklch(0.499 0.013 286);
+    --ink: oklch(0.298 0.002 68); --ink-fg: oklch(1 0 0);
+    --accent: oklch(0.48 0.16 285); --accent-hover: oklch(0.43 0.16 285); --accent-soft: oklch(0.95 0.024 285); --accent-fg: oklch(1 0 0);
+    --good: oklch(0.5 0.12 150); --good-soft: oklch(0.95 0.04 150);
+    --warn: oklch(0.52 0.11 70); --warn-soft: oklch(0.96 0.04 85);
+    --chart-2: oklch(0.64 0.14 65); --chart-band: oklch(0.48 0.16 285 / 0.14);
+    --sans: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: "Geist Mono", ui-monospace, Menlo, Consolas, monospace;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #14151a; --panel: #1b1d24; --ink: #ecebe6; --muted: #9a988f; --line: #30333d;
-      --accent: #4fc3ae; --accent-soft: rgba(79,195,174,.18); --warn: #e79a5b; --obs: #ecebe6; }
+    :root {
+      --bg: oklch(0.17 0.006 270); --surface: oklch(0.2 0.006 270); --subtle: oklch(0.235 0.007 270);
+      --border: oklch(0.3 0.008 270); --border-strong: oklch(0.38 0.01 270); --border-input: oklch(0.56 0.01 270);
+      --fg: oklch(0.95 0.005 90); --fg-muted: oklch(0.72 0.01 270);
+      --ink: oklch(0.95 0.005 90); --ink-fg: oklch(0.17 0.006 270);
+      --accent: oklch(0.72 0.13 285); --accent-hover: oklch(0.78 0.11 285); --accent-soft: oklch(0.29 0.06 285); --accent-fg: oklch(0.17 0.02 285);
+      --good: oklch(0.76 0.13 150); --good-soft: oklch(0.28 0.05 150);
+      --warn: oklch(0.8 0.12 75); --warn-soft: oklch(0.29 0.045 75);
+      --chart-2: oklch(0.78 0.14 75); --chart-band: oklch(0.72 0.13 285 / 0.2);
+    }
   }
   * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--ui); line-height: 1.55; }
-  main { max-width: 980px; margin: 0 auto; padding: 48px 20px 80px; }
-  header h1 { font-family: var(--sans); font-size: clamp(2rem, 5vw, 3.1rem); line-height: 1.1; margin: 0 0 12px; letter-spacing: -.01em; }
-  header p.lede { font-size: 1.12rem; color: var(--muted); max-width: 62ch; margin: 0 0 20px; }
-  .links { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 8px; }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 400 14px/22px var(--sans); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .topbar { background: var(--surface); border-bottom: 1px solid var(--border); }
+  .topbar div { max-width: 1040px; margin: 0 auto; padding: 10px 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .topbar strong { font-size: 16px; font-weight: 600; margin-right: 14px; }
+  .topbar a { font: 500 13px/18px var(--sans); color: var(--fg-muted); text-decoration: none; padding: 6px 12px; border-radius: 999px; }
+  .topbar a:hover { background: var(--subtle); color: var(--fg); }
+  .topbar a.on { background: var(--ink); color: var(--ink-fg); }
+  .topbar .sp { flex: 1; }
+  main { max-width: 1040px; margin: 0 auto; padding: 40px 20px 72px; }
+  header h1 { font: 600 32px/38px var(--sans); letter-spacing: -0.015em; margin: 0 0 8px; }
+  header p.lede { font-size: 16px; line-height: 24px; color: var(--fg-muted); max-width: 68ch; margin: 0 0 18px; }
+  .links { display: flex; flex-wrap: wrap; gap: 8px; }
   a { color: var(--accent); }
-  .btn, button { font: 600 .92rem var(--ui); border: 1px solid var(--line); background: var(--panel); color: var(--ink);
-    padding: 8px 14px; border-radius: 8px; cursor: pointer; text-decoration: none; display: inline-block; }
-  .btn.primary, button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-  @media (prefers-color-scheme: dark) { .btn.primary, button.primary { color: #0c1a17; } }
-  button:disabled { opacity: .5; cursor: default; }
-  section { margin-top: 52px; }
-  h2 { font-family: var(--sans); font-size: 1.6rem; margin: 0 0 6px; }
-  .sub { color: var(--muted); margin: 0 0 16px; max-width: 70ch; }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
-  canvas { width: 100%; height: auto; display: block; border-radius: 8px; }
-  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 14px; }
-  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 14px; }
-  .stat { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; min-width: 0; }
-  .stat b { display: block; font: 600 1.15rem var(--mono); overflow-wrap: anywhere; }
-  .stat span { font-size: .78rem; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
-  label { font-size: .86rem; color: var(--muted); display: flex; flex-direction: column; gap: 4px; flex: 1 1 200px; min-width: 0; }
-  label output { font-family: var(--mono); color: var(--ink); }
+  .btn, button { font: 500 13px/18px var(--sans); border: 1px solid var(--border-input); background: var(--surface); color: var(--fg);
+    padding: 7px 12px; border-radius: 8px; cursor: pointer; text-decoration: none; display: inline-block; }
+  .btn:hover, button:hover { background: var(--subtle); }
+  .btn.primary, button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
+  .btn.primary:hover, button.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+  section { margin-top: 44px; }
+  h2 { font: 600 22px/28px var(--sans); letter-spacing: -0.01em; margin: 0 0 4px; }
+  .sub { color: var(--fg-muted); margin: 0 0 14px; max-width: 76ch; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }
+  canvas { width: 100%; height: auto; display: block; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 14px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0; margin-top: 16px; border-top: 1px solid var(--border); }
+  .stat { padding: 12px 14px 2px 0; min-width: 0; }
+  .stat b { display: block; font: 600 28px/34px var(--sans); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .stat span { font: 500 13px/18px var(--sans); color: var(--fg-muted); }
+  label { font: 500 13px/18px var(--sans); color: var(--fg-muted); display: flex; flex-direction: column; gap: 4px; flex: 1 1 200px; min-width: 0; }
+  label output { color: var(--fg); font-variant-numeric: tabular-nums; }
   input[type=range] { width: 100%; accent-color: var(--accent); }
-  .note { font-size: .86rem; color: var(--muted); border-left: 3px solid var(--warn); padding: 6px 12px; margin-top: 16px; }
-  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: .82rem; color: var(--muted); margin-top: 10px; }
-  .legend i { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 6px; background: var(--ink); }
-  pre { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px; overflow-x: auto; font: .86rem/1.5 var(--mono); margin: 0; }
-  .gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; }
-  .gallery figure { margin: 0; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 8px; min-width: 0; }
+  .note { font: 400 13px/20px var(--sans); color: var(--fg); background: var(--warn-soft); border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; margin-top: 18px; max-width: 86ch; }
+  .note b { color: var(--warn); font-weight: 600; }
+  .badge { display: inline-block; font: 500 12px/16px var(--sans); padding: 3px 9px; border-radius: 999px; background: var(--subtle); color: var(--fg-muted); }
+  .badge.good { background: var(--good-soft); color: var(--good); }
+  .badge.warn { background: var(--warn-soft); color: var(--warn); }
+  .verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; font: 600 16px/24px var(--sans); }
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; line-height: 16px; color: var(--fg-muted); margin-top: 10px; }
+  .legend i { display: inline-block; width: 18px; height: 3px; vertical-align: middle; margin-right: 6px; background: var(--fg); }
+  code { font: 13px/18px var(--mono); }
+  pre { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; overflow-x: auto; font: 13px/20px var(--mono); margin: 0; }
+  .gallery { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+  .gallery figure { margin: 0; background: #fff; border: 1px solid var(--border); border-radius: 12px; padding: 8px; min-width: 0; }
   .gallery img { width: 100%; height: auto; display: block; }
-  .gallery figcaption { font: .76rem var(--mono); color: #555; padding: 6px 4px 2px; overflow-wrap: anywhere; }
-  footer { margin-top: 60px; font-size: .84rem; color: var(--muted); border-top: 1px solid var(--line); padding-top: 16px; }
+  .gallery figcaption { font: 12px/16px var(--mono); color: #555; padding: 6px 4px 2px; overflow-wrap: anywhere; }
+  footer { margin-top: 56px; font-size: 12px; line-height: 16px; color: var(--fg-muted); border-top: 1px solid var(--border); padding-top: 14px; }
 </style>
 </head>
 <body>
+<nav class="topbar"><div>
+  <strong>Kalos</strong>
+  <a class="on" href="#bo">Optimize</a><a href="#twin">Digital twin</a><a href="#api">Python API</a><a href="#results">Benchmarks</a>
+  <span class="sp"></span>
+  <a href="https://github.com/itsbrendandang/kalos-engine">Engine</a><a href="https://github.com/itsbrendandang/kalos-web">Workbench</a>
+</div></nav>
 <main>
 <header>
   <h1>Kalos Engine</h1>
   <p class="lede">Open-source Bayesian optimization with a statistical trust layer: it proposes the next experiments, quantifies how far its own predictions can be relied on, and calibrates simulators against measured trajectories.</p>
   <div class="links">
-    <a class="btn primary" href="https://github.com/itsbrendandang/kalos-engine">Source on GitHub</a>
-    <a class="btn" href="#bo">Optimization demo</a>
-    <a class="btn" href="#twin">Digital-twin demo</a>
-    <a class="btn" href="#results">Benchmark figures</a>
+    <a class="btn primary" href="https://github.com/itsbrendandang/kalos-engine">Engine source</a>
+    <a class="btn" href="https://github.com/itsbrendandang/kalos-web">Workbench UI (kalos-web)</a>
   </div>
-  <p class="note">Both demos below run entirely in your browser as small JavaScript re-implementations for illustration. They use synthetic data and are not the Python engine; measured engine results are in the benchmark section and in the repository's <code>docs/</code>.</p>
+  <p class="note"><b>Example data.</b> The scientist-facing product UI is the <a href="https://github.com/itsbrendandang/kalos-web">kalos-web</a> workbench, a server application that this static page does not host. Both demos below run entirely in your browser as small JavaScript re-implementations for illustration. They use synthetic data and are not the Python engine; measured engine results are in the benchmark section and in the repository's <code>docs/</code>.</p>
 </header>
 
 <section id="bo">
@@ -73,10 +107,11 @@
   <div class="card">
     <canvas id="boCanvas" width="1880" height="900" aria-label="Gaussian process posterior and acquisition function"></canvas>
     <div class="legend">
-      <span><i style="background:var(--muted);height:2px"></i>hidden objective (synthetic)</span>
-      <span><i style="background:var(--accent)"></i>posterior mean</span>
-      <span><i style="background:var(--accent-soft);height:10px"></i>90% interval</span>
-      <span><i style="background:var(--warn)"></i>expected improvement / next point</span>
+      <span><i style="background:var(--fg-muted);height:2px"></i>hidden objective (synthetic)</span>
+      <span><i style="background:var(--fg);height:7px;width:7px;border-radius:50%"></i>measured</span>
+      <span><i style="background:var(--accent)"></i>predicted mean</span>
+      <span><i style="background:var(--chart-band);height:10px"></i>90% interval (predicted)</span>
+      <span><i style="background:var(--chart-2)"></i>expected improvement / next point</span>
     </div>
     <div class="row">
       <button class="primary" id="boStep">Run next experiment</button>
@@ -98,11 +133,12 @@
   <h2>2 · Calibrating a digital twin</h2>
   <p class="sub">A damped oscillator <code>x″ + c·x′ + k·x = 0</code> generates a synthetic reference trajectory with measurement noise. The true parameters are hidden. Move the sliders to fit by hand, or let a least-squares calibrator recover them, then check the fit on an initial condition it never saw.</p>
   <div class="card">
+    <div class="verdict"><span id="twVerdict"></span><span class="badge" id="twBadge"></span></div>
     <canvas id="twCanvas" width="1880" height="760" aria-label="Reference and simulated oscillator trajectories"></canvas>
     <div class="legend">
-      <span><i style="background:var(--obs);height:6px;width:6px;border-radius:50%"></i>noisy reference (synthetic)</span>
+      <span><i style="background:var(--fg);height:7px;width:7px;border-radius:50%"></i>noisy reference (synthetic)</span>
       <span><i style="background:var(--accent)"></i>simulator, training initial condition</span>
-      <span><i style="background:var(--warn)"></i>simulator, unseen initial condition</span>
+      <span><i style="background:var(--chart-2)"></i>simulator, unseen initial condition</span>
     </div>
     <div class="row">
       <label>Damping c <output id="twCOut"></output><input type="range" id="twC" min="0.05" max="2" step="0.005"></label>
@@ -204,7 +240,7 @@ const BO = (() => {
   function draw() {
     const W = cv.width, H = cv.height, P = 44, top = H * 0.70, eiTop = top + 46, eiH = H - eiTop - 36;
     ctx.clearRect(0, 0, W, H);
-    const ink = css("--ink"), muted = css("--muted"), acc = css("--accent"), soft = css("--accent-soft"), warn = css("--warn"), line = css("--line");
+    const ink = css("--fg"), muted = css("--fg-muted"), acc = css("--accent"), soft = css("--chart-band"), warn = css("--chart-2"), line = css("--border");
     const lo = -3.2, hi = 3.2, px = x => P + x * (W - 2 * P), py = y => P + (hi - y) / (hi - lo) * (top - P);
     ctx.strokeStyle = line; ctx.lineWidth = 2; ctx.strokeRect(P, P, W - 2 * P, top - P); ctx.strokeRect(P, eiTop, W - 2 * P, eiH);
     ctx.beginPath(); xs.forEach((x, i) => { const y = py(post.mean[i] + 1.645 * post.sd[i]); i ? ctx.lineTo(px(x), y) : ctx.moveTo(px(x), y); });
@@ -219,7 +255,7 @@ const BO = (() => {
     ctx.fillStyle = warn; ctx.globalAlpha = .28; ctx.beginPath(); ctx.moveTo(px(0), eiTop + eiH);
     xs.forEach((x, i) => ctx.lineTo(px(x), eiTop + eiH - post.ei[i] / m * (eiH - 8))); ctx.lineTo(px(1), eiTop + eiH); ctx.closePath(); ctx.fill(); ctx.globalAlpha = 1;
     ctx.strokeStyle = warn; ctx.lineWidth = 3; ctx.setLineDash([6, 6]); ctx.beginPath(); ctx.moveTo(px(post.next), P); ctx.lineTo(px(post.next), eiTop + eiH); ctx.stroke(); ctx.setLineDash([]);
-    ctx.fillStyle = muted; ctx.font = "26px system-ui"; ctx.fillText("objective", P + 12, P + 34); ctx.fillText("expected improvement", P + 12, eiTop + 32);
+    ctx.fillStyle = muted; ctx.font = "500 26px Geist, system-ui"; ctx.fillText("objective", P + 12, P + 34); ctx.fillText("expected improvement", P + 12, eiTop + 32);
     const best = Math.max(...X.map(f));
     document.getElementById("boN").textContent = X.length;
     document.getElementById("boBest").textContent = fmt(best);
@@ -277,7 +313,7 @@ const TW = (() => {
   }
   function draw() {
     const c = +cEl.value, k = +kEl.value, a = sim(c, k, S0), b = sim(c, k, S0_OUT);
-    const W = cv.width, H = cv.height, P = 44, ink = css("--ink"), acc = css("--accent"), warn = css("--warn"), line = css("--line"), muted = css("--muted");
+    const W = cv.width, H = cv.height, P = 44, ink = css("--fg"), acc = css("--accent"), warn = css("--chart-2"), line = css("--border"), muted = css("--fg-muted");
     ctx.clearRect(0, 0, W, H);
     const half = (H - 3 * P) / 2, px = t => P + t / T * (W - 2 * P);
     [[yTrain, a, acc, "training initial condition (x₀=1.0, v₀=0)", P], [yOut, b, warn, "unseen initial condition (x₀=−0.6, v₀=1.5) — never used for fitting", 2 * P + half]].forEach(([y, s, col, lab, top]) => {
@@ -285,11 +321,14 @@ const TW = (() => {
       ctx.strokeStyle = line; ctx.lineWidth = 2; ctx.strokeRect(P, top, W - 2 * P, half);
       ctx.fillStyle = ink; y.forEach((v, i) => { ctx.beginPath(); ctx.arc(px(ts[i]), py(Math.max(-1.6, Math.min(1.6, v))), 5, 0, 7); ctx.fill(); });
       ctx.strokeStyle = col; ctx.lineWidth = 4; ctx.beginPath(); s.forEach((v, i) => { const yy = py(Math.max(-1.6, Math.min(1.6, v))); i ? ctx.lineTo(px(ts[i]), yy) : ctx.moveTo(px(ts[i]), yy); }); ctx.stroke();
-      ctx.fillStyle = muted; ctx.font = "26px system-ui"; ctx.fillText(lab, P + 12, top + 34);
+      ctx.fillStyle = muted; ctx.font = "500 26px Geist, system-ui"; ctx.fillText(lab, P + 12, top + 34);
     });
     document.getElementById("twCOut").textContent = c.toFixed(3); document.getElementById("twKOut").textContent = k.toFixed(2);
     document.getElementById("twRmse").textContent = fmt(rmse(a, yTrain)); document.getElementById("twRmseOut").textContent = fmt(rmse(b, yOut));
     document.getElementById("twEvals").textContent = evals;
+    const ok = rmse(a, yTrain) <= 1.5 * SIG && rmse(b, yOut) <= 1.5 * SIG, vb = document.getElementById("twBadge");
+    document.getElementById("twVerdict").textContent = ok ? "The simulator reproduces both trajectories to within the measurement noise." : "The simulator does not yet match the reference.";
+    vb.textContent = ok ? "Within noise (RMSE ≤ 1.5σ, σ = 0.04)" : "Not fitted"; vb.className = "badge " + (ok ? "good" : "warn");
     document.getElementById("twTruth").textContent = revealed ? `${truth[0].toFixed(3)}, ${truth[1].toFixed(2)}` : "hidden";
   }
   cEl.oninput = kEl.oninput = draw;
