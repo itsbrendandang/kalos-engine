@@ -92,3 +92,55 @@ def test_matern_strategies_are_registered_seeded_and_labelled(strategy: str):
     c = _campaign(strategy)
     c.recommend(batch_size=1)
     assert "matern_dimscaled" in c.last_recommendation_info["strategy"]["surrogate"]
+
+
+# --- KALOS_GP_KERNEL: the served default kernel is an opt-in setting -----------------------
+
+
+def _toy(n: int = 12):
+    import numpy as np
+
+    rng = np.random.default_rng(3)
+    X = rng.uniform(0, 1, (n, 2))
+    y = np.sin(4 * X[:, 0]) + X[:, 1] ** 2
+    return X, y, np.array([[0.0, 0.0], [1.0, 1.0]])
+
+
+def test_gp_kernel_flag_defaults_to_the_previous_kernel(monkeypatch):
+    from kalos.config.settings import gp_kernel_setting
+    from kalos.core.surrogate import Surrogate
+
+    monkeypatch.delenv("KALOS_GP_KERNEL", raising=False)
+    assert gp_kernel_setting() == "default"
+    X, y, b = _toy()
+    assert Surrogate().fit(X, y, b).kernel == "default"
+
+
+def test_gp_kernel_flag_switches_fits_that_name_no_kernel(monkeypatch):
+    from gpytorch.kernels import MaternKernel
+
+    from kalos.core.surrogate import Surrogate
+
+    monkeypatch.setenv("KALOS_GP_KERNEL", "matern_dimscaled")
+    X, y, b = _toy()
+    s = Surrogate().fit(X, y, b)
+    assert s.kernel == "matern_dimscaled"
+    assert isinstance(s.model.covar_module, MaternKernel)
+    # A caller that names a kernel is not overridden by the flag.
+    assert Surrogate().fit(X, y, b, kernel="default").kernel == "default"
+
+
+def test_gp_kernel_flag_rejects_unknown_values_and_disables_the_cache(monkeypatch, tmp_path):
+    import pytest
+
+    from kalos.analysis.stages.trust import get_surrogate_cache
+    from kalos.config.env import ConfigError
+    from kalos.config.settings import check_env_settings
+
+    monkeypatch.setenv("KALOS_GP_KERNEL", "rbf-ish")
+    with pytest.raises(ConfigError, match="KALOS_GP_KERNEL"):
+        check_env_settings()
+    monkeypatch.setenv("KALOS_GP_KERNEL", "matern_dimscaled")
+    assert get_surrogate_cache(tmp_path) is None
+    monkeypatch.setenv("KALOS_GP_KERNEL", "default")
+    assert get_surrogate_cache(tmp_path) is not None

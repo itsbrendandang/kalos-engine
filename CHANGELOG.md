@@ -4,6 +4,15 @@ Newest first.
 
 ## Unreleased
 
+### Added - `KALOS_GP_KERNEL` (opt-in, default unchanged)
+
+- `KALOS_GP_KERNEL=matern_dimscaled` makes served continuous-input GP fits use the Matern kernel
+  added below; unset or `default` keeps the RBF kernel and the output as before. With it on, the
+  surrogate cache is not used. Python API strategies name their kernel and ignore the flag.
+- Scoreboard (`docs/gp_kernel_flag.md`, eight `trust_golden` sheets): no verdict changes; held-out
+  rank correlation lower on five of seven continuous sheets and higher on two. It does not support
+  turning the flag on by default, so it is off.
+
 ### Added - opt-in Matern kernel; `auto` strategy of the Python API now uses it
 
 - `kalos.core.surrogate.Surrogate.fit(..., kernel="matern_dimscaled")`: ARD Matern-5/2 with a

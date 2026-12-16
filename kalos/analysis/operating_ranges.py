@@ -1277,7 +1277,10 @@ def fit_and_score(
     restarts = proposal_restarts(len(y_fit), d, PROPOSAL_FIT_RESTARTS)
     model: Surrogate | None = None
     cache = None
-    if cache_dir is not None or blob_store is not None:
+    from kalos.config.settings import gp_kernel_setting
+
+    # The cache rebuilds the default-kernel model; with another kernel it is not used.
+    if (cache_dir is not None or blob_store is not None) and gp_kernel_setting() == "default":
         from kalos.core.model_cache import SurrogateCache
 
         cache = SurrogateCache(

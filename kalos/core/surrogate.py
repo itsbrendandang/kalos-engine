@@ -580,7 +580,7 @@ class Surrogate:
 
     def fit(
         self, X, y, bounds, *, noise=None, cat_dims=None, check_conditioning: bool = False,
-        restarts: int = 1, restart_seed: int = 0, kernel: str = "default",
+        restarts: int = 1, restart_seed: int = 0, kernel: str | None = None,
     ) -> Surrogate:
         """Fit on (X, y). `bounds` (2 x d) ties input normalization to the fixed
         design box rather than the training-data envelope; it is required so a
@@ -640,6 +640,11 @@ class Surrogate:
                 raise ValueError("noise must be finite and non-negative")
             yvar = torch.as_tensor(noise_arr, dtype=DTYPE, device=DEVICE).reshape(-1, 1)
 
+        if kernel is None:
+            # No kernel named by the caller: the deployment's opt-in flag decides.
+            from kalos.config.settings import gp_kernel_setting
+
+            kernel = gp_kernel_setting()
         if kernel not in KERNELS:
             raise ValueError(f"unknown kernel {kernel!r}; choose from {KERNELS}")
         cats = [int(i) for i in cat_dims] if cat_dims else []

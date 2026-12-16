@@ -93,6 +93,8 @@ STRICT_CV_CANDIDATES_VAR = "KALOS_CV_STRICT_CANDIDATES"
 FEAS_ONEHOT_CAT_VAR = "KALOS_FEAS_ONEHOT_CAT"
 SPACE_FILLING_SMALL_N_VAR = "KALOS_SPACE_FILLING_SMALL_N"
 CV_WORKERS_VAR = "KALOS_CV_WORKERS"
+GP_KERNEL_VAR = "KALOS_GP_KERNEL"
+GP_KERNELS = ("default", "matern_dimscaled")
 _STRICT_ON = ("1", "true", "yes", "on")
 _STRICT_OFF = ("0", "false", "no", "off")
 
@@ -116,6 +118,15 @@ def space_filling_small_n_setting() -> bool:
     On replaces multi-start qLogNEI with deterministic Sobol+maximin DoE when
     the model is not yet reliable and distinct recipes < 2*d."""
     return env_enum(SPACE_FILLING_SMALL_N_VAR, _STRICT_ON + _STRICT_OFF, "0") in _STRICT_ON
+
+
+def gp_kernel_setting() -> str:
+    """`KALOS_GP_KERNEL`: `default` (BoTorch's RBF kernel, the behaviour before this
+    flag) or `matern_dimscaled` (ARD Matern-5/2 with a dimension-scaled Gamma
+    lengthscale prior). Applies to every continuous-input GP fit that does not name
+    a kernel itself; sheets with categorical inputs are unaffected. Opt-in: it
+    changes predictions, intervals and proposals (docs/gp_kernel_flag.md)."""
+    return env_enum(GP_KERNEL_VAR, GP_KERNELS, "default")
 
 
 def cv_workers_setting() -> int:
@@ -202,6 +213,7 @@ def check_env_settings() -> None:
     feas_onehot_cat_setting()
     space_filling_small_n_setting()
     cv_workers_setting()
+    gp_kernel_setting()
     audit_retention_days()
     llm_provider_setting()
     calibration_mode_setting()

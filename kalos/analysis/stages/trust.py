@@ -62,6 +62,11 @@ def get_surrogate_cache(cache_dir: Path | str | None = None) -> Any | None:
     raw_flag = os.environ.get("KALOS_SURROGATE_CACHE", "").strip().lower()
     if raw_flag in _CACHE_OFF:
         return None
+    from kalos.config.settings import gp_kernel_setting
+
+    if gp_kernel_setting() != "default":
+        # The cache rebuilds the default-kernel model; with another kernel it is not used.
+        return None
     env_dir = os.environ.get("KALOS_SURROGATE_CACHE_DIR", "").strip()
     if not raw_flag and cache_dir is None and not env_dir:
         return None
