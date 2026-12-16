@@ -28,7 +28,6 @@ from __future__ import annotations
 import argparse
 import json
 import multiprocessing as mp
-import os
 import sys
 import time
 import warnings
@@ -542,8 +541,9 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     only = {s.strip() for s in args.only.split(",")}
     procs = max(1, min(3, args.procs))
-    os.environ.setdefault("KALOS_NO_PAID_CALLS", "1")
-    os.environ.setdefault("KALOS_TORCH_THREADS", "1")
+    from kalos.config.env import set_offline_worker_defaults
+
+    set_offline_worker_defaults()
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     command = "python -m kalos.reliability.experiments " + " ".join(argv if argv is not None else sys.argv[1:])

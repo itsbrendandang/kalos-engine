@@ -18,13 +18,31 @@ _LAZY = {
     "MultiObjectiveSurrogate": (".core.multiobjective", "MultiObjectiveSurrogate"),
     "propose_multiobjective": (".core.multiobjective", "propose_multiobjective"),
     "grouped_cv_spearman": (".core.evaluation", "grouped_cv_spearman"),
+    # Kalos 2.0 public API (docs/python_api.md). Lazy for the same reason: the
+    # campaign facade pulls in the GP stack on first recommend().
+    "Campaign": (".optimization", "Campaign"),
+    "SearchSpace": (".optimization", "SearchSpace"),
+    "Objective": (".optimization", "Objective"),
+    "MultiObjective": (".optimization", "MultiObjective"),
+    "LinearConstraint": (".optimization", "LinearConstraint"),
+    "NonlinearConstraint": (".optimization", "NonlinearConstraint"),
+    "Forbidden": (".optimization", "Forbidden"),
+    "ConditionalConstraint": (".optimization", "ConditionalConstraint"),
 }
 
 __all__ = [
     "Anonymizer",
+    "Campaign",
+    "ConditionalConstraint",
+    "Forbidden",
     "GatesConfig",
+    "LinearConstraint",
+    "MultiObjective",
     "MultiObjectiveSurrogate",
+    "NonlinearConstraint",
+    "Objective",
     "PromotionResult",
+    "SearchSpace",
     "Surrogate",
     "assert_no_group_leakage",
     "bootstrap_spearman",

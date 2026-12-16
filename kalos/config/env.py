@@ -73,3 +73,12 @@ def env_int(
             f"(or unset for {default}) (docs/HARDENING.md)."
         )
     return value
+
+
+def set_offline_worker_defaults() -> None:
+    """Defaults for a benchmark or experiment worker process: one torch thread
+    (workers run side by side, one per core) and no paid calls. `setdefault`
+    only: a value the caller exported is kept.
+    """
+    os.environ.setdefault("KALOS_TORCH_THREADS", "1")
+    os.environ.setdefault("KALOS_NO_PAID_CALLS", "1")

@@ -193,8 +193,9 @@ def run_unit(problem: str, method: str, seed: int, n_init: int | None = None, n_
 
 
 def _worker(args: tuple[str, str, int, int | None, int, int, dict[str, Any] | None]) -> dict[str, Any]:
-    os.environ.setdefault("KALOS_TORCH_THREADS", "1")
-    os.environ.setdefault("KALOS_NO_PAID_CALLS", "1")
+    from kalos.config.env import set_offline_worker_defaults
+
+    set_offline_worker_defaults()
     return run_unit(*args)
 
 
