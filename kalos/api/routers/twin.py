@@ -21,6 +21,13 @@ nothing is sent to an instrument and no prediction changes. The work is `kalos.t
 - `kind` on a run has no default: the caller states `measured` or
   `synthetic_reference`. Predictions are `kind: "predicted"`,
   `wet_lab_verified: false`, and carry `level`, `method` and `caveat`.
+- The two optional checks (`validate`, `scale_up_check`) refit the model, so their work
+  is bounded: `kalos.twins.service.MAX_WORK_VALIDATE` and `MAX_WORK_SCALE_UP` on runs x
+  total time points. Above the bound the fit and the predictions are still returned and
+  the check answers `not_judged`, naming the bound, the request's size and a fix; the
+  response's `check_work` states the metric, the request's value and both bounds. The
+  bounds come from timings on the review machine (docs/digital_twins.md 3.6); they are
+  not a lowered fit budget or sample count, which are unchanged.
 - Data the model cannot use answers 422 `{"error", "code": "invalid_runs"}`; the
   message names the run by position, never by the caller's label or values. A fit
   that cannot support a prediction is a 200 whose predictions are `not_judged`

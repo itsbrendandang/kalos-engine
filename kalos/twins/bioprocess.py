@@ -32,6 +32,10 @@ Honesty rules enforced here:
 - The band is a model-based band at a NOMINAL level. It ignores model discrepancy
   (a real culture is not exactly Monod); its measured hit rate on held-out runs is
   what `validate()` reports. It is never described as calibrated.
+- The band and its median are cut at 0 g/L where the added measurement noise took them
+  below zero, because a concentration cannot be negative. The prediction says so
+  (`floored_at_zero`, `floored_channels`, a sentence of caveat text); the central
+  trajectory is left as computed, and no measured hit rate changes (`_floor_at_zero`).
 - When the data cannot support a prediction (parameters not identifiable, or the
   fit failed) the result is `status="not_judged"` with a reason and a fix, and it
   carries no numbers.
@@ -69,6 +73,33 @@ MIN_POINTS_PER_PARAM = 3
 OBSERVED = ("X", "S", "P")
 #: Parameter samples are drawn until `n_samples` fall inside the box, at most this many times over.
 MAX_DRAW_FACTOR = 20
+
+BAND_CAVEAT = ("Model-based band at a nominal level: parameter uncertainty and residual noise only. It "
+               "ignores model discrepancy and is not a calibrated interval; see validate() for its "
+               "measured hit rate on held-out runs.")
+#: Added to `BAND_CAVEAT` of a prediction whose band was cut at zero (see `_floor_at_zero`).
+FLOOR_NOTE = ("The band, its median and the end-of-run values were cut at 0 g/L for the channel(s) in "
+              "floored_channels, because a concentration cannot be negative; the central trajectory is "
+              "left as computed.")
+
+
+def _floor_at_zero(median: FloatArray, lower: FloatArray, upper: FloatArray
+                   ) -> tuple[FloatArray, FloatArray, FloatArray, list[str]]:
+    """Cut a band and its median at 0 g/L, with the channels that needed it.
+
+    X, S and P are concentrations, so a negative value is not a possible observation.
+    The band adds Gaussian measurement noise to simulated trajectories, which can take
+    the quantiles and the median of a channel near zero below zero; that edge is cut
+    here. Run data is validated non-negative (`run_from_measurements`), so an
+    observation lies inside the cut band exactly when it lay inside the uncut one, and
+    no measured hit rate changes. The central (noise-free) trajectory is not touched.
+    """
+    floored = [nm for j, nm in enumerate(OBSERVED)
+               if float(min(median[:, j].min(), lower[:, j].min(), upper[:, j].min())) < 0.0]
+    if not floored:
+        return median, lower, upper, []
+    zero = 0.0
+    return (np.clip(median, zero, None), np.clip(lower, zero, None), np.clip(upper, zero, None), floored)
 
 
 class FedBatchBioreactor(DynamicSystem):
@@ -242,15 +273,15 @@ class RunPrediction:
     vessel: str | None = None
     instrument: str | None = None  # a `kalos.twins.instruments` key the caller stated; changes no number
     extrapolation: list[str] = field(default_factory=list)
+    floored_at_zero: bool = False  # the band/median of a concentration was cut at 0 g/L
+    floored_channels: list[str] = field(default_factory=list)
     n_used: int = 0
     n_rejected: int = 0
     kind: str = "predicted"
     wet_lab_verified: bool = False
     method: str = ("Monte-Carlo propagation of N(theta_hat, Cov), truncated to the parameter bounds, "
                    "through the fed-batch model, plus Gaussian residual noise per channel")
-    caveat: str = ("Model-based band at a nominal level: parameter uncertainty and residual noise only. It "
-                   "ignores model discrepancy and is not a calibrated interval; see validate() for its "
-                   "measured hit rate on held-out runs.")
+    caveat: str = BAND_CAVEAT
 
     def to_dict(self) -> dict[str, Any]:
         def arr(a: np.ndarray | None) -> Any:
@@ -263,6 +294,8 @@ class RunPrediction:
                 "final_volume_l": self.final_volume_l, "volume_l": arr(self.volume_l), "vessel": self.vessel,
                 "instrument": self.instrument,
                 "extrapolation": list(self.extrapolation),
+                "floored_at_zero": self.floored_at_zero,
+                "floored_channels": list(self.floored_channels),
                 "n_used": self.n_used, "n_rejected": self.n_rejected, "method": self.method,
                 "caveat": self.caveat}
 
@@ -513,6 +546,8 @@ class BioprocessTwin:
         stack = np.asarray(outs)
         a = (1.0 - self.level) / 2.0
         med, lo, hi = np.median(stack, axis=0), np.quantile(stack, a, axis=0), np.quantile(stack, 1 - a, axis=0)
+        # A concentration cannot be negative: cut the band and its median at zero (not the central run).
+        med, lo, hi, floored = _floor_at_zero(med, lo, hi)
         final = {nm: {"central": float(central.observations[-1, j]), "median": float(med[-1, j]),
                       "lower": float(lo[-1, j]), "upper": float(hi[-1, j])}
                  for j, nm in enumerate(OBSERVED)}
@@ -521,6 +556,8 @@ class BioprocessTwin:
                              level=self.level, final=final, final_volume_l=float(central.states[-1, 3]),
                              volume_l=central.states[:, 3].copy(), vessel=vessel,
                              extrapolation=self._extrapolation(s0, t_eval, feed, runs, vessel),
+                             floored_at_zero=bool(floored), floored_channels=floored,
+                             caveat=BAND_CAVEAT + (" " + FLOOR_NOTE if floored else ""),
                              n_used=len(outs), n_rejected=self.n_samples - len(outs))
 
     def predict_run(self, s0, t_eval, feed: FeedFn | None = None, *, label: str = "",

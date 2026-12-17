@@ -307,6 +307,15 @@ What it will and will not say:
 - A prediction is `kind="predicted"`, `wet_lab_verified=False`. Its band is Monte-Carlo
   propagation of the parameter covariance (truncated to the parameter bounds) plus residual
   noise, at a nominal level. It ignores model discrepancy and is not a calibrated interval.
+- **The band is cut at zero for a concentration.** The residual noise is Gaussian, so near an
+  exhausted substrate the lower edge (and sometimes the median) of the sampled band falls below
+  zero, which is not a possible observation. `BioprocessTwin._predict` cuts the band, its median
+  and the end-of-run `median`/`lower`/`upper` at 0 g/L and says so: `floored_at_zero: true`,
+  `floored_channels` (which of X, S, P), and one sentence of caveat text. The central
+  (noise-free) trajectory and `final[...]["central"]` are left as computed. Because run data is
+  validated non-negative, an observation is inside the cut band exactly when it was inside the
+  uncut one, so no measured hit rate from `validate()` or `validate_scale_up()` changes
+  (asserted in `tests/twins/test_twins_work_bound_and_floor.py`).
 - `status="not_judged"` with a reason and a fix, and no numbers, when there are fewer than 3 time
   points per parameter, the fit fails, the parameters are not identifiable, or the parameter
   uncertainty does not fit inside the bounds.
@@ -364,8 +373,10 @@ The twin is served as one stateless JSON route (`kalos/api/routers/twin.py`, `wr
   `exponential`, or `sampled` (a logged rate held from each sample to the next, nothing interpolated).
 - `kind` has no default: the caller states `measured` or `synthetic_reference`.
 - Response: `twin` (what the fit supports), `runs`, `fitted` (the fitted model on each run's own time
-  points), `predictions` ordered by predicted final product, and `validation` when requested. Each
-  prediction carries `kind: "predicted"`, `wet_lab_verified: false`, `level`, `method` and `caveat`.
+  points), `predictions` ordered by predicted final product, `validation` when requested, and
+  `check_work` (the work metric of this request and the bounds below). Each prediction carries
+  `kind: "predicted"`, `wet_lab_verified: false`, `level`, `method`, `caveat`, and
+  `floored_at_zero` / `floored_channels` when a concentration band was cut at 0 g/L.
   A non-finite number is sent as `null`.
 - Data the model cannot use answers 422 `invalid_runs`, naming the run by position and never echoing
   labels or values. A fit that cannot support a prediction is a 200 whose predictions are `not_judged`
@@ -376,8 +387,42 @@ Measured on the five-run synthetic example (16 time points each, 3 proposed runs
 run): 200 in 58.5 s with `validate: true`; fit about 8 s, ranking about 4 s and the leave-one-run-out
 check about 42 s when timed separately. The check is therefore opt-in.
 
-Known limit: the band adds symmetric Gaussian noise, so its lower edge can fall below zero for a
-concentration near zero. The route sends it as computed and the web page says so under the chart.
+**Work bound on the two optional checks.** Both checks refit the model: leave-one-run-out once per
+run, the scale-up check once. On the largest request the route accepts the two together dominate the
+response, on a synchronous route that holds one of the few analysis slots for the whole call.
+Measured on the review machine with the shipped settings (`FIT_BUDGET = 600`, `N_SAMPLES = 200`,
+LSODA, one run each, synthetic runs split across two vessels; the script is in the review scratch
+directory):
+
+| runs x points per run | total points | work (runs x total points) | main fit | leave-one-run-out | scale-up check |
+|---|---|---|---|---|---|
+| 3 x 13 | 39 | 117 | 4.8 s | 15.2 s | (refused: one run left in the earlier vessel) |
+| 4 x 15 | 60 | 240 | 10.0 s | 34.1 s | 6.6 s |
+| 5 x 16 | 80 | 400 | 12.6 s | 52.9 s | 8.5 s |
+| 5 x 30 | 150 | 750 | 11.0 s | 56.4 s | 8.9 s |
+| 6 x 20 | 120 | 720 | 11.6 s | 84.2 s | 10.0 s |
+| 8 x 60 (the largest accepted request) | 480 | 3840 | 24.2 s | 173.1 s | 16.9 s |
+
+So the fit budget and the sample count are **not** lowered - the numbers a caller gets are the same
+numbers - and instead the work of the optional checks is bounded, in runs x total time points
+(`kalos.twins.service.CHECK_WORK_METRIC`):
+
+- `validate` (leave-one-run-out, one refit per run): `MAX_WORK_VALIDATE = 150`. At the bound the fit
+  plus the check is about 27 s here.
+- `scale_up_check` (one refit, so it tracks the main fit rather than the run count):
+  `MAX_WORK_SCALE_UP = 1200`. At the bound the fit plus the check is about 25 s here.
+
+Above its bound the check that was asked for is **requested and not run**: the response still carries
+the fit, the fitted curves and every prediction, and the check is `status: "not_judged"` with a reason
+that states the bound and the request's size, and the fix "send fewer runs or fewer samples per run,
+or run the check through the Python API", which has no bound. `*_requested` stays `true`, and
+`check_work` reports the metric, the request's value and both bounds, so the caller can see why. No
+number in the response stands in for a check that was not run.
+
+Honest limit of this bound: the main fit itself is not bounded, and on the largest accepted request
+(8 runs x 60 points) it alone takes 24 s here while holding an analysis slot. The route is therefore
+still a slow synchronous call at the top of its size range, bound or no bound; moving the fit to the
+job runner is the fix for that and has not been done.
 
 ### 3.7 Vessel type and the plate-to-clinic progression (`kalos.twins.vessels`)
 
@@ -413,16 +458,29 @@ Rules:
   vessel, fits the runs in earlier vessels, predicts the held-out runs and reports the measured
   fraction of held-out observations inside the nominal band. It needs every run to state a vessel and
   at least two vessel types; otherwise it answers `not_judged` with a reason and a fix, and
-  `progression.scale_up_check` says so before any fit is run.
+  `progression.scale_up_check` says so before any fit is run. Over the route's work bound
+  (`MAX_WORK_SCALE_UP`, section 3.6) it is also `not_judged`, stating the bound and the size.
 
-Measured on SYNTHETIC runs only (one run, seed 0, `tests/twins/test_twins_vessels.py` `_body`: three
-shake flask runs at 0.1 L and two bench bioreactor runs at 2 L, all simulated from the same kinetic
-parameters with 2 % noise): fitting the three flask runs and predicting the two bench runs put 58 % of
-26 held-out time points (three channels each) inside the nominal 90 % band, and the final product of
-one of the two runs inside it. The data were generated with identical kinetics in both vessels, so
-this shortfall is the band being too narrow after a three-run fit, not a scale effect. It is not
-evidence about real scale-up in either direction: no real culture, oxygen limitation or mixing effect
-has been tested.
+Measured on SYNTHETIC runs only (one run, seed 0, budget 300, 80 samples,
+`tests/twins/test_twins_vessels.py` `_body`: three shake flask runs at 0.1 L and two bench bioreactor
+runs at 2 L, all simulated from the same kinetic parameters with 2 % noise): fitting the three flask
+runs and predicting the two bench runs put **13 of 24** held-out time points (0.54; X 0.38, S 0.79,
+P 0.46) inside the nominal 90 % band, and the final product of one of the two runs inside it.
+
+What that 0.54 is: not a scale effect (both vessels are simulated from one parameter set) and not a
+band too narrow after a three-run fit. The two bench designs start feeding at 9 h, which is not one of
+the 2-hourly sample times, and the fixture declares the feed as a `sampled` profile on that grid, so
+the request tells the model that feeding starts at 10 h. One hour of 0.015-0.025 L/h feed is in the
+data and not in the model's input; the flask runs are unaffected because their feed starts land on
+sample times. Declaring the same data's feed exactly as it was generated, and changing nothing else,
+puts the hit rate at **0.92** (22 of 24; X 0.96, S 0.88, P 0.92), at the nominal level. Both numbers
+are pinned in `tests/twins/test_twins_vessels.py`
+(`test_scale_up_check_holds_out_the_latest_vessel`, `test_the_bench_shortfall_is_the_declared_feed_not_the_band`).
+The lesson is about the input a caller declares, not about scale: a feed logged on a coarser grid than
+it was run on is itself a source of error, and the check reports it as a miss.
+
+Either way this is not evidence about real scale-up in either direction: no real culture, oxygen
+limitation or mixing effect has been tested.
 
 ### 3.8 Instrument named on a run (`kalos.twins.instruments`)
 

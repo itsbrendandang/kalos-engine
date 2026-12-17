@@ -33,7 +33,14 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "examples"))
 
-from digital_twin_bioprocess import ABS_NOISE, REL_NOISE, S_FEED, THETA_TRUE, T, past_runs  # noqa: E402
+from digital_twin_bioprocess import (  # noqa: E402
+    ABS_NOISE,
+    REL_NOISE,
+    S_FEED,
+    THETA_TRUE,
+    T,
+    past_runs,
+)
 
 from kalos.twins import FedBatchBioreactor, constant_feed, simulate  # noqa: E402
 from kalos.twins.service import bioprocess_twin_report  # noqa: E402
@@ -116,7 +123,8 @@ def main() -> None:
     for key, label, request in (("microbioreactor", "Microbioreactor runs", microbioreactor_request()),
                                 ("bench", "Bench runs only", bench_request()),
                                 ("flask_to_bench", "Flask to bench", flask_to_bench_request())):
-        report = bioprocess_twin_report(request)
+        # offline export: the route's work bound on the two checks does not apply here
+        report = bioprocess_twin_report(request, bound_checks=False)
         report.pop("fitted", None)  # not drawn by the demo
         datasets.append({"id": key, "label": label, "request": request, "report": report})
         print(key, "predictions", [(p["label"], p["status"]) for p in report["predictions"]], file=sys.stderr)

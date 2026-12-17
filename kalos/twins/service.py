@@ -22,6 +22,12 @@ in it, ending in the Phase 1 clinical trial stage, which the twin does not model
 `scale_up_check: true` holds out the runs in the latest vessel and predicts them from
 a fit to the runs in earlier vessels (one extra fit).
 
+Both optional checks refit the model, so this synchronous route bounds their work at
+`MAX_WORK_VALIDATE` / `MAX_WORK_SCALE_UP` on `CHECK_WORK_METRIC` (runs x total time
+points). A request above the bound still gets the fit and the predictions; the check it
+asked for comes back `not_judged`, naming the bound, the request's size and a fix. The
+response's `check_work` states the metric, the request's value and both bounds.
+
 `<instrument>` is a key of `kalos.twins.instruments.INSTRUMENTS`: reference metadata
 copied from a public catalogue. It is stated by the caller, never inferred, changes no
 prediction, and Kalos sends nothing to the instrument. The response's `instruments`
@@ -54,6 +60,8 @@ from kalos.twins.bioprocess import (
     OBSERVED,
     BioprocessTwin,
     FeedFn,
+    ScaleUpCheck,
+    TwinValidation,
     constant_feed,
     exponential_feed,
     feed_peak,
@@ -93,6 +101,28 @@ LEVEL = 0.9
 SEED = 0
 FIT_BUDGET = 600
 N_SAMPLES = 200
+
+#: How the work of the two optional checks is measured: runs x total time points in the request.
+#: Both checks refit the model: leave-one-run-out refits once per run, the scale-up check once.
+CHECK_WORK_METRIC = "runs x total time points"
+#: Largest `CHECK_WORK_METRIC` value this route still runs `validate` (leave-one-run-out) for.
+MAX_WORK_VALIDATE = 150
+#: Largest `CHECK_WORK_METRIC` value this route still runs `scale_up_check` for (one refit, so looser).
+MAX_WORK_SCALE_UP = 1200
+#: Measured on the review machine, FIT_BUDGET=600 and N_SAMPLES=200, seconds (see docs/digital_twins.md
+#: 3.6). The bounds above keep the fit plus the check that was asked for near 30 s.
+CHECK_WORK_MEASURED = (
+    "measured here (fit budget 600, 200 samples): 3 runs x 13 points (work 117) fit 4.8 s, "
+    "leave-one-run-out 15.2 s; 4 x 15 (240) fit 10.0 s, check 34.1 s, scale-up 6.6 s; "
+    "5 x 16 (400) fit 12.6 s, check 52.9 s, scale-up 8.5 s; 8 x 60 (3840, the largest request the "
+    "route accepts) fit 24.2 s, check 173.1 s, scale-up 16.9 s"
+)
+CHECK_WORK_NOTE = (
+    "The two optional checks refit the model (leave-one-run-out once per run, the scale-up check once), "
+    f"so their cost grows with {CHECK_WORK_METRIC}. Above the bound the check that was asked for is "
+    "reported as not_judged with its reason and a fix, while the fit and the predictions are still "
+    f"computed in full. {CHECK_WORK_MEASURED}."
+)
 
 MODEL_NOTE = (
     "Fed-batch model: Monod growth, Luedeking-Piret product formation, known feed. It has no oxygen "
@@ -313,9 +343,31 @@ def _fitted_curves(twin: BioprocessTwin) -> list[dict[str, Any]]:
     return curves
 
 
+def _over_bound(check: str, work: int, bound: int, n_runs: int, n_points: int) -> tuple[str, str]:
+    """(reason, fix) for a check that was requested and not run because the request is too big."""
+    return (
+        f"requested and not run: {n_runs} run(s) x {n_points} time points = {work} ({CHECK_WORK_METRIC}), "
+        f"above the bound of {bound} this route applies to '{check}'. The fit and the predictions in this "
+        "response were computed in full; this check was not started, and no number here stands in for it.",
+        "send fewer runs or fewer samples per run, or run the check through the Python API "
+        f"(kalos.twins.bioprocess.BioprocessTwin.{'validate' if check == 'validate' else 'validate_scale_up'}), "
+        "which has no bound",
+    )
+
+
+def _check_work(runs: Sequence[Any]) -> tuple[int, int]:
+    """(work in `CHECK_WORK_METRIC`, total time points) of these runs."""
+    n_points = int(sum(len(r.t) for r in runs))
+    return len(runs) * n_points, n_points
+
+
 def bioprocess_twin_report(request: Mapping[str, Any], *, budget: int = FIT_BUDGET,
-                           n_samples: int = N_SAMPLES) -> dict[str, Any]:
-    """Fit, predict and (optionally) validate. Raises `DataError` for input the model cannot use."""
+                           n_samples: int = N_SAMPLES, bound_checks: bool = True) -> dict[str, Any]:
+    """Fit, predict and (optionally) validate. Raises `DataError` for input the model cannot use.
+
+    `bound_checks=False` runs the two optional checks whatever their size. It is for offline
+    callers (the demo export, a notebook); the HTTP route always keeps the bound.
+    """
     s_feed = _num(request, "s_feed_g_l", "request")
     if s_feed <= 0:
         raise DataError("request: 's_feed_g_l' (substrate concentration of the feed, g/L) must be > 0")
@@ -324,9 +376,25 @@ def bioprocess_twin_report(request: Mapping[str, Any], *, budget: int = FIT_BUDG
 
     twin = BioprocessTwin(s_feed=s_feed, level=LEVEL, n_samples=n_samples, seed=SEED).fit(runs, budget=budget)
     predictions = [p.to_dict() for p in twin.rank_candidates(candidates)] if candidates else []
-    validation = twin.validate().to_dict() if request.get("validate") else None
-    scale_up = twin.validate_scale_up().to_dict() if request.get("scale_up_check") else None
     kinds = sorted({r.kind for r in runs})
+    work, n_points = _check_work(runs)
+
+    validation = None
+    if request.get("validate"):
+        if not bound_checks or work <= MAX_WORK_VALIDATE:
+            validation = twin.validate().to_dict()
+        else:
+            reason, fix = _over_bound("validate", work, MAX_WORK_VALIDATE, len(runs), n_points)
+            validation = TwinValidation("not_judged", reason=reason, fix=fix, n_runs=len(runs), level=LEVEL,
+                                        data_kinds=kinds).to_dict()
+    scale_up = None
+    if request.get("scale_up_check"):
+        if not bound_checks or work <= MAX_WORK_SCALE_UP:
+            scale_up = twin.validate_scale_up().to_dict()
+        else:
+            reason, fix = _over_bound("scale_up_check", work, MAX_WORK_SCALE_UP, len(runs), n_points)
+            scale_up = ScaleUpCheck("not_judged", reason=reason, fix=fix, level=LEVEL,
+                                    data_kinds=kinds).to_dict()
     return json_safe({
         "twin": twin.status(),
         "model": {"name": twin.system.name, "note": MODEL_NOTE, "s_feed_g_l": s_feed, "level": LEVEL,
@@ -343,4 +411,10 @@ def bioprocess_twin_report(request: Mapping[str, Any], *, budget: int = FIT_BUDG
         "validation_requested": bool(request.get("validate")),
         "scale_up_check": scale_up,
         "scale_up_check_requested": bool(request.get("scale_up_check")),
+        "check_work": {"metric": CHECK_WORK_METRIC, "n_runs": len(runs), "n_points": n_points, "work": work,
+                       "bound_validate": MAX_WORK_VALIDATE, "bound_scale_up": MAX_WORK_SCALE_UP,
+                       "bounds_applied": bool(bound_checks),
+                       "validate_within_bound": work <= MAX_WORK_VALIDATE,
+                       "scale_up_check_within_bound": work <= MAX_WORK_SCALE_UP,
+                       "note": CHECK_WORK_NOTE},
     })
