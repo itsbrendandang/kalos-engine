@@ -13,4 +13,12 @@
   --shadow-pop: 0 8px 24px rgba(0, 0, 0, 0.4);
   --series-band: color-mix(in srgb, var(--info) 20%, transparent);
   --series-proposal-fill: color-mix(in srgb, var(--warning) 20%, transparent);
+
+  --heat-0: #152e54; --heat-1: #23416e; --heat-2: #3d5170;
+  --heat-3: #586070; --heat-4: #77776f; --heat-5: #9a936b;
+  --heat-6: #bfb15f; --heat-7: #e4d050; --heat-8: #fceb4f;
+
+  --heat-u-0: #292334; --heat-u-1: #393049; --heat-u-2: #4c3f62;
+  --heat-u-3: #62507f; --heat-u-4: #7b659e; --heat-u-5: #967ebc;
+  --heat-u-6: #b29ad8; --heat-u-7: #ceb9ee; --heat-u-8: #eadcfb;
 }

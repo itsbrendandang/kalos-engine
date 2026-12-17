@@ -27,6 +27,16 @@
   --series-proposal: var(--warning);
   --series-proposal-fill: color-mix(in srgb, var(--warning) 16%, transparent);
 
+  /* Sequential heat-map scales (perceptually ordered, colour-blind safe; brightest = highest). */
+  --heat-0: #00224e; --heat-1: #1a3b6e; --heat-2: #3b4d6b;
+  --heat-3: #575d6d; --heat-4: #76766e; --heat-5: #98916b;
+  --heat-6: #bdaf5e; --heat-7: #e3cf4f; --heat-8: #fee838;
+
+  /* Sequential range-width scale (pale to deep plum). */
+  --heat-u-0: #f3eff7; --heat-u-1: #e1d7ec; --heat-u-2: #cbb9df;
+  --heat-u-3: #b098cd; --heat-u-4: #9376b8; --heat-u-5: #7756a0;
+  --heat-u-6: #5c3a87; --heat-u-7: #43236d; --heat-u-8: #2c1252;
+
   --z-drawer: 20; --z-palette: 40;
   --bp-drawer: 1280px; /* below this the sidebar and inspector are drawers (media queries repeat the value) */
 }

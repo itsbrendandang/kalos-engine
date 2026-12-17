@@ -1,6 +1,8 @@
 /* Charts sit directly on the workspace: no card, no border box. */
 .chart { position: absolute; inset: var(--space-3) var(--space-4) var(--space-2); display: flex; flex-direction: column; }
-.chart svg { display: block; width: 100%; flex: 1; min-height: 0; overflow: visible; }
+.chart.scroll-y { overflow-y: auto; }
+.chart > svg { display: block; width: 100%; flex: 1; min-height: 0; overflow: visible; }
+.chart.scroll-y > svg { flex: none; }
 .chart .axis { stroke: var(--edge-strong); stroke-width: 1; fill: none; shape-rendering: crispEdges; }
 .chart .grid { stroke: var(--line); stroke-width: 1; shape-rendering: crispEdges; }
 .chart text { font: var(--chart-label-size) var(--font-mono); fill: var(--text-muted); }
@@ -9,17 +11,65 @@
 .chart .model { stroke: var(--series-model); stroke-width: 1.5; fill: none; }
 .chart .band { fill: var(--series-band); stroke: none; }
 .chart .ref { stroke: var(--series-reference); stroke-width: 1; stroke-dasharray: 4 3; fill: none; }
+.chart .feed-line { stroke: var(--series-proposal); stroke-width: 1.75; fill: none; }
+.chart .feed-ref { stroke: var(--series-reference); stroke-width: 1; opacity: 0.45; fill: none; }
+.chart .vol-line { stroke: var(--series-model); stroke-width: 1.5; fill: none; }
 .chart .prop { stroke: var(--series-proposal); stroke-width: 1; stroke-dasharray: 3 3; }
 .chart .propfill { fill: var(--series-proposal-fill); stroke: var(--series-proposal); stroke-width: 1; }
 .chart text.proplab { fill: var(--series-proposal); }
 .chart .pt { fill: var(--series-measured); stroke: var(--bg); stroke-width: 1; }
 .chart .pt.s { stroke: none; }
 .chart .pt.hot { stroke: var(--series-measured); fill: var(--brand); stroke-width: 1.5; }
+.chart-note, .map-caption { flex: none; font-size: 11px; line-height: 16px; color: var(--text-muted); margin-top: var(--space-1); }
 .legend { flex: none; min-height: 20px; display: flex; gap: var(--space-1) var(--space-4); font-size: 11px; color: var(--text-muted); flex-wrap: wrap; justify-content: flex-end; }
 .legend i { display: inline-block; width: 14px; height: 0; border-top: 1.5px solid var(--series-model); vertical-align: middle; margin-right: 5px; }
 .legend i.ref { border-top: 1px dashed var(--series-reference); } .legend i.prop { border-top: 1px dashed var(--series-proposal); }
+.legend i.feed { border-top: 1.75px solid var(--series-proposal); } .legend i.feed-ref { border-top: 1px solid var(--series-reference); opacity: 0.6; }
 .legend i.band { height: 8px; border: 0; background: var(--series-band); }
 .legend i.pt { width: 6px; height: 6px; border: 0; border-radius: 50%; background: var(--series-measured); }
+.legend i.hm-fit-sw { width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--bg); background: var(--ink); }
+.legend i.hm-prop-sw { width: 8px; height: 8px; transform: rotate(45deg); border: 1.5px solid var(--bg); background: var(--series-proposal); }
+.map-legend svg.hm-sw-svg { width: 14px; height: 12px; flex: none; display: inline-block; vertical-align: middle; margin-right: 4px; }
+.map-legend i.hm-fit-sw { display: inline-block; width: 8px; height: 8px; border-radius: 50%; border: 1.5px solid var(--bg); background: var(--ink); vertical-align: middle; margin-right: 4px; }
+.map-legend i.hm-prop-sw { display: inline-block; width: 8px; height: 8px; transform: rotate(45deg); border: 1.5px solid var(--bg); background: var(--series-proposal); vertical-align: middle; margin-right: 4px; }
+
+/* Feed map (heat map) */
+.map-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-1); }
+.map-controls { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
+.map-legend { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); font-size: 11px; color: var(--text-muted); margin-bottom: var(--space-1); }
+.map-ramp { display: inline-flex; align-items: center; gap: var(--space-1); }
+.map-swatches { display: inline-flex; border: 1px solid var(--edge-strong); border-radius: var(--radius-small); overflow: hidden; }
+.map-swatches i { display: block; width: 12px; height: 10px; margin: 0; border: 0; }
+.hm-c0 { fill: var(--heat-0); } .hm-c1 { fill: var(--heat-1); } .hm-c2 { fill: var(--heat-2); }
+.hm-c3 { fill: var(--heat-3); } .hm-c4 { fill: var(--heat-4); } .hm-c5 { fill: var(--heat-5); }
+.hm-c6 { fill: var(--heat-6); } .hm-c7 { fill: var(--heat-7); } .hm-c8 { fill: var(--heat-8); }
+.map-swatches .hm-c0 { background: var(--heat-0); } .map-swatches .hm-c1 { background: var(--heat-1); } .map-swatches .hm-c2 { background: var(--heat-2); }
+.map-swatches .hm-c3 { background: var(--heat-3); } .map-swatches .hm-c4 { background: var(--heat-4); } .map-swatches .hm-c5 { background: var(--heat-5); }
+.map-swatches .hm-c6 { background: var(--heat-6); } .map-swatches .hm-c7 { background: var(--heat-7); } .map-swatches .hm-c8 { background: var(--heat-8); }
+.hm-u0 { fill: var(--heat-u-0); } .hm-u1 { fill: var(--heat-u-1); } .hm-u2 { fill: var(--heat-u-2); }
+.hm-u3 { fill: var(--heat-u-3); } .hm-u4 { fill: var(--heat-u-4); } .hm-u5 { fill: var(--heat-u-5); }
+.hm-u6 { fill: var(--heat-u-6); } .hm-u7 { fill: var(--heat-u-7); } .hm-u8 { fill: var(--heat-u-8); }
+.map-swatches .hm-u0 { background: var(--heat-u-0); } .map-swatches .hm-u1 { background: var(--heat-u-1); } .map-swatches .hm-u2 { background: var(--heat-u-2); }
+.map-swatches .hm-u3 { background: var(--heat-u-3); } .map-swatches .hm-u4 { background: var(--heat-u-4); } .map-swatches .hm-u5 { background: var(--heat-u-5); }
+.map-swatches .hm-u6 { background: var(--heat-u-6); } .map-swatches .hm-u7 { background: var(--heat-u-7); } .map-swatches .hm-u8 { background: var(--heat-u-8); }
+.hm-cell { cursor: pointer; outline: none; }
+.hm-cell-rect { stroke: var(--bg); stroke-width: 1; }
+.hm-nj { fill: var(--bg); stroke: var(--edge-strong); stroke-width: 1; stroke-dasharray: 3 2; }
+.hm-nj-mark { stroke: var(--text-muted); stroke-width: 1.25; pointer-events: none; }
+.hm-hatch-dark { stroke: var(--ink); stroke-width: 1; opacity: 0.35; }
+.hm-hatch-light { stroke: var(--bg); stroke-width: 1; opacity: 0.55; }
+.hm-extrap-hatch { fill: url(#hmHatch); pointer-events: none; }
+.hm-extrap-corner { fill: var(--bg); stroke: var(--ink); stroke-width: 1; pointer-events: none; }
+.hm-focus-ring { fill: none; stroke: transparent; stroke-width: 2; pointer-events: none; }
+.hm-cell:focus-visible .hm-focus-ring, .hm-cell.active .hm-focus-ring { stroke: var(--focus); }
+.hm-cell:hover .hm-cell-rect, .hm-cell:hover .hm-nj { stroke: var(--ink); stroke-width: 1.5; }
+.hm-fit { fill: var(--ink); stroke: var(--bg); stroke-width: 1.5; pointer-events: none; }
+.hm-prop-g { cursor: pointer; outline: none; }
+.hm-prop { fill: var(--series-proposal); stroke: var(--bg); stroke-width: 1.5; }
+.hm-prop-sel { fill: none; stroke: var(--focus); stroke-width: 1.75; pointer-events: none; }
+.hm-prop-hit { fill: transparent; }
+.hm-prop-g:focus-visible .hm-prop-sel { stroke-width: 2.5; }
+.hm-table-wrap { flex: 1; min-height: 0; overflow: auto; border-top: 1px solid var(--edge); border-bottom: 1px solid var(--edge); }
 .vessel { display: block; width: 100%; height: 280px; margin-bottom: var(--space-1); cursor: grab; touch-action: none; }
 .vessel:active { cursor: grabbing; }
 .empty { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; gap: var(--space-2); color: var(--text-muted); }

@@ -12,15 +12,15 @@ the licence texts sit beside the files.
 
 | File | Controls |
 | --- | --- |
-| `tokens.css` | Light colours, spacing, radii, data-series colours, layers |
-| `theme.css` | Dark colours (`.dark` on `<html>`) |
+| `tokens.css` | Light colours, spacing, radii, data-series colours, sequential heat-map scales (`--heat-0`..`--heat-8`, `--heat-u-0`..`--heat-u-8`), layers |
+| `theme.css` | Dark colours (`.dark` on `<html>`), including dark-theme heat-map scales |
 | `typography.css` | Font faces and type roles |
 | `layout.css` | Rail, sidebar, workspace, inspector, bottom panel, drawers below 1024 px |
 | `navigation.css` | Rail buttons, sidebar lists, command palette |
 | `controls.css` | Buttons, inputs, status words, copyable numbers |
 | `tables.css` | Sticky-header tables |
-| `inspector.css` | Tabs, key-value lists, groups |
-| `charts.css` | Axes, grid, series, legend, empty state, the vessel schematic canvas (it reads its colours from the tokens) |
+| `inspector.css` | Tabs, key-value lists, groups, workflow step strip (`.step-strip`), scrollable inspector tables (`.table-scroll`) |
+| `charts.css` | Axes, grid, series, feed/volume series (`.feed-line`, `.feed-ref`, `.vol-line`), legend, empty state, feed map (`.map-bar`, `.map-legend`, `.hm-*`), the vessel schematic canvas (it reads its colours from the tokens) |
 | `motion.css` | Transitions (functional only) |
 
 Rules: charcoal fill for the one primary action; `--brand` only as a fill behind charcoal text
