@@ -126,6 +126,20 @@ def _reason(code: str, message: str, metric: str | None = None, value: Any = Non
     return {"code": code, "message": message, "metric": metric, "value": value, "threshold": threshold}
 
 
+def _fit_details(sur: Any, state: CampaignState) -> dict[str, Any]:
+    """Read the effective kernel after fitting, including the mixed GP override."""
+    model = sur.model
+    # The Pareto model list uses the same covariance family for each objective.
+    gp = model.models[0] if hasattr(model, "models") else model
+    covariance = type(gp.covar_module).__name__
+    kernel = getattr(sur, "kernel", covariance)
+    return {
+        "surrogate": f"{type(sur).__module__}.{type(sur).__name__} ({type(gp).__name__}, kernel={kernel!r})",
+        "kernel": kernel, "kernel_class": covariance,
+        "restarts": sur.fit_diagnostics.get("restarts", state.fit_restarts),
+    }
+
+
 class Campaign:
     """An optimisation campaign over a `SearchSpace`.
 
@@ -174,6 +188,7 @@ class Campaign:
         self._turbo: dict[str, Any] = turbo_initial_state()
         self._n_rounds = 0
         self.last_recommendation_info: dict[str, Any] = {}
+        self._last_fit: tuple[str, int] | None = None
 
     # ------------------------------------------------------------------ basics
     @staticmethod
@@ -270,6 +285,7 @@ class Campaign:
         self._Y = np.vstack([self._Y, Y])
         self._failed = np.r_[self._failed, failed]
         self._n_rounds += 1
+        self._last_fit = None
         new = self._best_internal()
         if prev is not None and new is not None:
             improved = new > prev + 1e-3 * abs(prev)
@@ -309,6 +325,29 @@ class Campaign:
             seed=self._local_seed(len(pending)), turbo=dict(self._turbo),
         )
 
+    def _strategy(self, state: CampaignState) -> Strategy:
+        """Resolve auto on the full campaign, never on individual CV splits."""
+        name, why = self.strategy, "chosen explicitly by the caller"
+        if self._is_pareto(self.objective):
+            if name == "auto":
+                n0 = auto_initial_design_size(state.space.dim)
+                name = "sobol" if state.n < n0 else "qlognehvi"
+                why = (f"auto: {state.n} successful observations {'<' if state.n < n0 else '>='} "
+                       f"min(max(2*d, 5), 20) = {n0} (default rule; no multi-objective benchmark was run for it)")
+            if name not in ("sobol", "lhs", "random", "qlognehvi"):
+                raise RecommendationError(
+                    f"strategy {name!r} is single-objective; a Pareto MultiObjective campaign supports "
+                    "'auto', 'qlognehvi', 'sobol', 'lhs', 'random'. Pass MultiObjective(weights=[...]) to "
+                    "scalarise and use single-objective strategies.", "incompatible_strategy")
+            strat = _QLogNEHVI() if name == "qlognehvi" else get_strategy(name)
+        else:
+            if name == "auto":
+                name, why = resolve_auto(state)
+            strat = get_strategy(name, **self.strategy_options)
+        strat.why = why
+        strat.configure_fit(state)
+        return strat
+
     def recommend(self, batch_size: int = 1, pending: Any = None) -> pd.DataFrame:
         """Up to `batch_size` new experiments as a decoded DataFrame (parameter
         columns, fixed parameters included). `pending`: rows already running but
@@ -326,15 +365,10 @@ class Campaign:
             pend = space.snap(space.encode(pending))
         t0 = time.perf_counter()
         state = self._state(pend)
-        if self._is_pareto(self.objective):
-            strat, X_raw = self._propose_pareto(state, q)
+        strat = self._strategy(state)
+        if isinstance(strat, _QLogNEHVI):
+            X_raw = self._propose_pareto(state, strat, q)
         else:
-            if self.strategy == "auto":
-                name, why = resolve_auto(state)
-            else:
-                name, why = self.strategy, "chosen explicitly by the caller"
-            strat = get_strategy(name, **self.strategy_options)
-            strat.why = why
             if strat.model_based:
                 strat.check(state, q)
             X_raw = strat.propose(state, q, pend)
@@ -345,8 +379,13 @@ class Campaign:
             raise RecommendationError(
                 "internal error: a recommendation failed constraint re-validation; nothing is returned",
                 "validation_failed")
+        description = strat.describe()
+        sur = strat._sur if isinstance(strat, _QLogNEHVI) else state._surrogate
+        if sur is not None:
+            description.update(_fit_details(sur, state))
+        self._last_fit = (strat.name, state.seed) if sur is not None else None
         self.last_recommendation_info = {
-            "strategy": strat.describe(),
+            "strategy": description,
             "seed": state.seed,
             "requested": q,
             "returned": int(len(out)),
@@ -416,50 +455,30 @@ class Campaign:
             reason = "; ".join(parts) + ". No infeasible or random point was added."
         return accepted, counts, reason
 
-    def _propose_pareto(self, state: CampaignState, q: int) -> tuple[Strategy, np.ndarray]:
+    def _pareto_targets(self) -> tuple[np.ndarray, list[bool]]:
+        assert isinstance(self.objective, MultiObjective)
+        objectives = self.objective.objectives
+        Y = self._Y[~self._failed]
+        return (np.column_stack([o.model_values(Y[:, i]) for i, o in enumerate(objectives)]),
+                [o.maximize_model for o in objectives])
+
+    def _propose_pareto(self, state: CampaignState, strat: _QLogNEHVI, q: int) -> np.ndarray:
         assert isinstance(self.objective, MultiObjective)
         space, mo = self.search_space, self.objective
-        n0 = auto_initial_design_size(space.dim)
-        name = self.strategy
-        if name == "auto":
-            name = "sobol" if state.n < n0 else "qlognehvi"
-            why = (f"auto: {state.n} successful observations {'<' if state.n < n0 else '>='} "
-                   f"min(max(2*d, 5), 20) = {n0} (default rule; no multi-objective benchmark was run for it)")
-        else:
-            why = "chosen explicitly by the caller"
-        if name in ("sobol", "lhs", "random"):
-            strat = get_strategy(name)
-            strat.why = why
-            return strat, strat.propose(state, q, state.pending)
-        if name != "qlognehvi":
-            raise RecommendationError(
-                f"strategy {name!r} is single-objective; a Pareto MultiObjective campaign supports "
-                "'auto', 'qlognehvi', 'sobol', 'lhs', 'random'. Pass MultiObjective(weights=[...]) to "
-                "scalarise and use single-objective strategies.", "incompatible_strategy")
-        strat = _QLogNEHVI()
-        strat.why = why
         if state.n < 2:
             raise RecommendationError(
                 f"qlognehvi needs at least 2 successful observations, the campaign has {state.n}; "
                 "use strategy='sobol' (or 'auto') first", "insufficient_data")
-        from kalos.core.multiobjective import (
-            MultiObjectiveSurrogate,
-            propose_multiobjective,
-        )
-        from kalos.core.surrogate import proposal_restarts
+        from kalos.core.multiobjective import propose_multiobjective
 
-        Yok = self._Y[~self._failed]
-        Ym = np.column_stack([o.model_values(Yok[:, i]) for i, o in enumerate(mo.objectives)])
-        maximize = [o.maximize_model for o in mo.objectives]
+        Ym, maximize = self._pareto_targets()
         ref = None
         if mo.reference_point is not None:
             ref = np.array([float(o.model_values([r])[0]) for o, r in zip(mo.objectives, mo.reference_point)])
         lin, _ = space.linear_inequalities_for_optimizer()
         t0 = time.perf_counter()
         try:
-            sur = MultiObjectiveSurrogate().fit(
-                state.X, Ym, space.bounds, noise=self.noise, cat_dims=space.cat_dims or None,
-                maximize=maximize, restarts=proposal_restarts(state.n, space.dim), restart_seed=state.seed)
+            sur = state.fit_model(state.X, Ym, maximize=maximize)
             state.timings["fit_s"] = time.perf_counter() - t0
             strat._sur, strat._ref = sur, ref
             X = propose_multiobjective(
@@ -472,43 +491,50 @@ class Campaign:
                 f"the multi-objective surrogate / qLogNEHVI step failed ({type(exc).__name__}: {exc}); "
                 "no recommendation is returned and nothing falls back to random search",
                 "surrogate_fit_failed") from exc
-        return strat, np.asarray(X, float)
+        return np.asarray(X, float)
 
     # ---------------------------------------------------------------- evaluate
-    def _cv(self, X: np.ndarray, y: np.ndarray) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any] | None]:
-        """Grouped CV of the core surrogate: replicates (identical inputs) share a
-        group; leave-one-group-out up to `CV_LOO_MAX_GROUPS` groups, else
-        `CV_FOLDS` seeded group folds. Predictions are for a NEW MEASUREMENT
-        (`observation_noise=True`). Returns (metrics, cv_info, refusal_reason)."""
+    def _cv(
+        self, state: CampaignState, strat: Strategy, y: np.ndarray, maximize: list[bool] | None = None,
+    ) -> tuple[tuple[np.ndarray, np.ndarray] | None, dict[str, Any], dict[str, Any] | None]:
+        """Held-out means and predictive SDs for a new measurement. Replicates share a fold."""
+        X = state.X
         _, groups = np.unique(np.round(X, 12), axis=0, return_inverse=True)
         groups = np.asarray(groups).reshape(-1)
         g = int(groups.max()) + 1 if len(groups) else 0
         info: dict[str, Any] = {"n": int(len(y)), "n_groups": g, "coverage_level": COVERAGE_LEVEL,
                                 "units": "model units (after the objective transform)"}
+        info["strategy"] = strat.name
         if g < CV_MIN_GROUPS:
             info["method"] = "not run"
-            return {}, info, None
+            return None, info, None
         if g <= CV_LOO_MAX_GROUPS:
             fold_of = np.arange(g)
             info["method"] = "leave-one-group-out (replicates grouped)"
         else:
             fold_of = np.random.default_rng(self._base_seed).permutation(g) % CV_FOLDS
             info["method"] = f"{CV_FOLDS}-fold grouped (replicates grouped, seeded)"
-        from kalos.core.surrogate import Surrogate
-
-        mean = np.full(len(y), np.nan)
-        std = np.full(len(y), np.nan)
-        space = self.search_space
+        mean = np.full(y.shape, np.nan)
+        std = np.full(y.shape, np.nan)
         for f in np.unique(fold_of):
             te = np.isin(groups, np.where(fold_of == f)[0])
             try:
-                sur = Surrogate().fit(X[~te], y[~te], space.bounds, noise=self.noise,
-                                      cat_dims=space.cat_dims or None)
+                sur = state.fit_model(X[~te], y[~te], maximize=maximize)
+                info.update(_fit_details(sur, state))
                 mean[te], std[te] = sur.posterior(X[te], observation_noise=True)
             except Exception as exc:
-                return {}, info, _reason(
+                return None, info, _reason(
                     "surrogate_fit_failed",
                     f"the surrogate could not be fit in a CV fold ({type(exc).__name__}: {exc})")
+        return (mean, std), info, None
+
+    def _score_cv(
+        self, y: np.ndarray, predictions: tuple[np.ndarray, np.ndarray] | None,
+        info: dict[str, Any], refusal: dict[str, Any] | None,
+    ) -> tuple[dict[str, Any], dict[str, Any]]:
+        if predictions is None:
+            return {}, self._reliability({}, info, refusal)
+        mean, std = predictions
         from scipy.stats import spearmanr
 
         resid = y - mean
@@ -522,13 +548,14 @@ class Campaign:
             "mean_interval_width_90": float(np.mean(2 * _Z90 * std)),
             "nlpd": float(np.mean(0.5 * np.log(2 * np.pi * std**2) + resid**2 / (2 * std**2))),
             "n": int(len(y)),
-            "n_groups": g,
+            "n_groups": info["n_groups"],
         }
-        info["_arrays"] = (y, mean, std)
-        return metrics, info, None
+        return metrics, self._reliability(metrics, info, None, (y, mean, std))
 
-    def _reliability(self, metrics: dict[str, Any], info: dict[str, Any], refusal: dict[str, Any] | None) -> dict[str, Any]:
-        arrays = info.pop("_arrays", None)
+    def _reliability(
+        self, metrics: dict[str, Any], info: dict[str, Any], refusal: dict[str, Any] | None,
+        arrays: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None,
+    ) -> dict[str, Any]:
         if refusal is not None:
             return {"state": "refused", "reasons": [refusal], "metrics": metrics, "source": "kalos.optimization"}
         if not metrics:
@@ -583,24 +610,26 @@ class Campaign:
         metrics keyed by objective name plus the observed hypervolume (default
         reference point unless one was given)."""
         ok = ~self._failed
-        X = self._X[ok]
-        cv: dict[str, Any]
+        state = self._state(np.empty((0, self.search_space.dim)))
+        # A pending batch changes the restart seed. Reuse it until observations change.
+        strat = self._strategy(state)
+        if self._last_fit is not None and self._last_fit[0] == strat.name:
+            state.seed = self._last_fit[1]
         if self._is_pareto(self.objective):
             assert isinstance(self.objective, MultiObjective)
             mo = self.objective
             metrics: dict[str, Any] = {}
             rels: dict[str, Any] = {}
-            cv = {}
+            Y, maximize = self._pareto_targets()
+            predictions, cv, refusal = self._cv(state, strat, Y, maximize)
             for i, o in enumerate(mo.objectives):
-                m_i, info, refusal = self._cv(X, o.model_values(self._Y[ok, i])) if len(X) else ({}, {"n_groups": 0}, None)
-                rels[o.name] = self._reliability(m_i, info, refusal)
-                metrics[o.name] = m_i
-                cv = info
+                column = None if predictions is None else (predictions[0][:, i], predictions[1][:, i])
+                metrics[o.name], rels[o.name] = self._score_cv(Y[:, i], column, cv, refusal)
             order = ["refused", "insufficient_evidence", "exploratory", "reliable"]
             worst = min((r["state"] for r in rels.values()), key=order.index)
             reliability = {"state": worst, "metrics": metrics, "per_objective": rels,
                            "reasons": [dict(r, objective=n) for n, rel in rels.items() for r in rel["reasons"]]}
-            if len(X):
+            if state.n:
                 Z = mo.internal(self._Y[ok])
                 dirs = ["maximize"] * Z.shape[1]
                 if mo.reference_point is not None:
@@ -615,9 +644,8 @@ class Campaign:
                 except ValueError as exc:
                     metrics["hypervolume"] = {"value": None, "reason": str(exc)}
         else:
-            y, _ = self._model_target()
-            metrics, cv, refusal = self._cv(X, y) if len(X) else ({}, {"n_groups": 0, "method": "not run"}, None)
-            reliability = self._reliability(metrics, cv, refusal)
+            predictions, cv, refusal = self._cv(state, strat, state.y_model)
+            metrics, reliability = self._score_cv(state.y_model, predictions, cv, refusal)
         return CampaignReport(
             metrics=metrics, reliability=reliability, n_observations=self.n_observations,
             n_failed=self.n_failed, best=self.best(), objectives=self.objective_names,

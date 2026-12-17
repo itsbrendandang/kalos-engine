@@ -141,7 +141,10 @@ Campaign(search_space, objective, strategy="auto", seed=None, noise=None, strate
   `campaign.last_recommendation_info` (`strategy` = `describe()`, `seed`,
   `requested`, `returned`, `dropped_infeasible_after_rounding`,
   `dropped_duplicates`, `repaired_from_feasible_pool`, `short_batch_reason`,
-  `notes`, `timings`).
+  `notes`, `timings`). For a fitted GP, `strategy` includes the fitted
+  `surrogate`, `kernel`, `kernel_class` and `restarts` (total hyperparameter
+  starts, including the initial fit). A Matérn strategy with categorical inputs
+  reports the mixed GP and its actual covariance class.
 - `evaluate() -> CampaignReport(metrics, reliability, n_observations, n_failed, best, objectives, strategy, cv)`.
   `metrics` are from grouped cross-validation of the core surrogate on the
   campaign data (replicates share a group; leave-one-group-out up to 30 groups,
@@ -150,6 +153,15 @@ Campaign(search_space, objective, strategy="auto", seed=None, noise=None, strate
   objective transform). `coverage_90` is the measured coverage of the Gaussian
   90 % predictive interval; the interval is not claimed to be calibrated. With
   fewer than 4 distinct points no metric is printed.
+  `cv["strategy"]` names the strategy resolved on all successful observations.
+  Each fold refits that strategy's GP on its training rows with the same noise,
+  kernel, start count and restart seed. After a recommendation with pending
+  points, evaluation reuses its seed until observations change. Without a
+  recommendation in memory, evaluation derives the seed for no pending points.
+  Pareto folds fit the same list of GPs together and score each objective
+  separately. After a fit, `cv` includes the same surrogate details as above.
+  For model-free designs, CV is a separate single-start GP diagnostic. The
+  design itself uses no GP.
   `reliability` is `{state, reasons: [{code, message, metric, value, threshold, ...}], metrics}`
   with `state` in `reliable | exploratory | insufficient_evidence | refused`. It
   comes from `kalos.reliability.assess_predictions` when that package is
@@ -193,26 +205,20 @@ acquisitions; `logei` with `noise=None`, `noise > 0`, `batch_size > 1`, or
 
 ## Examples (synthetic data, real output)
 
-All three scripts use invented analytic functions with added noise. The output
-below was captured on 2026-12-15 on a 14-core laptop that was running other jobs
-at the same time; the per-call seconds in the output are wall-clock on that
-machine and will differ elsewhere. One seeded run is an illustration, not a
-benchmark result.
-
-The quickstart and constrained captures were re-recorded on 2026-12-16 after the `auto` rule
-changed to `turbo_matern`; the multi-objective capture is from 2026-12-15 (its strategy did not
-change).
+These synthetic examples were rerun on 2026-12-17 with `KALOS_NO_PAID_CALLS=1`
+and `KALOS_TORCH_THREADS=1`. Each shows one seeded run. Wall-clock times vary
+with machine load.
 
 ### `examples/quickstart_campaign.py`
 
 Command: `KALOS_NO_PAID_CALLS=1 .venv/bin/python -W ignore examples/quickstart_campaign.py`
-(wall-clock: 7.5 s)
+(wall-clock: 10.1 s)
 
 ```text
 round 1: strategy=sobol    n= 4 best=0.3133 (0.0 s)
 round 2: strategy=sobol    n= 8 best=0.1436 (0.0 s)
-round 3: strategy=turbo_matern n=12 best=0.0399 (1.3 s)
-round 4: strategy=turbo_matern n=16 best=0.0299 (4.3 s)
+round 3: strategy=turbo_matern n=12 best=0.0399 (1.5 s)
+round 4: strategy=turbo_matern n=16 best=0.0299 (5.0 s)
 
 why this strategy: auto: n = 12 >= 5, so trust-region qLogNEI with the Matern kernel (the default measured in docs/benchmark_results.md; not a guarantee on your problem)
 
@@ -224,11 +230,11 @@ next batch:
    1.509     13.353
 
 cross-validated surrogate metrics (leave-one-group-out (replicates grouped)):
-  rmse: 0.1254
-  spearman: 0.9882
+  rmse: 0.1760
+  spearman: 0.9824
   coverage_90: 0.9375
-  mean_interval_width_90: 0.1810
-  nlpd: -1.9891
+  mean_interval_width_90: 0.2644
+  nlpd: -1.6360
   n: 16
   n_groups: 16
 reliability state: insufficient_evidence (source: kalos.reliability.assess_predictions)
@@ -240,7 +246,7 @@ synthetic optimum (for reference only): {'damping': 0.7, 'stiffness': 12.0}
 ### `examples/constrained_mixed_campaign.py`
 
 Command: `KALOS_NO_PAID_CALLS=1 .venv/bin/python -W ignore examples/constrained_mixed_campaign.py`
-(wall-clock: 40.1 s; the script sets `KALOS_FAST_ACQ=1`, the core's small acquisition budget. The
+(wall-clock: 62.1 s; the script sets `KALOS_FAST_ACQ=1`, the core's small acquisition budget. The
 full-budget timing was not re-measured after the `auto` change.)
 
 ```text
@@ -252,35 +258,33 @@ round 2: strategy=sobol    returned=8 violations=0 failed_runs=1 repaired=0 best
 
 model-based batch (turbo_matern; rounding dropped 0 infeasible, repaired 0):
  temperature  additive  co_additive  stages  flow purity_grade solvent reactor
-      46.670       1.0          5.0       3   0.5        ultra ethanol      R1
-      51.859       1.0          5.0       3   0.5         tech ethanol      R1
-      46.090       0.0          5.0       3   0.5        ultra    dmso      R1
+      46.928       1.0          5.0       3   0.5        ultra ethanol      R1
+      51.810       1.0          5.0       3   0.5         tech ethanol      R1
+      45.447       0.0          5.0       3   0.5        ultra ethanol      R1
 hard-constraint violations in it: 0
 rows equal to a pending run: 0
 reloaded campaign reproduces the same batch: True
 
 observations=14 failed=2
-metrics: {'rmse': 3.736, 'spearman': 0.89, 'coverage_90': 0.571, 'mean_interval_width_90': 9.394, 'nlpd': 3.075, 'n': 14, 'n_groups': 14}
+metrics: {'rmse': 4.533, 'spearman': 0.842, 'coverage_90': 0.5, 'mean_interval_width_90': 9.503, 'nlpd': 3.299, 'n': 14, 'n_groups': 14}
 reliability state: insufficient_evidence
 best observed: {'temperature': 45.419137589633465, 'additive': 0.4219765914604068, 'co_additive': 4.666785029694438, 'stages': 2, 'flow': 1.0, 'purity_grade': 'lab', 'solvent': 'ethanol', 'reactor': 'R1', 'yield': 75.7520257782757}
 ```
 
-Reading this output: the batch has zero constraint violations and the reloaded
-campaign reproduces it. The cross-validated 90 % interval covered only 0.571 of
-14 held-out points here, i.e. the surrogate is overconfident at this sample
-size on this synthetic problem, and the reliability state is
-`insufficient_evidence`.
+The reloaded campaign reproduces the batch with no constraint violations.
+The nominal 90 % interval covered half of the 14 held-out observations.
+The reliability state is `insufficient_evidence`.
 
 ### `examples/multiobjective_campaign.py`
 
 Command: `KALOS_NO_PAID_CALLS=1 .venv/bin/python -W ignore examples/multiobjective_campaign.py`
-(wall-clock: 21.8 s)
+(wall-clock: 18.8 s)
 
 ```text
 round 1: strategy=sobol     n= 4 pareto_points= 3 hypervolume=2.5119 (0.0 s)
 round 2: strategy=sobol     n= 8 pareto_points= 6 hypervolume=2.6765 (0.0 s)
-round 3: strategy=qlognehvi n=12 pareto_points= 9 hypervolume=2.8340 (4.8 s)
-round 4: strategy=qlognehvi n=16 pareto_points=13 hypervolume=2.9539 (9.9 s)
+round 3: strategy=qlognehvi n=12 pareto_points= 9 hypervolume=2.8340 (3.4 s)
+round 4: strategy=qlognehvi n=16 pareto_points=13 hypervolume=2.9539 (7.1 s)
 
 observed Pareto front (non-dominated rows):
  filler  cure_time  strength  cost
@@ -302,8 +306,8 @@ cost: rmse=0.0645 spearman=0.968 coverage_90=0.88
 hypervolume: 2.9539 | reference: user reference point
 reliability state: insufficient_evidence
 
-scalarised (augmented Chebyshev, equal weights) best compromise: {'filler': 0.445, 'cure_time': 0.536, 'strength': 1.01, 'cost': 1.122}
-strategy used last: qlognei
+scalarised (augmented Chebyshev, equal weights) best compromise: {'filler': 0.393, 'cure_time': 0.579, 'strength': 1.022, 'cost': 1.068}
+strategy used last: turbo_matern
 ```
 
 ## Tests

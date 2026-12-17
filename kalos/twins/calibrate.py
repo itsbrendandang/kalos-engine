@@ -319,7 +319,8 @@ def calibrate_random_search(problem: CalibrationProblem, budget: int, seed: int,
 def calibrate_differential_evolution(problem: CalibrationProblem, budget: int, seed: int, *,
                                      n_init: int | None = None) -> CalibrationResult:
     """scipy differential evolution (best1bin, no polish) whose initial population is the
-    shared initial design; stopped at exactly `budget` evaluations."""
+    shared initial design. Exhausting `budget` preserves the best point but does
+    not establish population convergence."""
     from scipy.optimize import Bounds, differential_evolution
 
     t0 = time.perf_counter()
@@ -334,7 +335,7 @@ def calibrate_differential_evolution(problem: CalibrationProblem, budget: int, s
         )
         msg, conv = str(res.message), bool(res.success)
     except _BudgetExhausted:
-        msg, conv = "budget exhausted (population had not converged)", True
+        msg, conv = "budget exhausted (population had not converged)", False
     return _finish(c, "differential_evolution", t0, seed, conv, msg)
 
 

@@ -41,6 +41,12 @@ No interval in this package is calibrated by construction. `evaluate` and
 `select_surrogate` report measured coverage on held-out data; that number, not the
 nominal level, is the evidence.
 
+For [campaign evaluation](python_api.md#campaign), `Campaign.evaluate()` refits
+the recommendation strategy's GP in each grouped fold. Inspect
+`report.cv["kernel_class"]` and `report.cv["restarts"]` for the covariance
+class and number of hyperparameter starts. A model-free design has a separate
+diagnostic GP.
+
 ## Models
 
 | registry name | class | uncertainty | categorical | known noise | sampling |

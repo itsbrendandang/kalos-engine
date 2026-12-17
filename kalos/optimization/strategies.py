@@ -76,7 +76,7 @@ class CampaignState:
     pending: np.ndarray
     seed: int
     turbo: dict[str, Any] = field(default_factory=dict)
-    kernel: str = "default"
+    kernel: str | None = "default"
     # Hyperparameter starts for the fit; None = `kalos.core.surrogate.proposal_restarts`.
     fit_restarts: int | None = None
     timings: dict[str, float] = field(default_factory=dict)
@@ -84,6 +84,7 @@ class CampaignState:
     _surrogate: Any = None
     _feas: Any = None
     _feas_done: bool = False
+    _fit_strategy: Strategy | None = field(default=None, init=False, repr=False)
 
     @property
     def n(self) -> int:
@@ -102,6 +103,22 @@ class CampaignState:
         """Rows a recommendation must not repeat: observed, failed, pending."""
         return np.vstack([self.X, self.X_failed, self.pending])
 
+    def fit_model(self, X: np.ndarray, y: np.ndarray, *, maximize: list[bool] | None = None) -> Any:
+        """Use the full campaign's fit settings even when X is a CV training split."""
+        from kalos.core.surrogate import Surrogate, proposal_restarts
+
+        if self.fit_restarts is None:
+            self.fit_restarts = proposal_restarts(self.n, self.space.dim)
+        options: dict[str, Any] = {
+            "noise": self.noise, "cat_dims": self.space.cat_dims or None,
+            "restarts": self.fit_restarts, "restart_seed": self.seed,
+        }
+        if maximize is not None:
+            from kalos.core.multiobjective import MultiObjectiveSurrogate
+
+            return MultiObjectiveSurrogate().fit(X, y, self.space.bounds, maximize=maximize, **options)
+        return Surrogate().fit(X, y, self.space.bounds, kernel=self.kernel, **options)
+
     def surrogate(self) -> Any:
         """Fit (once) and return the core `Surrogate`. Hyperparameter restarts
         follow `kalos.core.surrogate.proposal_restarts`. Raises
@@ -114,17 +131,9 @@ class CampaignState:
                 f"observations, the campaign has {self.n}; use strategy='sobol' (or 'auto') first",
                 "insufficient_data",
             )
-        from kalos.core.surrogate import Surrogate, proposal_restarts
-
         t0 = time.perf_counter()
         try:
-            sur = Surrogate().fit(
-                self.X, self.y_model, self.space.bounds, noise=self.noise,
-                cat_dims=self.space.cat_dims or None,
-                restarts=self.fit_restarts or proposal_restarts(self.n, self.space.dim),
-                restart_seed=self.seed,
-                kernel=self.kernel,
-            )
+            sur = self.fit_model(self.X, self.y_model)
         except Exception as exc:  # FitError, linear-algebra and shape errors alike
             raise RecommendationError(
                 f"the surrogate could not be fit on {self.n} observations "
@@ -228,6 +237,15 @@ class Strategy:
         self.options = dict(options)
         self.extra: dict[str, Any] = {}
 
+    kernel: str | None = "default"
+    fit_restarts: int | None = None
+
+    def configure_fit(self, state: CampaignState) -> None:
+        """Choose the GP recipe before the first fit, including for standalone CV."""
+        state._fit_strategy = self
+        state.kernel = self.kernel
+        state.fit_restarts = self.fit_restarts
+
     def check(self, state: CampaignState, batch_size: int) -> None:
         """Refuse an incompatible surrogate / acquisition / data combination."""
 
@@ -249,6 +267,9 @@ class Strategy:
 
 class _Design(Strategy):
     model_based = False
+    # No acquisition model. Keep the standalone core diagnostic for evaluate().
+    kernel = None
+    fit_restarts = 1
     method = "sobol"
 
     def propose(self, state: CampaignState, batch_size: int, pending: np.ndarray | None = None) -> np.ndarray:
@@ -321,14 +342,11 @@ class QLogNEIStrategy(Strategy):
     def _bounds(self, state: CampaignState) -> np.ndarray:
         return state.space.bounds
 
-    kernel = "default"
-    fit_restarts: int | None = None
-
     def propose(self, state: CampaignState, batch_size: int, pending: np.ndarray | None = None) -> np.ndarray:
         from kalos.core.optimize import propose_batch
 
-        state.kernel = self.kernel
-        state.fit_restarts = self.fit_restarts
+        if state._fit_strategy is None:  # direct strategy use outside Campaign
+            self.configure_fit(state)
         sur = state.surrogate()
         pend = pending if pending is not None and len(pending) else None
         try:
@@ -343,8 +361,8 @@ class QLogNEIStrategy(Strategy):
         return np.asarray(batch.X, float)
 
     def score(self, state: CampaignState, X: np.ndarray, pending: np.ndarray) -> np.ndarray | None:
-        state.kernel = self.kernel
-        state.fit_restarts = self.fit_restarts
+        if state._fit_strategy is None:
+            self.configure_fit(state)
         return _eval_acq(_qlognei_acq(state, pending), X)
 
 
@@ -605,7 +623,8 @@ def resolve_auto(state: CampaignState) -> tuple[str, str]:
     if n < n0:
         return "sobol", (f"auto: {n} successful observations < min(max(2*d, 5), {AUTO_MAX_INITIAL_DESIGN}) "
                          f"= {n0}, so space-filling design")
-    return "turbo_matern", (f"auto: n = {n} >= {n0}, so trust-region qLogNEI with the Matern kernel "
+    kernel = "mixed" if state.space.cat_dims else "Matern"
+    return "turbo_matern", (f"auto: n = {n} >= {n0}, so trust-region qLogNEI with the {kernel} kernel "
                             "(the default measured in docs/benchmark_results.md; not a guarantee on your problem)")
 
 

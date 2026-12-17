@@ -156,11 +156,13 @@ Paired differences versus Kalos BO over seeds (5000-resample percentile bootstra
 | random_search | 1.29 [0.821, 1.78] | 0.118 [0.0738, 0.161] | -2.17 [-2.33, -2.01] |
 | baybe_bo | -0.262 [-0.455, -0.0746] | -0.0569 [-0.0877, -0.024] | 4.22 [3.54, 5.02] |
 
-Identifiability verdicts at each method's `theta_hat`: `least_squares`: identifiable x20 (converged flag 20/20); `lbfgs`: identifiable x20 (converged flag 0/20); `differential_evolution`: identifiable x19, weakly identifiable x1 (converged flag 20/20); `random_search`: identifiable x20 (converged flag 20/20); `kalos_bo`: identifiable x20 (converged flag 20/20); `baybe_bo`: identifiable x20 (converged flag 20/20).
+Identifiability verdicts at each method's `theta_hat`: `least_squares`: identifiable x20 (converged flag 20/20); `lbfgs`: identifiable x20 (converged flag 0/20); `differential_evolution`: identifiable x19, weakly identifiable x1 (converged flag 0/20, see the note on the flag below); `random_search`: identifiable x20 (converged flag 20/20); `kalos_bo`: identifiable x20 (converged flag 20/20); `baybe_bo`: identifiable x20 (converged flag 20/20).
 
 Seed 0, `least_squares`: verdict **identifiable** (condition number 53.1; all relative 95% CI half-widths <= 3.8%); 95 % CI damping
 [0.4017, 0.4334], stiffness [8.9314, 9.0253];
-profile-likelihood interval for damping [0.420, 0.420] (grid step 0.02);
+profile-likelihood interval for damping [0.4047, 0.4304] (grid step 0.0032, from the 17 Dec 2026 rerun; the
+earlier file used a 0.02 grid on which no value fell inside the threshold, and reported the zero-width
+[0.420, 0.420]);
 the pointwise 95 % predicted band on the first unseen initial condition contains the noise-free reference at
 49% of time points for this one seed (parameter-only band; see the
 seeded Monte-Carlo test for the average over seeds).
@@ -211,7 +213,7 @@ Paired differences versus Kalos BO:
 | random_search | -0.767 [-1.95, 0.373] | 0.399 [-0.028, 0.895] | -19.2 [-21.1, -17.3] |
 | baybe_bo | -1.14 [-1.69, -0.619] | -0.217 [-0.406, -0.0588] | 33.8 [29.7, 38.4] |
 
-Identifiability verdicts at each method's `theta_hat`: `least_squares`: identifiable x12 (converged flag 9/12); `lbfgs`: weakly identifiable x12 (converged flag 0/12); `differential_evolution`: identifiable x1, weakly identifiable x11 (converged flag 12/12); `random_search`: identifiable x2, weakly identifiable x10 (converged flag 12/12); `kalos_bo`: weakly identifiable x12 (converged flag 12/12); `baybe_bo`: identifiable x2, weakly identifiable x10 (converged flag 12/12).
+Identifiability verdicts at each method's `theta_hat`: `least_squares`: identifiable x12 (converged flag 9/12); `lbfgs`: weakly identifiable x12 (converged flag 0/12); `differential_evolution`: identifiable x1, weakly identifiable x11 (converged flag 0/12, see the note on the flag below); `random_search`: identifiable x2, weakly identifiable x10 (converged flag 12/12); `kalos_bo`: weakly identifiable x12 (converged flag 12/12); `baybe_bo`: identifiable x2, weakly identifiable x10 (converged flag 12/12).
 Seed 0, 2R2C `least_squares`: **identifiable** (condition number 123; all relative 95% CI half-widths <= 3.8%).
 
 **Misspecified 1R1C fitted to the 2R2C data** (least squares, 80 evaluations, 12 seeds): median training RMSE
@@ -255,8 +257,14 @@ Plot: `benchmarks/results/twins/active_learning_design.png`. Raw: `active_learni
   parameter error Kalos BO was also worse than L-BFGS-B and differential evolution, while better
   than them on out-of-sample RMSE. BayBE took 51 s per run against 19 s.
 - **Laplace intervals away from the optimum are not usable.** Coverage for every method other than
-  least squares was 0.10 to 0.42. The `converged` flag of the global calibrators means "budget
-  spent without error", not "optimum reached", so it cannot be used to trust those intervals.
+  least squares was 0.10 to 0.42. For random search and the two
+  Bayesian-optimisation calibrators the `converged` flag means "budget spent without error", not
+  "optimum reached", so it cannot be used to trust those intervals. Differential evolution used to
+  report the same; since 17 Dec 2026 it reports `converged` only when its population converged, and
+  on these budgets it never did (0/20 and 0/12). Both studies were rerun that day with the same seeds
+  and settings: the flag, wall-clock times and the profile grid changed, and nothing else. The rerun
+  files are in `benchmarks/results/twins/rerun_2026-12-17/`; the tables above still show the
+  original run, whose non-timing numbers are identical.
 - **Information-driven design worked on this toy problem.** After six experiments the `information`
   and `mixed` strategies had lower parameter error than random selection with intervals excluding
   zero; pure `improvement` did not (interval includes zero). Ten seeds, 24 candidates, one system.
