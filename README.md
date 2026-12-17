@@ -99,9 +99,9 @@ See [`docs/python_api.md`](docs/python_api.md) for the exact signatures and
 - The Kalos served strategy matched a plain BoTorch loop on all 10 problems and beat Optuna TPE on
   6 and random, Sobol and LHS on all 10.
 - In batch mode (one problem, 10 seeds) the new default is significantly better than the served
-  strategy and not different from BayBE. On the one constrained problem (10 seeds) it has the
-  lowest median regret, but some seeds still end far from the optimum and the served strategy
-  was not distinguishable from random search.
+  strategy and not different from BayBE. On [constrained Branin](docs/benchmark_results.md#constrained-branin-rerun),
+  BayBE had the lowest median regret after the adapters received failed proposal locations.
+  The new Kalos default won 5 of 10 paired seeds against BayBE (p = 0.431640625), a nonsignificant difference.
 - Multi-objective (two problems, 10 seeds): Kalos and BayBE both reach far more hypervolume than
   random designs, with no significant difference between them.
 - A bioprocess twin (`kalos.twins.BioprocessTwin`) fits a fed-batch model to past runs and predicts a

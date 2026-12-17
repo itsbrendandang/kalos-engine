@@ -13,9 +13,8 @@ A method that cannot run raises `AdapterUnavailable` (missing package) or
 `AdapterUnsupported` (the problem class is outside what the adapter implements).
 Neither is ever replaced by another method: the runner records the status.
 
-Limitation: no adapter here implements multi-objective acquisition or learns from
-failed evaluations. The model-free designs (random, sobol, lhs) run on those
-problems; the model-based ones report "unsupported" for multi-objective problems.
+Failed evaluations are withheld from objective fitting. Adapters with a
+`discard(X)` hook receive the locations of failed proposals.
 """
 from __future__ import annotations
 
@@ -172,7 +171,25 @@ class _DataOptimizer(Optimizer):
         return [(list(c.indices), [-v for v in c.coefficients], -c.rhs) for c in self.space.constraints]
 
 
-class KalosBaselineOptimizer(_DataOptimizer):
+class _PendingOptimizer(_DataOptimizer):
+    """Keep failed proposals pending for acquisition only, never as observations.
+
+    These optimisers have no failure label. Pending points discourage revisits
+    without assigning a penalty or learning a feasibility boundary.
+    """
+
+    def __init__(self, space: SearchSpace, seed: int, budget: int) -> None:
+        super().__init__(space, seed, budget)
+        self._discarded = np.empty((0, space.dim))
+
+    def discard(self, X: Array) -> None:
+        self._discarded = np.vstack((self._discarded, X))
+
+    def _with_discarded(self, pending: Array) -> Array:
+        return np.vstack((pending, self._discarded)) if self._discarded.size else pending
+
+
+class KalosBaselineOptimizer(_PendingOptimizer):
     """The existing production path, driven as `kalos/bench/vs_baselines.py::_KalosArm` drives it.
 
     Every ask refits `kalos.core.surrogate.Surrogate` on all data and calls
@@ -193,6 +210,7 @@ class KalosBaselineOptimizer(_DataOptimizer):
         s = Surrogate().fit(np.vstack(self.X), -np.asarray(self.y), bounds=self.space.bounds,
                             cat_dims=cat_dims)
         t1 = time.perf_counter()
+        pending = self._with_discarded(pending)
         P = propose(s, self.space.bounds, q=q, cat_dims=cat_dims, cat_cardinalities=cards,
                     pending=pending if pending.size else None, seed=self.seed * 100 + self.round,
                     linear_constraints=self._botorch_constraints())
@@ -318,7 +336,7 @@ class KalosTurboMaternFit1Optimizer(KalosCampaignOptimizer):
     name, strategy = "kalos_turbo_matern_fit1", "turbo_matern_fit1"
 
 
-class BotorchReferenceOptimizer(_DataOptimizer):
+class BotorchReferenceOptimizer(_PendingOptimizer):
     """Plain BoTorch: SingleTaskGP (Normalize + Standardize, library-default priors) +
     qLogNoisyExpectedImprovement, `optimize_acqf(num_restarts=10, raw_samples=512)` and no
     other options. With categorical dims: MixedSingleTaskGP + `optimize_acqf_mixed` over
@@ -357,6 +375,7 @@ class BotorchReferenceOptimizer(_DataOptimizer):
                                  outcome_transform=Standardize(1))
         fit_gpytorch_mll(ExactMarginalLogLikelihood(model.likelihood, model))
         t1 = time.perf_counter()
+        pending = self._with_discarded(pending)
         Xp = torch.as_tensor(pending, dtype=torch.double) if pending.size else None
         acq = qLogNoisyExpectedImprovement(model, X_baseline=X, X_pending=Xp)
         ineq = None
@@ -376,7 +395,7 @@ class BotorchReferenceOptimizer(_DataOptimizer):
         return self._snap(cand.detach().numpy())
 
 
-class _BaybeOptimizer(_DataOptimizer):
+class _BaybeOptimizer(_PendingOptimizer):
     """BayBE `Campaign`; continuous dims as NumericalContinuousParameter, categorical
     dims as CategoricalParameter (BayBE's default encoding)."""
 
@@ -442,6 +461,7 @@ class _BaybeOptimizer(_DataOptimizer):
     def ask(self, q: int, pending: Array) -> Array:
         self.round += 1
         self._set_seed()
+        pending = self._with_discarded(pending)
         rec = self._campaign.recommend(batch_size=q,
                                        pending_experiments=self._frame(pending) if pending.size else None)
         out = np.empty((len(rec), self.space.dim))

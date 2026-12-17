@@ -53,21 +53,54 @@ run once on 2026-12-16; small samples, so read these as indications):**
   BayBE's default (median 0.0128; 7 of 10 seeds, Wilcoxon p = 0.28). `kalos_matern` is not
   significantly different from either. The earlier finding "BayBE is better in batch mode" holds
   for the served strategy and no longer for `turbo_matern`.
-- **Constrained (constrained_branin):** `kalos_turbo_matern` has the lowest median regret (0.014;
-  BayBE 1.23, `kalos_baseline` 3.27) and is ahead of BayBE on paired final
-  regret (8 of 10 seeds, p = 0.037). **This is not a like-for-like comparison and is not a
-  claim that Kalos beats BayBE:** the problem has a failure region, and the runner told only
-  the `kalos.optimization` and Optuna methods which points failed. The BayBE, BoTorch reference
-  and `kalos_baseline` adapters have no failure hook, so they were not told and can propose
-  the same failing point again (BayBE's failed evaluations per seed, of 20: 9 to 17). The
-  comparison has not been rerun with BayBE informed of failures. `kalos_turbo_matern` is also not significantly better than `kalos_baseline`
-  (8 of 10, p = 0.13), and its mean regret (2.19 +/- 3.63) shows that some seeds still end far
-  from the optimum. `kalos_matern` is significantly better than `kalos_baseline` (9 of 10,
-  p = 0.02). With one problem there is no multiple-comparison correction to apply, and a single
-  p = 0.037 on 10 seeds is weak evidence. No comparison against random search was computed for
-  the new methods.
-- **Multi-objective:** see the next section. The two new strategies are single-objective and are
+- **Earlier constrained run (unequal failure feedback).** On `constrained_branin` the
+  runner reported failed proposals only to `kalos.optimization` and Optuna. BayBE,
+  the BoTorch reference and served Kalos could retry failed points without knowing
+  they had failed. Against BayBE, `kalos_turbo_matern` won 8/10, p = 0.037109375.
+  Against `kalos_baseline` it won 8/10, p = 0.130859375, and `kalos_matern` won
+  9/10, p = 0.01953125. The [rerun](#constrained-branin-rerun) supersedes these comparisons.
+- **Multi-objective:** see the third round below. The two new strategies are single-objective and are
   recorded as `unsupported` on both multi-objective problems (40 units).
+
+### Constrained Branin rerun
+
+**Kalos is no longer ahead of BayBE.** BayBE had the lowest median final regret.
+`kalos_turbo_matern` and BayBE each won five seeds. The paired difference was
+not significant (p = 0.431640625). Ten seeds on one synthetic problem cannot establish
+equivalence. BayBE beat the served strategy (`kalos_baseline`) on all ten seeds.
+
+All nine methods completed the same six initial evaluations and 20 noiseless
+single-point rounds on seeds 0–9. Once the three previously uninformed adapters
+received failed proposal locations, total failed evaluations fell from
+140 to 38 for BayBE, 153 to 49 for BoTorch and 148 to 37 for served Kalos.
+These totals include initial failures. Counting only the 20 proposals per seed,
+BayBE had 9 to 17 failures in the earlier run and 2 to 5 in the rerun.
+The [methodology](benchmark_methodology.md#3-problems) explains how each method
+uses failed proposals.
+
+Medians are final simple regret (lower is better). The last two columns give
+wins for the row method on paired seeds and two-sided Wilcoxon signed-rank
+p-values. Holm adjustment across problems within each comparison leaves the
+p-values unchanged here because there is one problem.
+
+| Method | Earlier median | Rerun median | Rerun vs BayBE | Rerun vs served Kalos |
+|---|---:|---:|---:|---:|
+| `kalos_baseline` | 3.267136824656957 | 0.04812125418895352 | 0/10, p = 0.001953125 | — |
+| `kalos_matern` | 0.25510494287161034 | 0.25510494287161034 | 0/10, p = 0.001953125 | 4/10, p = 0.16015625 |
+| `kalos_turbo_matern` | 0.014003328411652305 | 0.014003328411652305 | 5/10, p = 0.431640625 | 6/10, p = 0.921875 |
+| `baybe_default` | 1.2302300742054886 | 0.007691294639350588 | — | 10/10, p = 0.001953125 |
+| `botorch_reference` | 3.159871629265496 | 0.0876936939055506 | 0/10, p = 0.001953125 | 3/10, p = 0.10546875 |
+| `optuna_tpe` | 2.42361111126655 | 2.42361111126655 | 0/10, p = 0.001953125 | 0/10, p = 0.001953125 |
+| `random` | 2.2281836478993755 | 2.2281836478993755 | 0/10, p = 0.001953125 | 1/10, p = 0.005859375 |
+| `sobol` | 2.2643293647144316 | 2.2643293647144316 | 0/10, p = 0.001953125 | 1/10, p = 0.009765625 |
+| `lhs` | 1.9812757165658352 | 1.9812757165658352 | 0/10, p = 0.001953125 | 0/10, p = 0.001953125 |
+
+The earlier run used [extra.jsonl](../benchmarks/results/kalos2/extra.jsonl)
+and [extra.part-matern.jsonl](../benchmarks/results/kalos2/extra.part-matern.jsonl)
+([original summary](../benchmarks/results/kalos2/extra_summary.json)).
+The rerun is separate in [constrained_rerun.jsonl](../benchmarks/results/kalos2/constrained_rerun.jsonl),
+with its [summary and command](../benchmarks/results/kalos2/constrained_rerun_summary.json)
+and [paired tables](../benchmarks/results/kalos2/constrained_rerun_tables.md).
 
 ### Third round (2026-12-16): multi-objective, `baybe_tuned`, mixed-space fit cost
 
@@ -132,11 +165,11 @@ Other tiers:
 
 - **Batch (`batch`, q = 4, hartmann6, 10 seeds, short of the 30-seed target).** BayBE is
   significantly better than `kalos_baseline` (median regret 0.0128 against 0.276).
-- **Constrained (`extra`, constrained_branin, 10 seeds).** No model-based method is
-  distinguishable from random search; medians are 3.27 (`kalos_baseline`), 1.23 (BayBE), 2.23
-  (random). The three GP methods each spent 140 to 153 evaluations in the unknown infeasible region
-  against 16 for random: none of them models feasibility. This is a failure of all of them on this
-  problem, Kalos included.
+- **Original constrained run (`extra`, unequal failure feedback, 10 seeds).** No model-based method was
+  distinguishable from random search in that first round. Median regrets were 3.27
+  (`kalos_baseline`), 1.23 (BayBE) and 2.23 (random). The three GP methods each spent
+  140 to 153 evaluations in the hidden failure region against 16 for random.
+  See the [rerun](#constrained-branin-rerun) for results with failure feedback.
 - **Multi-objective (`extra`, branin_currin, zdt1_5).** In this first round only random, Sobol and
   LHS ran; the comparison was added in the third round above.
 
@@ -943,6 +976,9 @@ Environment: Apple M4 Max, 14 logical cores, Python 3.12.15, macOS-27.2.1-arm64-
 <!-- END GENERATED:batch -->
 
 ## Generated tables: tier `extra`
+
+The constrained rows below retain the earlier, unequal failure feedback.
+See the [constrained Branin rerun](#constrained-branin-rerun) for the corrected comparison.
 
 <!-- BEGIN GENERATED:extra -->
 Tier `extra`: 310 units (310 raw lines) in `benchmarks/results/kalos2/extra.jsonl` (+ `extra.part-*.jsonl`). **Seeds per problem shared by every method: min 10, max 10** - SHORT of the 30-seed target. All problems are SYNTHETIC test functions. Lower is better in every table.

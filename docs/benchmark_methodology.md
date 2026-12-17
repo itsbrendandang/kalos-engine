@@ -83,9 +83,24 @@ points plus L-BFGS-B polish never beat it; a local polish from `x_star` returns 
 Regret is always computed on the TRUE (noiseless) value of the best evaluated point,
 so on noisy problems a method is scored on what it actually found, not on a lucky draw.
 Points that violate a declared constraint or whose evaluation failed cannot become the
-incumbent. Failed evaluations consume budget; they are withheld from `tell` (methods
-with a failure hook - Optuna FAIL trials, `kalos.optimization` `failed=True` rows - are
-informed).
+incumbent. Failed evaluations consume budget and never receive an objective value.
+Every method sees only successful initial observations. Failure counts include the
+initial design. For subsequent proposals the runner calls `discard(X)` on each
+adapter that supports it.
+
+- `kalos.optimization` campaigns (here `kalos_matern` and `kalos_turbo_matern`) receive
+  `failed=True` rows. Campaigns exclude them from objective fitting and future
+  proposals. With at least five failures and five successes the strategies also
+  attempt to fit a feasibility classifier to guide acquisition.
+- In the constrained rerun, `baybe_default`, `botorch_reference` and `kalos_baseline`
+  retain failed coordinates alongside pending experiments for every later ask.
+  BayBE 0.15.2's `Campaign.recommend(pending_experiments=...)` clears its cache
+  and passes the coordinates to BoTorch. The reference uses `X_pending` directly
+  and the baseline uses `propose(pending=...)`. This discourages repeats in a
+  continuous space without guaranteeing exclusion or fitting a feasibility model.
+  These three adapters received no failure locations in the original `extra` run.
+- `optuna_tpe` records failed proposals as `FAIL` trials, which TPE ignores.
+  The model-free `random`, `sobol` and `lhs` designs are not informed of failures.
 
 Problem roles. `ackley2`, `rosenbrock2` and `beale` are designated TUNING problems;
 every problem in the main tier is a FINAL-evaluation problem
@@ -183,6 +198,14 @@ export KALOS_NO_PAID_CALLS=1 KALOS_TORCH_THREADS=1 KALOS_STATE_DIR=$(mktemp -d)
 .venv/bin/python -m kalos.bench.suite latency
 .venv/bin/python -m kalos.bench.suite report --tier main    # also: batch, extra
 ```
+
+The constrained rerun used `plan_units` and `run_pool` directly so its records
+stay separate from the original `extra` tier. All 90 units used the same frozen
+source tree at `32f0eb6aadc71bfbbca60342e975d9f601303c92` with only the uncommitted
+`kalos/bench/suite/adapters.py` fix (Git blob `b068f2a16ddb9c0be59bbc7cafe6b6834ea25abb`).
+The [rerun summary](../benchmarks/results/kalos2/constrained_rerun_summary.json)
+records the command, all methods, seeds and package versions. The suite's
+`report.analyse` and `report._tables` produced the statistics and tables.
 
 Runs are resumable: a unit already recorded as ok / failed / unsupported is skipped;
 an `unavailable` unit is re-attempted and its earlier line stays in the raw file.
