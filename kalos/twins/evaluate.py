@@ -93,13 +93,18 @@ def discrepancy_summary(system: DynamicSystem, theta, refs: list[Trajectory], *,
     res = [rollout(system, theta, r).observations - r.observations for r in refs]
     allr = np.vstack(res)
     rmse = float(np.sqrt(np.mean(allr**2)))
-    ac = []
-    for r in res:
-        x = r[:, 0] - r[:, 0].mean()
-        den = float(x @ x)
-        if den > 0:
-            ac.append(float(x[:-1] @ x[1:]) / den)
-    lag1 = float(np.mean(ac)) if ac else float("nan")
+    # every observed channel, and the largest value: a discrepancy in one channel counts
+    by_channel = []
+    for j in range(allr.shape[1]):
+        ac = []
+        for r in res:
+            x = r[:, j] - r[:, j].mean()
+            den = float(x @ x)
+            if den > 0:
+                ac.append(float(x[:-1] @ x[1:]) / den)
+        if ac:
+            by_channel.append(float(np.mean(ac)))
+    lag1 = max(by_channel) if by_channel else float("nan")
     out: dict[str, Any] = {"rmse": rmse, "bias": float(allr.mean()), "lag1_autocorrelation": lag1,
                            "max_abs_residual": float(np.max(np.abs(allr))), "n_trajectories": len(refs)}
     if noise_sigma is None or noise_sigma <= 0:
@@ -107,11 +112,14 @@ def discrepancy_summary(system: DynamicSystem, theta, refs: list[Trajectory], *,
                    reason="no measurement-noise level supplied; cannot separate discrepancy from noise")
     else:
         ratio = rmse / noise_sigma
-        structured = ratio > 1.5 and lag1 > 0.5
-        out.update(rmse_over_noise=ratio,
+        # a constant offset has no autocorrelation after centring: test the channel means too
+        z_bias = float(np.max(np.abs(allr.mean(axis=0))) * np.sqrt(allr.shape[0]) / noise_sigma)
+        structured = ratio > 1.5 and (lag1 > 0.5 or z_bias > 3.0)
+        out.update(rmse_over_noise=ratio, max_channel_bias_z=z_bias,
                    verdict="structured discrepancy" if structured else "consistent with noise",
-                   reason=f"RMSE/noise = {ratio:.2f}, lag-1 residual autocorrelation = {lag1:.2f} "
-                          "(structured when ratio > 1.5 and autocorrelation > 0.5)")
+                   reason=f"RMSE/noise = {ratio:.2f}, largest per-channel lag-1 residual autocorrelation = "
+                          f"{lag1:.2f}, largest per-channel mean residual = {z_bias:.2f} standard errors "
+                          "(structured when ratio > 1.5 and either autocorrelation > 0.5 or mean > 3)")
     return out
 
 

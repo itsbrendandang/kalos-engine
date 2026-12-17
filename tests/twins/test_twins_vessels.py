@@ -127,7 +127,7 @@ def test_scale_up_check_holds_out_the_latest_vessel(report):
     assert chk["status"] == "measured"
     assert chk["held_out_vessel"] == "bench_bioreactor" and chk["fitted_vessels"] == ["shake_flask"]
     assert (chk["n_runs_fitted"], chk["n_runs_held_out"]) == (3, 2)
-    assert chk["n_points"] == 2 * len(T) and 0.0 <= chk["band_hit_rate"] <= 1.0
+    assert chk["n_points"] == 2 * (len(T) - 1) and 0.0 <= chk["band_hit_rate"] <= 1.0
     assert [r["run"] for r in chk["per_run"]] == ["run-3", "run-4"]
     for row in chk["per_run"]:
         assert row["status"] == "predicted"

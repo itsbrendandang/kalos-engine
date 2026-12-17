@@ -117,6 +117,17 @@ class CalibrationProblem:
             for tr in self.trajectories_measured
         ]
 
+    def n_structural_zero_residuals(self, theta) -> int:
+        """Residuals that are zero for every theta: observed values at a run's first time
+        point that equal the observation of its supplied initial state exactly."""
+        th = np.asarray(theta, float).reshape(-1)
+        n = 0
+        for tr in self.trajectories_measured:
+            if tr.s0 is not None:
+                first = np.atleast_2d(self.system.observe(tr.s0[None, :], th))[0]
+                n += int(np.sum(first == tr.observations[0]))
+        return n
+
     def residual_vector(self, theta) -> np.ndarray:
         """Scaled residuals r(theta); raises on invalid theta or failed integration."""
         sims = self.simulate_all(theta)

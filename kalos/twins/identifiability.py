@@ -111,7 +111,9 @@ def analyze_identifiability(problem: CalibrationProblem, theta_hat, *, level: fl
     names = tuple(problem.system.param_names)
     p = th.shape[0]
     r = problem.residual_vector(th)
-    n = r.shape[0]
+    # A residual that is zero for every theta (the first sample of a run whose initial state
+    # was read off that sample) carries no information about the noise.
+    n = r.shape[0] - problem.n_structural_zero_residuals(th)
     jac = residual_jacobian(problem, th, rel_step=rel_step)
     dof = n - p
     inf = np.full(p, np.inf)
@@ -212,8 +214,14 @@ def profile_likelihood(problem: CalibrationProblem, theta_hat, index: int, *, gr
     thr = rss_min * float(np.exp(stats.chi2.ppf(level, 1) / n))
     inside = np.flatnonzero(rss <= thr)
     if inside.size == 0:
-        return ProfileLikelihood(problem.system.param_names[index], g, rss, thr, float(th[index]),
-                                 float(th[index]), False, False, level, count[0])
+        # No grid value is inside the threshold: the interval is narrower than the grid can
+        # show. Report the grid values that bracket the estimate (an outer bound), never a
+        # zero-width interval at the estimate.
+        below, above = g[g < th[index]], g[g > th[index]]
+        return ProfileLikelihood(problem.system.param_names[index], g, rss, thr,
+                                 float(below.max()) if below.size else float(th[index]),
+                                 float(above.min()) if above.size else float(th[index]),
+                                 not below.size, not above.size, level, count[0])
     return ProfileLikelihood(problem.system.param_names[index], g, rss, thr, float(g[inside[0]]),
                              float(g[inside[-1]]), bool(inside[0] == 0), bool(inside[-1] == g.shape[0] - 1),
                              level, count[0])
@@ -232,7 +240,7 @@ def parametric_bootstrap(problem: CalibrationProblem, theta_hat, sigma: float, *
                 for k, tr in enumerate(clean)]
         sub = replace(problem, trajectories_measured=data, theta0=th)
         res = calibrate_least_squares(sub, budget, seed, n_starts=1)
-        if res.theta_hat is not None:
+        if res.theta_hat is not None and res.converged:  # a refit that ran out of budget is not an estimate
             samples.append(res.theta_hat)
     if len(samples) < 3:
         raise DataError("bootstrap produced fewer than 3 successful refits")

@@ -184,8 +184,17 @@ def cv_plus_intervals(
     if Xa.shape[0] != n:
         raise ValueError(f"X has {Xa.shape[0]} rows but y has {n}")
     tested = np.concatenate([np.asarray(te, dtype=int) for _, te in splits]) if len(splits) else np.array([], int)
-    if tested.size != n or np.unique(tested).size != n:
+    if tested.size != n or not np.array_equal(np.sort(tested), np.arange(n)):
         raise ValueError("CV+ needs splits that test every row exactly once (a partition)")
+    if not 0.0 < alpha < 0.5:
+        raise ValueError("CV+ needs 0 < alpha < 0.5: its coverage level 1 - 2*alpha is not positive otherwise")
+    for k, (tr, te) in enumerate(splits):
+        tra = np.asarray(tr, dtype=int)
+        if tra.size and (tra.min() < 0 or tra.max() >= n):
+            raise ValueError(f"fold {k}: a training index is outside 0..{n - 1}")
+        if np.intersect1d(tra, np.asarray(te, dtype=int)).size:
+            raise ValueError(f"fold {k}: a row is in both the training and the test part; CV+ residuals "
+                             "must come from a model that did not see the row")
     k_hi = finite_sample_rank(n, alpha)
     k_lo = math.floor(alpha * (n + 1) + 1e-9)
     method = "jackknife_plus" if len(splits) == n else "cv_plus"

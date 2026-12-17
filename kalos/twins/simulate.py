@@ -89,6 +89,20 @@ class Trajectory:
         }
 
 
+def input_breakpoints(u: InputFn | None, t0: float, t1: float) -> np.ndarray:
+    """Times strictly inside (t0, t1) at which the input `u` jumps.
+
+    An input function declares its jumps in a `breakpoints` attribute (the built-in feed
+    profiles do). A function without it is treated as continuous: a jump it does not
+    declare can be stepped over by the adaptive solver.
+    """
+    raw = getattr(u, "breakpoints", None)
+    if u is None or raw is None:
+        return np.empty(0)
+    pts = np.asarray(tuple(raw), dtype=float).reshape(-1)
+    return np.unique(pts[np.isfinite(pts) & (pts > t0) & (pts < t1)])
+
+
 def simulate(
     system: DynamicSystem, theta, s0, t_eval, u: InputFn | None = None, *,
     method: str = "RK45", rtol: float = 1e-8, atol: float = 1e-10,
@@ -100,7 +114,8 @@ def simulate(
     Uses `scipy.integrate.solve_ivp` (`method` "RK45" or "LSODA"). Raises
     `ParameterError` for invalid `theta` and `IntegrationError` when the solver
     reports failure, returns non-finite states, or a state exceeds `state_limit`
-    in magnitude - a failed integration never returns numbers.
+    in magnitude - a failed integration never returns numbers. Jumps the input
+    declares (see `input_breakpoints`) are integrated across exactly.
     """
     if method not in ("RK45", "LSODA"):
         raise IntegrationError(f"method must be 'RK45' or 'LSODA', got {method!r}")
@@ -118,27 +133,44 @@ def simulate(
         return state_limit - float(np.max(np.abs(s)))
 
     blew_up.terminal = True  # type: ignore[attr-defined]
-    if u is None:
-        def fun(tt: float, s: np.ndarray) -> np.ndarray:
-            return system.rhs(tt, s, 0.0, th)
-    else:
-        def fun(tt: float, s: np.ndarray) -> np.ndarray:
-            return system.rhs(tt, s, float(u(tt)), th)
-    try:
-        sol = solve_ivp(fun, (t[0], t[-1]), s0a, t_eval=t, method=method, rtol=rtol, atol=atol, events=blew_up)  # type: ignore[call-overload]
-    except (ValueError, FloatingPointError, OverflowError) as exc:
-        raise IntegrationError(f"{system.name}: solver raised {type(exc).__name__}: {exc}") from exc
-    if not sol.success or sol.status != 0 or sol.y.shape[1] != t.shape[0]:
-        raise IntegrationError(
-            f"{system.name}: integration failed at theta={th.tolist()} "
-            f"(status {sol.status}: {sol.message}); try method='LSODA' or tighter parameter bounds"
-        )
-    states = sol.y.T
-    if not np.isfinite(states).all():
+    if float(np.max(np.abs(s0a))) >= state_limit:
+        raise IntegrationError(f"{system.name}: the initial state already exceeds the state limit {state_limit:g}")
+    # An adaptive solver can step over a jump in the input (a short feed pulse) without
+    # ever evaluating it. Integrate each stretch between declared jumps separately.
+    edges = np.concatenate([[t[0]], input_breakpoints(u, float(t[0]), float(t[-1])), [t[-1]]])
+    rows: list[np.ndarray] = []
+    s_now, n_rhs = s0a, 0
+    for k in range(len(edges) - 1):
+        a, b = float(edges[k]), float(edges[k + 1])
+        last = k == len(edges) - 2
+        # Inside a stretch the input is the one that holds on [a, b): never the value after the jump at b.
+        b_in = b if last else float(np.nextafter(b, a))
+        seg_t = t[(t >= a) & (t <= b)] if k == 0 else t[(t > a) & (t <= b)]
+        ask = seg_t if seg_t.size and seg_t[-1] == b else np.append(seg_t, b)
+
+        def fun(tt: float, s: np.ndarray, _b: float = b_in) -> np.ndarray:
+            return system.rhs(tt, s, 0.0 if u is None else float(u(min(tt, _b))), th)
+
+        try:
+            sol = solve_ivp(fun, (a, b), s_now, t_eval=ask, method=method, rtol=rtol, atol=atol, events=blew_up)  # type: ignore[call-overload]
+        except (ValueError, FloatingPointError, OverflowError) as exc:
+            raise IntegrationError(f"{system.name}: solver raised {type(exc).__name__}: {exc}") from exc
+        if not sol.success or sol.status != 0 or sol.y.shape[1] != ask.shape[0]:
+            raise IntegrationError(
+                f"{system.name}: integration failed at theta={th.tolist()} "
+                f"(status {sol.status}: {sol.message}); try method='LSODA' or tighter parameter bounds"
+            )
+        n_rhs += int(sol.nfev)
+        rows.append(sol.y.T[: seg_t.size])
+        s_now = sol.y[:, -1]
+    states = np.vstack(rows)
+    if states.shape[0] != t.shape[0] or not np.isfinite(states).all():
         raise IntegrationError(f"{system.name}: non-finite states at theta={th.tolist()}")
+    if float(np.max(np.abs(states))) >= state_limit:
+        raise IntegrationError(f"{system.name}: a state exceeds the state limit {state_limit:g}")
     return Trajectory(
         t=t, observations=system.observe(states, th), kind=kind, states=states, s0=s0a, u=u, label=label,
-        meta={"system": system.name, "method": method, "n_rhs": int(sol.nfev)},
+        meta={"system": system.name, "method": method, "n_rhs": n_rhs},
     )
 
 
@@ -150,6 +182,9 @@ def add_measurement_noise(traj: Trajectory, sigma: float, seed: int) -> Trajecto
     """
     if not np.isfinite(sigma) or sigma < 0:
         raise DataError("sigma must be finite and >= 0")
+    if traj.kind == "measured":
+        raise DataError("refusing to add simulated noise to a 'measured' trajectory: the result would no "
+                        "longer be hardware data; relabel it 'synthetic_reference' first")
     rng = np.random.default_rng(seed)
     y = traj.observations + sigma * rng.standard_normal(traj.observations.shape)
     return replace(traj, observations=y, states=None,

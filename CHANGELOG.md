@@ -4,6 +4,39 @@ Newest first.
 
 ## Unreleased
 
+### Fixed - defects found by an external review of the twin, conformal and campaign code
+
+Each was reproduced before it was changed and has a regression test (`tests/twins/test_twins_review_fixes.py`,
+`tests/reliability/test_reliability_review_fixes.py`, `tests/optimization/test_optimization_review_fixes.py`).
+
+- **A feed pulse could be skipped.** The adaptive solver could step over a jump in the feed and return a
+  volume with no feed in it. `simulate` now integrates separately across every jump an input declares
+  (`breakpoints`; the built-in constant, exponential and sampled feeds declare theirs). A custom feed
+  function without `breakpoints` is treated as continuous.
+- **Held-out scores counted an input as a forecast.** The first sample of a run supplies the initial state;
+  it was also scored in the leave-one-run-out and leave-latest-vessel-out checks, and its always-zero
+  residual was counted as information about the noise. It is now left out of the hit rate, the error and
+  the residual degrees of freedom. `n_points` in both checks is therefore smaller by one per run, and
+  bands are slightly wider.
+- **A fit that ran out of budget was used.** `BioprocessTwin` now refuses to predict from a fit that did
+  not converge, and the parametric bootstrap drops refits that did not converge.
+- **Feed windows were not checked.** A stop time at or before the start, or a non-positive rate cap, is refused.
+- **Extrapolation notes.** Duration is compared as elapsed time (runs need not start at 0 h); the peak
+  feed rate is read on both sides of every declared jump, so a short spike is seen.
+- **State limit.** An initial or returned state at or above the limit is refused, not only a crossing.
+- **Provenance.** `add_measurement_noise` refuses a `measured` trajectory.
+- **Profile likelihood.** When no grid value is inside the threshold the interval is the pair of grid
+  values that bracket the estimate (an outer bound), not a zero-width interval.
+- **Discrepancy verdict.** Residual autocorrelation is taken over every observed channel, and a constant
+  offset in a channel (which has no autocorrelation) is detected from the channel mean.
+- **CV+.** Splits whose training part contains the tested row, out-of-range indices and `alpha >= 0.5` are refused.
+- **Campaign repair pool.** When a strategy returns no finite score the batch is short with a reason;
+  the first pool point is no longer returned.
+
+Reported by the review and not changed here: `Campaign.evaluate()` scores a GP with the default kernel
+and one restart whatever the recommendation strategy used; differential evolution reports `converged`
+when it stops on budget; prediction bands include measurement noise and can go below zero.
+
 ### Added - instrument named on a bioprocess twin run, and a run sheet in the demo
 
 A run or proposed run sent to `POST /api/twin/bioprocess` may name one of six bioreactor instruments

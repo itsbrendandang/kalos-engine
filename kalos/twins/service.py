@@ -56,6 +56,7 @@ from kalos.twins.bioprocess import (
     FeedFn,
     constant_feed,
     exponential_feed,
+    feed_peak,
     run_from_measurements,
     scale_up_check_blocker,
 )
@@ -142,6 +143,7 @@ def sampled_feed(t_h: Sequence[float], rate_l_h: Sequence[float]) -> FeedFn:
         i = int(np.searchsorted(t, x, side="right")) - 1
         return float(r[max(i, 0)])
 
+    feed.breakpoints = tuple(float(x) for x in t)  # type: ignore[attr-defined]
     return feed
 
 
@@ -230,7 +232,7 @@ def _progression(summaries: Sequence[Mapping[str, Any]], candidates: Sequence[Ma
 
 
 def _peak_feed(feed: FeedFn | None, t0: float, t1: float) -> float:
-    return 0.0 if feed is None else max(float(feed(float(x))) for x in np.linspace(t0, t1, 200))
+    return feed_peak(feed, t0, t1)
 
 
 def _build_runs(specs: Sequence[Mapping[str, Any]]) -> tuple[list[Any], list[dict[str, Any]]]:

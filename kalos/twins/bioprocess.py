@@ -50,7 +50,7 @@ import numpy as np
 
 from kalos.twins.calibrate import CalibrationProblem, CalibrationResult, calibrate
 from kalos.twins.identifiability import IdentifiabilityReport, analyze_identifiability
-from kalos.twins.simulate import Trajectory, simulate
+from kalos.twins.simulate import Trajectory, input_breakpoints, simulate
 from kalos.twins.systems import (
     DataError,
     DynamicSystem,
@@ -130,12 +130,34 @@ class FedBatchBioreactor(DynamicSystem):
         return checks
 
 
+def _check_window(start: float, stop: float) -> None:
+    if not np.isfinite(start) or np.isnan(stop) or stop <= start:
+        raise DataError(f"feed stop ({stop:g} h) must be after feed start ({start:g} h), and start must be finite")
+
+
+def _with_breakpoints(fn: FeedFn, points: Sequence[float]) -> FeedFn:
+    """Declare where a feed profile jumps, so the integrator does not step over it."""
+    fn.breakpoints = tuple(float(p) for p in points if np.isfinite(p))  # type: ignore[attr-defined]
+    return fn
+
+
+def feed_peak(feed: FeedFn | None, t0: float, t1: float) -> float:
+    """Largest feed rate on [t0, t1]: 200 even samples plus both sides of every declared jump."""
+    if feed is None:
+        return 0.0
+    pts = [float(x) for x in np.linspace(t0, t1, 200)]
+    for bp in input_breakpoints(feed, t0, t1):
+        pts += [float(bp), float(np.nextafter(bp, t0))]
+    return max(float(feed(x)) for x in pts)
+
+
 def constant_feed(rate: float, *, start: float = 0.0, stop: float = float("inf")) -> FeedFn:
     """Feed rate `rate` [L/h] for `start <= t < stop`, 0 otherwise."""
     if not np.isfinite(rate) or rate < 0:
         raise DataError("feed rate must be finite and >= 0")
     r, a, b = float(rate), float(start), float(stop)
-    return lambda t: r if a <= t < b else 0.0
+    _check_window(a, b)
+    return _with_breakpoints(lambda t: r if a <= t < b else 0.0, (a, b))
 
 
 def exponential_feed(f0: float, growth: float, *, start: float = 0.0, stop: float = float("inf"),
@@ -144,7 +166,12 @@ def exponential_feed(f0: float, growth: float, *, start: float = 0.0, stop: floa
     if not (np.isfinite(f0) and np.isfinite(growth)) or f0 < 0:
         raise DataError("exponential feed needs finite f0 >= 0 and finite growth")
     a, b = float(start), float(stop)
-    return lambda t: min(float(f0) * float(np.exp(float(growth) * (t - a))), max_rate) if a <= t < b else 0.0
+    _check_window(a, b)
+    if np.isnan(max_rate) or max_rate <= 0:
+        raise DataError("the feed rate cap (max_rate) must be > 0; leave it out for no cap")
+    cap = float(max_rate)
+    return _with_breakpoints(
+        lambda t: min(float(f0) * float(np.exp(float(growth) * (t - a))), cap) if a <= t < b else 0.0, (a, b))
 
 
 def run_from_measurements(t, biomass, substrate, product, *, v0: float, kind: str,
@@ -178,6 +205,14 @@ def run_from_measurements(t, biomass, substrate, product, *, v0: float, kind: st
     y = np.column_stack([arrs["biomass"], arrs["substrate"], arrs["product"]])
     return Trajectory(t=tt, observations=y, kind=kind, s0=np.append(y[0], float(v0)), u=feed, label=label,
                       meta={"system": FedBatchBioreactor.name, "v0": float(v0), "vessel": vessel})
+
+
+def _n_given_rows(run: Trajectory) -> int:
+    """1 when the run's first sample was handed to the model as its initial state, else 0.
+
+    That row is an input, not a forecast: it is left out of every held-out score.
+    """
+    return int(run.s0 is not None and np.array_equal(run.s0[:3], run.observations[0]))
 
 
 @dataclass
@@ -327,6 +362,10 @@ class BioprocessTwin:
         if res.theta_hat is None or not np.isfinite(res.loss):
             return res, None, None, (f"the fit did not produce parameters ({res.message})",
                                      "check units and the parameter bounds, or raise the budget")
+        if not res.converged:
+            # the best point seen so far is not an estimate: no interval or prediction is built on it
+            return res, None, None, (f"the fit did not converge within {budget} model evaluations "
+                                     f"({res.message})", "raise the budget")
         try:
             rep = analyze_identifiability(problem, res.theta_hat, level=self.level)
         except (IntegrationError, ParameterError) as exc:
@@ -402,15 +441,13 @@ class BioprocessTwin:
             pad = 0.1 * max(hi - lo, 1e-9 + 0.05 * abs(hi))
             if not lo - pad <= s0[j] <= hi + pad:
                 notes.append(f"initial {nm} = {s0[j]:.4g} is outside the fitted runs' range [{lo:.4g}, {hi:.4g}]")
-        t_max = max(float(r.t[-1]) for r in runs)
-        if t_eval[-1] > 1.1 * t_max:
-            notes.append(f"duration {t_eval[-1]:.4g} h exceeds the longest fitted run ({t_max:.4g} h)")
-
-        def peak(u: FeedFn | None, t: np.ndarray) -> float:
-            return 0.0 if u is None else max(float(u(float(x))) for x in np.linspace(t[0], t[-1], 200))
-
-        f_new = peak(feed, t_eval)
-        f_seen = max(peak(r.u, r.t) for r in runs)
+        # elapsed time, not the clock reading at the end: runs need not start at t = 0
+        t_max = max(float(r.t[-1] - r.t[0]) for r in runs)
+        dur = float(t_eval[-1] - t_eval[0])
+        if dur > 1.1 * t_max:
+            notes.append(f"duration {dur:.4g} h exceeds the longest fitted run ({t_max:.4g} h)")
+        f_new = feed_peak(feed, float(t_eval[0]), float(t_eval[-1]))
+        f_seen = max(feed_peak(r.u, float(r.t[0]), float(r.t[-1])) for r in runs)
         if f_new > 1.1 * f_seen + 1e-12:
             notes.append(f"peak feed rate {f_new:.4g} L/h exceeds the fitted runs' peak ({f_seen:.4g} L/h)")
         return notes
@@ -555,11 +592,12 @@ class BioprocessTwin:
             assert pred.median is not None and pred.lower is not None and pred.upper is not None
             central = simulate(self.system, res.theta_hat, held.s0, held.t, held.u, kind="predicted",
                                method="LSODA", rtol=1e-7, atol=1e-9).observations
-            err = central - held.observations
-            inside = (held.observations >= pred.lower) & (held.observations <= pred.upper)
+            k0 = _n_given_rows(held)
+            err = (central - held.observations)[k0:]
+            inside = ((held.observations >= pred.lower) & (held.observations <= pred.upper))[k0:]
             sq += (err**2).sum(axis=0)
             hits += inside.sum(axis=0)
-            n_pts += len(held.t)
+            n_pts += len(held.t) - k0
             final_err.append(float(abs(err[-1, 2])))
             row.update(status="predicted", band_hit_rate=float(inside.mean()),
                        final_product_predicted=float(central[-1, 2]),
@@ -623,9 +661,10 @@ class BioprocessTwin:
             assert pred.lower is not None and pred.upper is not None
             central = simulate(self.system, res.theta_hat, held.s0, held.t, held.u, kind="predicted",
                                method="LSODA", rtol=1e-7, atol=1e-9).observations
-            inside = (held.observations >= pred.lower) & (held.observations <= pred.upper)
+            k0 = _n_given_rows(held)
+            inside = ((held.observations >= pred.lower) & (held.observations <= pred.upper))[k0:]
             hits += inside.sum(axis=0)
-            n_pts += len(held.t)
+            n_pts += len(held.t) - k0
             row.update(status="predicted", band_hit_rate=float(inside.mean()),
                        final_product_predicted=float(central[-1, 2]),
                        final_product_observed=float(held.observations[-1, 2]),

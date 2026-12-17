@@ -390,6 +390,10 @@ class Campaign:
                     unrankable = True
                     break
                 scores = np.where(np.isfinite(scores), scores, -np.inf)
+                if not np.isfinite(scores).any():
+                    # no finite score: argmax would return the first pool point, an arbitrary pick
+                    unrankable = True
+                    break
                 k = int(np.argmax(scores))
                 accepted = np.vstack([accepted, pool[k:k + 1]])
                 pool = pool[space.distinct_from(pool, pool[k:k + 1])]

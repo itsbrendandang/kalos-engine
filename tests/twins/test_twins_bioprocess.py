@@ -136,6 +136,6 @@ def test_unfitted_twin_and_bad_inputs():
 @pytest.mark.slow
 def test_leave_one_run_out_reports_measured_hit_rate(twin: BioprocessTwin):
     val = twin.validate(budget=200)
-    assert val.status == "measured" and val.n_runs == 3 and val.n_points == 3 * len(T)
+    assert val.status == "measured" and val.n_runs == 3 and val.n_points == 3 * (len(T) - 1)
     assert 0.0 <= val.band_hit_rate <= 1.0 and set(val.nrmse_by_channel) == {"X", "S", "P"}
     assert len(val.per_run) == 3 and val.data_kinds == ["synthetic_reference"]
