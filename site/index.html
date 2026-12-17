@@ -39,7 +39,7 @@
 
   <aside class="side" aria-label="Context">
     <div class="bar"><span class="section" id="sideTitle"></span></div>
-    <div class="pad" style="padding-bottom:4px"><input type="search" id="filter" placeholder="Filter" aria-label="Filter the list"></div>
+    <div class="pad pad-filter"><input type="search" id="filter" placeholder="Filter" aria-label="Filter the list"></div>
     <div class="scroll"><ul class="list" id="sideList"></ul></div>
     <div class="resize x" data-resize="side" role="separator" aria-orientation="vertical"></div>
   </aside>
@@ -50,7 +50,7 @@
       <div class="crumb"><h1 class="view-title" id="title"></h1><span class="muted" id="subtitle"></span></div>
       <span class="live hide-s" id="live" aria-live="polite"></span>
       <span class="status neutral hide-s" id="synth" title="All data on this page is synthetic: generated in the browser, or simulated and precomputed by the Python engine.">Synthetic data</span>
-      <span id="actions" style="display:flex;gap:8px"></span>
+      <span class="actions" id="actions"></span>
       <button class="icon-btn" data-act="insp" title="Toggle inspector (])" aria-label="Toggle inspector"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg></button>
     </header>
     <section class="work" id="work" aria-label="Workspace"></section>
@@ -71,7 +71,7 @@
   <div class="scrim" data-act="closeDrawers"></div>
 </div>
 
-<div class="palette" id="palette" hidden role="dialog" aria-label="Command palette">
+<div class="palette" id="palette" hidden role="dialog" aria-modal="true" aria-label="Command palette">
   <div><input type="text" id="paletteInput" placeholder="Type a command" aria-label="Command"><ul id="paletteList" role="listbox"></ul></div>
 </div>
 <noscript>This demo needs JavaScript. The engine itself is Python: https://github.com/itsbrendandang/kalos-engine</noscript>

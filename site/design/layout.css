@@ -12,6 +12,7 @@ html, body { height: 100%; margin: 0; }
 .header .crumb { display: flex; align-items: baseline; gap: var(--space-2); min-width: 0; flex: 1; white-space: nowrap; overflow: hidden; }
 .header .crumb .muted { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .header .view-title { flex: none; min-width: max-content; }
+.header .actions { display: flex; gap: var(--space-2); }
 .work { min-height: 0; position: relative; padding: var(--space-3) var(--space-4) var(--space-2); }
 .bottom { border-top: 1px solid var(--edge); background: var(--surface); height: var(--bottom-h, 220px); display: flex; flex-direction: column; min-height: 0; position: relative; }
 .app[data-bottom="off"] .bottom { height: 32px; } .app[data-bottom="off"] .bottom .scroll { display: none; }
@@ -19,6 +20,7 @@ html, body { height: 100%; margin: 0; }
 .bar .grow { flex: 1; }
 .scroll { overflow: auto; min-height: 0; flex: 1; }
 .pad { padding: var(--space-3) var(--space-4); }
+.pad-filter { padding-bottom: var(--space-1); }
 .resize { position: absolute; z-index: 2; }
 .resize.x { top: 0; bottom: 0; width: 7px; cursor: col-resize; } .resize.y { left: 0; right: 0; height: 7px; top: -4px; cursor: row-resize; }
 .side .resize.x { right: -4px; } .insp .resize.x { left: -4px; }

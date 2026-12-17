@@ -13,6 +13,7 @@
 .link:hover { color: var(--text); }
 kbd { font: 11px/16px var(--font-mono); color: var(--text-muted); border: 1px solid var(--edge); border-radius: var(--radius-small); padding: 0 4px; }
 input[type="search"], input[type="text"], select { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--edge-strong); border-radius: var(--radius-control); height: 30px; padding: 0 var(--space-2); width: 100%; }
+select.auto { width: auto; }
 input[type="range"] { width: 100%; accent-color: var(--ink); margin: 0; }
 .field { display: grid; grid-template-columns: 1fr auto; gap: 2px var(--space-2); align-items: baseline; margin-bottom: var(--space-3); }
 .field input[type="range"], .field select { grid-column: 1 / -1; }

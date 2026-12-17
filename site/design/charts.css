@@ -3,8 +3,8 @@
 .chart svg { display: block; width: 100%; flex: 1; min-height: 0; overflow: visible; }
 .chart .axis { stroke: var(--edge-strong); stroke-width: 1; fill: none; shape-rendering: crispEdges; }
 .chart .grid { stroke: var(--line); stroke-width: 1; shape-rendering: crispEdges; }
-.chart text { font: 11px var(--font-mono); fill: var(--text-muted); }
-.chart text.lab { font: 500 11px var(--font-sans); }
+.chart text { font: var(--chart-label-size) var(--font-mono); fill: var(--text-muted); }
+.chart text.lab { font: 500 var(--chart-label-size) var(--font-sans); }
 .chart text.title { font: 500 12px var(--font-sans); fill: var(--text); }
 .chart .model { stroke: var(--series-model); stroke-width: 1.5; fill: none; }
 .chart .band { fill: var(--series-band); stroke: none; }

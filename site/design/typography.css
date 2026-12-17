@@ -14,5 +14,6 @@ h1, h2, h3, p { margin: 0; }
 .section { font: 500 12px/16px var(--font-sans); color: var(--text-muted); }
 .muted { color: var(--text-muted); }
 .num, .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 12px; }
+.break { word-break: break-all; }
 a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
 a:hover { color: var(--text); }
