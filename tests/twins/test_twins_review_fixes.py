@@ -107,3 +107,44 @@ def test_an_offset_in_one_channel_is_structured_discrepancy():
     shifted = replace(ref, observations=obs)  # the initial state stays the true one
     out = discrepancy_summary(sys_, THETA, [shifted], noise_sigma=0.01)
     assert out["verdict"] == "structured discrepancy"
+
+
+def _body():
+    from test_twins_vessels import _body as body
+    return body()
+
+
+def test_route_refuses_unit_errors_booleans_and_flat_channels():
+    import copy
+
+    from fastapi.testclient import TestClient
+
+    from kalos.api.app import app
+    client = TestClient(app, raise_server_exceptions=False)
+    base = _body()
+
+    def post(change):
+        b = copy.deepcopy(base)
+        change(b)
+        return client.post("/api/twin/bioprocess", json=b)
+
+    def flat(b):
+        n = len(b["runs"][0]["t_h"])
+        for r in b["runs"]:
+            r["product_g_l"] = [0.0] * n
+        b["runs"][0]["product_g_l"][-1] = 1e-155
+
+    def huge(b):
+        b["runs"][0]["biomass_g_l"][0] = 1e308
+
+    def boolean(b):
+        b["s_feed_g_l"] = True
+
+    for change in (huge, boolean):
+        r = post(change)
+        assert r.status_code == 422, (change.__name__, r.status_code, r.text[:200])
+        assert set(r.json()) >= {"error", "code"}
+    r = post(flat)  # was a 500 with a traceback
+    assert r.status_code in (200, 422), r.text[:200]
+    if r.status_code == 200:
+        assert all(p["status"] == "not_judged" for p in r.json()["predictions"])

@@ -1,4 +1,5 @@
-.tabs { display: flex; gap: var(--space-4); padding: 0 var(--space-4); height: var(--header-h); align-items: stretch; border-bottom: 1px solid var(--edge); flex: none; }
+.tabs { display: flex; gap: var(--space-4); padding: 0 var(--space-4); height: var(--header-h); align-items: stretch; border-bottom: 1px solid var(--edge); flex: none; overflow-x: auto; scrollbar-width: none; }
+.tabs button { flex: none; }
 .tabs button { border: 0; background: none; font: 500 13px/18px var(--font-sans); color: var(--text-muted); padding: 0; cursor: pointer; border-bottom: 2px solid transparent; margin-bottom: -1px; }
 .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--ink); }
 .tabs .grow { flex: 1; }

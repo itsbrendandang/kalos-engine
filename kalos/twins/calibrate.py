@@ -95,7 +95,9 @@ class CalibrationProblem:
         y_all = np.vstack([tr.observations for tr in self.trajectories_measured])
         if self.loss == "nrmse":
             sd = y_all.std(axis=0)
-            if (sd <= 0).any():
+            # a spread at rounding level would scale residuals to overflow, not to order one
+            floor = 1e-9 * np.maximum(np.abs(y_all).max(axis=0), 1e-300)
+            if (sd <= floor).any():
                 raise DataError("nrmse needs non-constant observations in every channel; use loss='rmse'")
             self.scale = sd
         else:

@@ -54,8 +54,13 @@ run once on 2026-12-16; small samples, so read these as indications):**
   significantly different from either. The earlier finding "BayBE is better in batch mode" holds
   for the served strategy and no longer for `turbo_matern`.
 - **Constrained (constrained_branin):** `kalos_turbo_matern` has the lowest median regret (0.014;
-  BayBE 1.23, `kalos_baseline` 3.27) and is significantly better than BayBE on paired final
-  regret (8 of 10 seeds, p = 0.037), but not significantly better than `kalos_baseline`
+  BayBE 1.23, `kalos_baseline` 3.27) and is ahead of BayBE on paired final
+  regret (8 of 10 seeds, p = 0.037). **This is not a like-for-like comparison and is not a
+  claim that Kalos beats BayBE:** the problem has a failure region, and the runner told only
+  the `kalos.optimization` and Optuna methods which points failed. The BayBE, BoTorch reference
+  and `kalos_baseline` adapters have no failure hook, so they were not told and can propose
+  the same failing point again (BayBE's failed evaluations per seed, of 20: 9 to 17). The
+  comparison has not been rerun with BayBE informed of failures. `kalos_turbo_matern` is also not significantly better than `kalos_baseline`
   (8 of 10, p = 0.13), and its mean regret (2.19 +/- 3.63) shows that some seeds still end far
   from the optimum. `kalos_matern` is significantly better than `kalos_baseline` (9 of 10,
   p = 0.02). With one problem there is no multiple-comparison correction to apply, and a single

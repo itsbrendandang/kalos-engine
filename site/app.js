@@ -348,7 +348,7 @@ const BIO = (() => {
     subtitle: () => data ? `${cur().label} · fed-batch model fitted to ${rep().runs.length} runs · output of the Python engine` : failed ? "data not loaded" : "loading",
     list: () => !data ? [] : [{ head: "Fitted runs" }, ...data.datasets.map((d, i) => ({ id: "d:" + i, label: d.label, meta: `${d.report.runs.length} runs`, cur: i === ds })),
       { head: "Proposed runs" }, ...preds().map(p => ({ id: "r:" + p.label, label: p.label, meta: `${p.final.P.central.toFixed(1)} g/L`, cur: p === sel() }))],
-    pick: id => { stop(); if (id.startsWith("d:")) { ds = +id.slice(2); run = null; } else run = id.slice(2); },
+    pick: id => { stop(); ti = 0; if (id.startsWith("d:")) { ds = +id.slice(2); run = null; } else run = id.slice(2); },
     get actions() { if (innerWidth < 760) return `<select id="bioCh" aria-label="Quantity" style="width:auto">${Object.entries(CH).map(([k, v]) => `<option value="${k}" ${k === ch ? "selected" : ""}>${v[0]}</option>`).join("")}</select>`;
       return Object.entries(CH).map(([k, v]) => `<button class="btn" data-act="bioCh" data-ch="${k}" aria-pressed="${k === ch}">${v[0]}</button>`).join(""); },
     setCh: k => { ch = k; } };

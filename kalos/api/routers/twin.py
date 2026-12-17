@@ -53,7 +53,7 @@ log = logging.getLogger("kalos.portal")
 
 router = APIRouter()
 
-_Num = Annotated[float, AllowInfNan(False)]
+_Num = Annotated[float, _Strict(), AllowInfNan(False)]
 _Label = Annotated[str, _Strict(), StringConstraints(min_length=1, max_length=80)]
 _Series = Annotated[list[_Num], Field(min_length=MIN_POINTS_PER_RUN, max_length=MAX_POINTS_PER_RUN)]
 # Must equal kalos.twins.vessels.VESSEL_KEYS (tests/twins/test_twins_vessels.py checks it).

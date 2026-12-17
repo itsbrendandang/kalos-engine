@@ -33,7 +33,23 @@ Each was reproduced before it was changed and has a regression test (`tests/twin
 - **Campaign repair pool.** When a strategy returns no finite score the batch is short with a reason;
   the first pool point is no longer returned.
 
-Reported by the review and not changed here: `Campaign.evaluate()` scores a GP with the default kernel
+- **Twin route input.** Numbers must be JSON numbers (a boolean or a numeric string is refused, as on the
+  neighbouring routes); any value above 1e9, and a run spanning more than 2000 h, is refused as a unit
+  error (these stalled the solver for 20 s or more); a channel whose spread is at rounding level gives an
+  explained refusal where it gave a 500; an exponential feed with a zero start rate no longer yields NaN.
+- **Docs.** The constrained-benchmark result is no longer worded as a win over BayBE: only the Kalos and
+  Optuna methods were told which points failed, and it has not been rerun on equal terms. The README says
+  "not significantly different" where it said "statistically tied". `implementation_status.md` says the
+  twin is served.
+- **Demo.** Switching data set resets the time slider (it could index past a shorter run); the inspector
+  tabs scroll at phone width where the sixth was cut off. `site/bioprocess-twin.json` is regenerated.
+- **Tests.** The leave-one-run-out test asserts a floor on the hit rate; it used to assert only 0 to 1.
+
+Reported by the review and not changed here: a worst-case valid twin request (8 runs of 60 points, both
+checks on) takes more than 90 s on a synchronous route; the BayBE adapter has no failure hook; the
+opt-in-flag contract test does not cover `KALOS_GP_KERNEL` or `KALOS_CONFORMAL_STRICT_SMALL_N`; the demo
+loses keyboard focus on re-render and its feed indicator ignores stop times and non-constant feeds; the
+leave-latest-vessel-out test fixture scores 0.54, so no floor is asserted there; `Campaign.evaluate()` scores a GP with the default kernel
 and one restart whatever the recommendation strategy used; differential evolution reports `converged`
 when it stops on budget; prediction bands include measurement noise and can go below zero.
 

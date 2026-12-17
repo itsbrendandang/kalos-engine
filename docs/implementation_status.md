@@ -29,7 +29,7 @@ Nothing here is marked `done` on the strength of a plan.
 | 6 | Docs, examples, README, CHANGELOG | done | Jupyter notebooks not written |
 | 6 | CI | partial | `.github/workflows/benchmarks.yml` (manual, weekly) and `pages.yml` added; the benchmark workflow has not been run on GitHub. The existing CI workflow was not changed |
 | 6 | Demo site on GitHub Pages | done | https://itsbrendandang.github.io/kalos-engine/ ; Bioprocess twin workspace shows precomputed engine output for three synthetic requests (`scripts/export_site_twin.py`) with a 3-D vessel schematic; independently reviewed, blockers fixed (`docs/design-review/site/`) |
-| - | Wiring into served paths | not started | None of the new packages is used by the API, so no settings flag or `trust_golden` scoreboard exists for them |
+| - | Wiring into served paths | partial | `kalos.twins` is served by the stateless `POST /api/twin/bioprocess` (no persistence, no settings flag, no `trust_golden` scoreboard). `kalos.optimization`, `kalos.surrogates`, `kalos.reliability` and the benchmark suite are not used by the API |
 
 Known deviations from the requested deliverables: `docs/architecture.md` is the existing
 `docs/ARCHITECTURE.md` with a 2.0 section appended (same file on a case-insensitive filesystem,

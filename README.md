@@ -94,7 +94,7 @@ See [`docs/python_api.md`](docs/python_api.md) for the exact signatures and
   seeds it was significantly better on 5 problems and worse on none.
 - The new default of the Python API (`strategy="auto"`, a trust region with a Matern kernel) is
   significantly better than the served strategy on 5 of 10 problems and worse on none, and is
-  statistically tied with BayBE on 9 problems and worse on 1. It is opt-in: the served API still
+  not significantly different from BayBE on 9 problems (no equivalence test was run) and significantly worse on 1. It is opt-in: the served API still
   uses the previous kernel.
 - The Kalos served strategy matched a plain BoTorch loop on all 10 problems and beat Optuna TPE on
   6 and random, Sobol and LHS on all 10.

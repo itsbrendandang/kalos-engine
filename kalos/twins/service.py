@@ -86,6 +86,7 @@ MIN_POINTS_PER_RUN = 3
 MAX_POINTS_PER_RUN = 60
 MAX_CANDIDATES = 6
 MAX_DURATION_H = 2000.0
+MAX_MAGNITUDE = 1e9  # any number larger than this in g/L, L, L/h or h is a unit error, and stalls the solver
 PREDICTION_POINTS = 49  # time points of a predicted trajectory, evenly spaced over the duration
 RUN_KINDS = ("measured", "synthetic_reference")
 LEVEL = 0.9
@@ -125,6 +126,8 @@ def _num(spec: Mapping[str, Any], key: str, where: str, *, default: float | None
         return default
     if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not math.isfinite(float(raw)):
         raise DataError(f"{where}: '{key}' must be a finite number")
+    if abs(float(raw)) > MAX_MAGNITUDE:
+        raise DataError(f"{where}: '{key}' is larger than {MAX_MAGNITUDE:g}; check the units")
     return float(raw)
 
 
@@ -136,6 +139,8 @@ def sampled_feed(t_h: Sequence[float], rate_l_h: Sequence[float]) -> FeedFn:
         raise DataError("a sampled feed needs one rate per time point")
     if not (np.isfinite(t).all() and np.isfinite(r).all()) or (r < 0).any():
         raise DataError("a sampled feed needs finite times and finite rates >= 0")
+    if (r > MAX_MAGNITUDE).any():
+        raise DataError(f"a sampled feed rate is larger than {MAX_MAGNITUDE:g} L/h; check the units")
     if (np.diff(t) <= 0).any():
         raise DataError("sampled feed times must be strictly increasing")
 
@@ -261,6 +266,10 @@ def _build_runs(specs: Sequence[Mapping[str, Any]]) -> tuple[list[Any], list[dic
             raise DataError(str(exc) if str(exc).startswith(where) else f"{where}: {exc}") from None
         if (run.observations < 0).any():
             raise DataError(f"{where}: concentrations must be >= 0")
+        if float(run.observations.max()) > MAX_MAGNITUDE:
+            raise DataError(f"{where}: a concentration is larger than {MAX_MAGNITUDE:g} g/L; check the units")
+        if not float(tt[-1] - tt[0]) <= MAX_DURATION_H:
+            raise DataError(f"{where}: the run spans more than {MAX_DURATION_H:g} h")
         runs.append(run)
         summaries.append({"label": label, "kind": kind, "n_points": int(tt.shape[0]),
                           "duration_h": float(tt[-1] - tt[0]), "v0_l": float(run.meta["v0"]),

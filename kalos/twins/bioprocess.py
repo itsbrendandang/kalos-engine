@@ -170,8 +170,15 @@ def exponential_feed(f0: float, growth: float, *, start: float = 0.0, stop: floa
     if np.isnan(max_rate) or max_rate <= 0:
         raise DataError("the feed rate cap (max_rate) must be > 0; leave it out for no cap")
     cap = float(max_rate)
-    return _with_breakpoints(
-        lambda t: min(float(f0) * float(np.exp(float(growth) * (t - a))), cap) if a <= t < b else 0.0, (a, b))
+    f, g = float(f0), float(growth)
+
+    def feed(t: float) -> float:
+        if f == 0.0 or not a <= t < b:
+            return 0.0
+        # exp is capped below overflow: 0 * inf and inf rates never reach the integrator
+        return min(f * float(np.exp(min(g * (t - a), 700.0))), cap)
+
+    return _with_breakpoints(feed, (a, b))
 
 
 def run_from_measurements(t, biomass, substrate, product, *, v0: float, kind: str,
@@ -358,7 +365,12 @@ class BioprocessTwin:
                                          rtol=1e-7, atol=1e-9)
         except DataError as exc:
             return None, None, None, (str(exc), "check the run data (every channel must vary and be finite)")
-        res = calibrate(problem, budget, self.seed, method="least_squares")
+        try:
+            res = calibrate(problem, budget, self.seed, method="least_squares")
+        except (ValueError, FloatingPointError, OverflowError) as exc:
+            # e.g. a channel whose spread is at rounding level: the scaled residuals overflow
+            return None, None, None, (f"the fit failed numerically ({type(exc).__name__}: {exc})",
+                                      "check the run data: every channel must vary by a measurable amount")
         if res.theta_hat is None or not np.isfinite(res.loss):
             return res, None, None, (f"the fit did not produce parameters ({res.message})",
                                      "check units and the parameter bounds, or raise the budget")
