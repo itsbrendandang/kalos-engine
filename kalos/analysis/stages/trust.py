@@ -604,6 +604,7 @@ def evaluate_trust(
         "judged": floor_check["judged"],
         "verdict": floor_check["verdict"],
         "not_judged_reason": floor_check["not_judged_reason"],
+        "not_judged_fix": floor_check["not_judged_fix"],
         "producer_spearman": (
             None if prod["spearman"] != prod["spearman"] else round(float(prod["spearman"]), 3)
         ),

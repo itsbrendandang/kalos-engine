@@ -37,7 +37,7 @@ is the only exception: it may import every layer below it. Nothing imports
 | analysis | one analysis of one sheet, no HTTP and no SQL | `kalos/analysis/` (`run.py`, `stages/`, `parts/`, `pipeline.py`, `setup_settings.py`, ...) | `portal/analysis.py`, `portal/analysis_parts/`, ... |
 | campaigns | campaign rules: start, record, correct, fold, reanalyze, stages and gates, clones, history | `kalos/campaigns/` (`campaign.py`, `stages.py`, `clone_registry.py`, `records/`, ...) | `portal/campaign*.py`, `stages.py`, `clone_registry.py`, ... |
 | jobs | background job queue, runner, reanalysis job | `kalos/jobs/` (`queue.py`, `runner.py`, `reanalyze.py`) | `portal/{jobs,job_runner,reanalyze_job}.py`; `portal/job_worker.py` stays real |
-| assist (optional) | the grounded assistant, SOP drafts, retrieval, shared `embeddings.sqlite` cache | `packages/kalos-assist/kalos_assist/` | mounted via `kalos/api/optional_assist.py` |
+| assist (optional) | the grounded assistant, SOP drafts, retrieval, shared `embeddings.sqlite` cache | `packages/kalos-assist/kalos_assist/` (its FastAPI routers, `kalos_assist/routers/`, are in the `api` layer) | mounted via `kalos/api/optional_assist.py` |
 | api | app factory, middleware, error envelope, routers, auth, response schemas | `kalos/api/` (`app.py`, `routers/`, `auth.py`, `jwt_auth.py`, `route_scopes.py`) | `portal/{app,auth*,*_api,*_routes}.py` |
 | bench | benchmarks, planted-fault suite | `kalos/bench/` | — |
 | kit | torch-free public facade | `kalos/kit/` | — |
@@ -64,7 +64,8 @@ is the only exception: it may import every layer below it. Nothing imports
 |---|---|
 | `test_openapi_drift.py` (`docs/openapi.json`) | a route, parameter or schema changed without regenerating the file |
 | `test_route_inventory.py` (`docs/routes.json`) | a route changed, disagrees with `docs/route-scopes.json`, or lives outside a router module |
-| `test_import_layers.py` (`scripts/import_layers.py`) | **enforced (`ENFORCE = True`)**: a module is unplaced, or an import breaks the layer rules above |
+| `test_import_layers.py` (`scripts/import_layers.py`) | **enforced (`ENFORCE = True`)**: a module under `kalos/` or `packages/kalos-assist/kalos_assist/` is unplaced, or an import breaks the layer rules above; or a file imports an `_`-prefixed name from another package (`kalos.<sub>` or `kalos_assist`) that is not in `PRIVATE_IMPORT_BASELINE`, or a listed one is gone. `importlib.import_module` calls are not read. |
+| `test_refusals_carry_a_fix.py` | a refused or not-judged reason built in `kalos/analysis` (the model verdict's `reasons`, `reliability.not_judged_fix`, strain, setup and operating-range refusals) has no fix, or a count-based fix does not say how many more runs or groups |
 | `test_module_aliases.py` (`kalos/_moved.py`) | a moved module's old path is not the very same module object |
 | golden oracle (`scripts/golden.py`, `scripts/trust_golden.py`) | any analysis output differs from the golden baseline |
 

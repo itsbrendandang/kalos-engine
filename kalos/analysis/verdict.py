@@ -97,6 +97,73 @@ def _num(x: Any) -> float | None:
     return float(x) if x == x and abs(float(x)) != float("inf") else None
 
 
+# What to do next, one plain sentence per reason code, built from the same numbers
+# the reason states (tests/contract/test_refusals_carry_a_fix.py). A "group" is the
+# unit the held-out check leaves out together: repeats of one recipe, and runs that
+# share a batch, plate or round, count once (kalos/analysis/parts/cv_grouping.py).
+_DIFFERENT = (
+    "whose settings differ from every recipe already in the sheet (repeats of a recipe, "
+    "or more runs in the same batch, plate or round, do not add a group)"
+)
+
+
+def _fix_more_groups(n_groups: int, need_total: int) -> str:
+    more = max(1, need_total - n_groups)
+    return (
+        f"Run {more} more recipe{'' if more == 1 else 's'} {_DIFFERENT}, to reach "
+        f"{need_total} groups of runs, then upload the sheet again."
+    )
+
+
+def _fix_refused_groups(n_groups: int) -> str:
+    """Refused for groups: fewer than MIN_GROUPS_TO_PROPOSE, or (rarely) enough groups
+    but the group bootstrap still formed no interval."""
+    if n_groups < MIN_GROUPS_TO_PROPOSE:
+        return _fix_more_groups(n_groups, MIN_GROUPS_TO_PROPOSE)
+    if n_groups < MIN_GROUPS_FOR_RELIABLE:
+        return _fix_more_groups(n_groups, MIN_GROUPS_FOR_RELIABLE)
+    return (
+        f"Kalos could not put an interval on the score from these {n_groups} groups of runs: check "
+        "that the target varies within more than one group, run more recipes "
+        f"{_DIFFERENT}, then upload the sheet again."
+    )
+
+
+def _fix_more_runs(n_runs: int, need_total: int, purpose: str) -> str:
+    more = max(1, need_total - n_runs)
+    return (
+        f"Add {more} more measured run{'' if more == 1 else 's'} to reach {need_total}, {purpose}; "
+        "until then run the suggestions as exploration."
+    )
+
+
+def _fix_no_score(n_groups: int) -> str:
+    return (
+        f"Check that the target column holds a measured, varying result across the {n_groups} "
+        "groups of runs (no blank, constant or copied values); if it does, add runs of "
+        "different recipes and upload the sheet again."
+    )
+
+
+def _fix_ordering(state: str, n_groups: int, rho: float | None, floor: float) -> str:
+    if state == "unsure":
+        return (
+            f"The ordering may be real but {n_groups} groups of runs leave too much doubt: run "
+            f"recipes {_DIFFERENT} to narrow it, then upload the sheet again."
+        )
+    if state == "weak" and rho is not None:
+        return (
+            f"The held-out ordering score is {rho:.2f}, below the {floor:g} Kalos needs: check that "
+            "the sheet holds the settings that changed between runs, then run recipes spread "
+            "across their ranges and upload the sheet again."
+        )
+    return (
+        "Check that the target is the result you care about and that the sheet holds the "
+        "settings that changed between runs; then run recipes spread across their ranges "
+        "and upload the sheet again."
+    )
+
+
 def range_width(calibration: Mapping[str, Any] | None) -> dict[str, str]:
     """`{state, code, plain}` for the likely range: ok, too_narrow, too_wide or unchecked."""
     cal = calibration or {}
@@ -158,31 +225,39 @@ def model_verdict(
     if rho is None or n_groups < MIN_GROUPS_TO_PROPOSE or lo is None or hi is None:
         state, code = "refused", "insufficient"
         if rho is None and n_groups >= MIN_GROUPS_TO_PROPOSE:
-            reasons.append({"code": "cv_ci_unavailable", "plain": ordering["plain"]})
+            reasons.append({"code": "cv_ci_unavailable", "plain": ordering["plain"],
+                            "fix": _fix_no_score(n_groups)})
         else:
             reasons.append({"code": "too_few_groups",
                             "plain": f"The sheet has {n_groups} group"
                                      f"{'' if n_groups == 1 else 's'} of runs; Kalos needs at least "
-                                     f"{MIN_GROUPS_TO_PROPOSE} to check the model."})
+                                     f"{MIN_GROUPS_TO_PROPOSE} to check the model.",
+                            "fix": _fix_refused_groups(n_groups)})
     elif hi <= 0:
         state, code = "refused", "no_ordering"
-        reasons.append({"code": "surrogate_spearman", "plain": ordering["plain"]})
+        reasons.append({"code": "surrogate_spearman", "plain": ordering["plain"],
+                        "fix": _fix_ordering(ordering["state"], n_groups, rho, floor)})
     else:
         if ordering["state"] != "ok":
-            reasons.append({"code": "surrogate_spearman", "plain": ordering["plain"]})
+            reasons.append({"code": "surrogate_spearman", "plain": ordering["plain"],
+                            "fix": _fix_ordering(ordering["state"], n_groups, rho, floor)})
         if n_runs < MIN_RUNS_TO_JUDGE:
             reasons.append({"code": "too_few_rows_to_judge",
                             "plain": f"The model learned from {n_runs} runs; Kalos does not judge the "
                                      f"model below {MIN_RUNS_TO_JUDGE} runs, so its suggestions are "
-                                     "exploration."})
+                                     "exploration.",
+                            "fix": _fix_more_runs(n_runs, MIN_RUNS_TO_JUDGE, "so Kalos can judge the model")})
         elif n_runs < MIN_RUNS_FOR_RELIABLE:
             reasons.append({"code": "too_few_rows",
                             "plain": f"The model learned from {n_runs} runs; Kalos needs at least "
-                                     f"{MIN_RUNS_FOR_RELIABLE} before it calls the model reliable."})
+                                     f"{MIN_RUNS_FOR_RELIABLE} before it calls the model reliable.",
+                            "fix": _fix_more_runs(n_runs, MIN_RUNS_FOR_RELIABLE,
+                                                  "so Kalos can decide whether the model is reliable")})
         if n_groups < MIN_GROUPS_FOR_RELIABLE:
             reasons.append({"code": "too_few_groups",
                             "plain": f"The sheet has {n_groups} groups of runs; Kalos needs at least "
-                                     f"{MIN_GROUPS_FOR_RELIABLE} before it calls the model reliable."})
+                                     f"{MIN_GROUPS_FOR_RELIABLE} before it calls the model reliable.",
+                            "fix": _fix_more_groups(n_groups, MIN_GROUPS_FOR_RELIABLE)})
         state, code = ("reliable", "reliable") if not reasons else ("not_yet", "not-yet")
 
     headline = HEADLINES[code]

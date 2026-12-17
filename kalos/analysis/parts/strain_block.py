@@ -400,7 +400,9 @@ def build_summary(
             entry["gp_at_reference"] = predicted["gp_at_reference"].get(lv)
         else:
             entry["gp_at_reference"] = {"basis": "predicted", "pred": None, "refusal": _refusal(
-                "clone_not_modeled", "the clone is not a model input in this analysis", None, lv)}
+                "clone_not_modeled", "the clone is not a model input in this analysis",
+                "keep the clone column in the sheet as a categorical input (declare it as "
+                "strain_column in the campaign setup) so the model can predict each clone", lv)}
         out_levels.append(entry)
 
     reference = fixed_level if fixed_level in levels else (
@@ -549,7 +551,10 @@ def finish_summary(
     eb: dict[str, Any] | None = None
     top_refusal: dict | None = None
     if oof_resid is None or oof_index is None:
-        top_refusal = _refusal("clone_effect_not_estimated", aux_reason or "no residuals", None)
+        top_refusal = _refusal(
+            "clone_effect_not_estimated", aux_reason or "no residuals",
+            "add runs of more distinct recipes on each clone so the process-only model can be "
+            "cross-validated, then upload the sheet again")
     elif ref in not_sep:
         top_refusal = _refusal(
             "clone_effect_not_separable",
@@ -574,13 +579,17 @@ def finish_summary(
             e["adjusted_effect"] = {
                 "basis": "derived", "estimate": None, "ci95": None,
                 "refusal": _refusal("clone_effect_not_separable",
-                                    "confounded with " + ", ".join(not_sep[lv]), None, lv),
+                                    "confounded with " + ", ".join(not_sep[lv]),
+                                    "run this clone alongside another clone in the same "
+                                    + ", ".join(not_sep[lv]), lv),
             }
         elif lv in eb_levels and eb_levels[lv].get("estimate") is not None:
             e["adjusted_effect"] = {**eb_levels[lv], "relative_to": ref}
         else:
             refusal = (eb_levels.get(lv) or {}).get("refusal") or top_refusal or _refusal(
-                "clone_too_few_runs", f"n={n_runs.get(lv, 0)} < {st.MIN_RUNS_EFFECT}", None, lv)
+                "clone_too_few_runs", f"n={n_runs.get(lv, 0)} < {st.MIN_RUNS_EFFECT}",
+                f"run at least {max(1, st.MIN_RUNS_EFFECT - int(n_runs.get(lv, 0)))} more recipe(s) "
+                "on this clone", lv)
             e["adjusted_effect"] = {"basis": "derived", "estimate": None, "ci95": None,
                                     "refusal": refusal}
         ae = e["adjusted_effect"]

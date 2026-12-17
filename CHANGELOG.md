@@ -45,13 +45,41 @@ Each was reproduced before it was changed and has a regression test (`tests/twin
   tabs scroll at phone width where the sixth was cut off. `site/bioprocess-twin.json` is regenerated.
 - **Tests.** The leave-one-run-out test asserts a floor on the hit rate; it used to assert only 0 to 1.
 
-Reported by the review and not changed here: a worst-case valid twin request (8 runs of 60 points, both
-checks on) takes more than 90 s on a synchronous route; the BayBE adapter has no failure hook; the
-opt-in-flag contract test does not cover `KALOS_GP_KERNEL` or `KALOS_CONFORMAL_STRICT_SMALL_N`; the demo
-loses keyboard focus on re-render and its feed indicator ignores stop times and non-constant feeds; the
-leave-latest-vessel-out test fixture scores 0.54, so no floor is asserted there; `Campaign.evaluate()` scores a GP with the default kernel
-and one restart whatever the recommendation strategy used; differential evolution reports `converged`
-when it stops on budget; prediction bands include measurement noise and can go below zero.
+Second round, same day (each item reproduced first and covered by a regression test):
+
+- **Constrained Branin rerun on equal terms.** The BayBE, BoTorch-reference and served-Kalos adapters now
+  receive failed proposals as pending points. All nine methods were rerun on the same 10 seeds
+  (`benchmarks/results/kalos2/constrained_rerun*`): BayBE has the lowest median regret and the new Kalos
+  default is no longer ahead (5 of 10 paired seeds, p = 0.43). The earlier unequal run is kept.
+- **Campaign evaluation** fits the same kernel and restarts as the strategy that made the recommendation,
+  and metadata names the kernel actually fitted.
+- **Differential evolution** reports `converged` only when its population converged. Both calibration
+  studies were rerun (`benchmarks/results/twins/rerun_2026-12-17/`): 0/20 and 0/12, other non-timing
+  numbers unchanged.
+- **Twin route.** Above a stated size the two optional checks come back `not_judged` with the bound and a
+  fix; the fit budget is unchanged and offline callers pass `bound_checks=False`. The fit alone still takes
+  24 s at the largest accepted request. Reported bands are cut at 0 g/L with `floored_at_zero`; held-out
+  hit rates are unchanged (tested).
+- **Units and times from the model** must be supported by the sheet: a declared unit that contradicts the
+  column header, or that nothing in the sheet supports, is refused where it is applied
+  (`kalos/normalize/unit_grounding.py`), as is a wide-column time value that differs from the header.
+- **Uploads.** A numeric cell too large to square in float64 is refused with column, row and a fix
+  (`numeric_magnitude`); the column name is aliased when anonymising.
+- **Refusals carry a fix.** Every reason in the served verdict has a `fix` sentence built from the same
+  counts as the reason; the reliability block gains `not_judged_fix`. `tests/fixtures/trust_golden.json`
+  was recorded under Python 3.14 and needs re-recording there (`scripts/trust_golden.py record`): six
+  reasons gain the `fix` key and nothing else changes.
+- **Layer check** scans the assistant package and flags private names imported across packages, with
+  today's 47 cases as a named baseline that fails when it grows or goes stale.
+- **Tests.** The scale-up fixture's 0.54 is explained (its declared feed starts an hour late) and pinned,
+  with a matched case at 0.92; a zero-width band must score 0; the two new opt-in flags are covered.
+- **Demo.** Feed map, drawn feed profile, goal statement and Data tab; keyboard and focus fixes; no inline styles.
+
+Still open: the twin fit is synchronous; `docs/owner-patches/` holds two patches for files this branch did
+not edit; one trust vocabulary across packages; the state directory is resolved in five places; the demo
+compute routes in `kalos/api/app.py` are unseeded; `test_a_tenant_selector_naming_b_is_ignored_on_every_surface[body]`
+fails because `/api/campaign/start` refuses an unknown body key with 400 where the test expects it ignored
+(the route is unchanged on this branch).
 
 ### Added - instrument named on a bioprocess twin run, and a run sheet in the demo
 

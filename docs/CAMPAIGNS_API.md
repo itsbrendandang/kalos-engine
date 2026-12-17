@@ -669,7 +669,7 @@ analysis written before this field).
 
 Fields: `state` (`reliable`, `not_yet`, `refused`), `code` (`reliable`,
 `not-yet`, `insufficient`, `no_ordering`), `headline` (one plain sentence),
-`reasons` (`[{code, plain}]`, empty when reliable; codes `too_few_rows`,
+`reasons` (`[{code, plain, fix}]`, empty when reliable; codes `too_few_rows`,
 `too_few_groups`, `surrogate_spearman`, `cv_ci_unavailable`), `ordering`
 (`{state: ok | unsure | weak | absent | unchecked, plain}`), `range_width`
 (`{state: ok | too_narrow | too_wide | unchecked, code: bands_*, plain}`,

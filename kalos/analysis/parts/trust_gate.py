@@ -42,25 +42,39 @@ MESSAGES = {
 def clears_floor(
     *, rho: float, ci95: Sequence[float] | None, floor: float, n_runs: int, n_groups: int,
 ) -> dict[str, Any]:
-    """`{clears_floor, judged, verdict, not_judged_reason, rule}` for `reliability`.
+    """`{clears_floor, judged, verdict, not_judged_reason, not_judged_fix, rule}` for `reliability`.
 
     Not judged (too few runs or CV groups): `clears_floor` is None, not False -
     the floor was not failed, it could not be asked - and `verdict` is
-    `"not_judged"`. Judged: `verdict` is `"clears_floor"` or `"below_floor"`."""
+    `"not_judged"`, with `not_judged_fix` saying how many more runs or groups
+    of runs would let it be judged. Judged: `verdict` is `"clears_floor"` or
+    `"below_floor"` and both not-judged fields are None."""
     rule = (
         f"held-out Spearman >= {floor} AND the lower end of its 95% interval > 0, "
         f"judged only with at least {MIN_ROWS_TO_JUDGE} runs and {MIN_GROUPS_TO_JUDGE} CV groups"
     )
     if n_runs < MIN_ROWS_TO_JUDGE:
+        more = MIN_ROWS_TO_JUDGE - n_runs
         return {"clears_floor": None, "judged": False, "verdict": "not_judged", "rule": rule,
-                "not_judged_reason": f"{n_runs} runs; the trust floor is judged from {MIN_ROWS_TO_JUDGE}"}
+                "not_judged_reason": f"{n_runs} runs; the trust floor is judged from {MIN_ROWS_TO_JUDGE}",
+                "not_judged_fix": (f"add {more} more measured run{'' if more == 1 else 's'} to reach "
+                                   f"{MIN_ROWS_TO_JUDGE}, then upload the sheet again")}
     if n_groups < MIN_GROUPS_TO_JUDGE or ci95 is None or rho != rho:
+        more = MIN_GROUPS_TO_JUDGE - n_groups
+        fix = (
+            f"run {more} more recipe{'' if more == 1 else 's'} whose settings differ from every "
+            f"recipe in the sheet, to reach {MIN_GROUPS_TO_JUDGE} CV groups, then upload the sheet again"
+            if more > 0 else
+            f"no held-out score or interval came out of {n_groups} CV groups: check that the target "
+            "varies between groups of runs, then add runs of different recipes and upload again"
+        )
         return {"clears_floor": None, "judged": False, "verdict": "not_judged", "rule": rule,
                 "not_judged_reason": (f"{n_groups} CV group(s): no held-out score with an interval "
-                                      f"(needs {MIN_GROUPS_TO_JUDGE})")}
+                                      f"(needs {MIN_GROUPS_TO_JUDGE})"),
+                "not_judged_fix": fix}
     ok = bool(rho >= floor and float(ci95[0]) > 0)
     return {"clears_floor": ok, "judged": True, "verdict": "clears_floor" if ok else "below_floor",
-            "rule": rule, "not_judged_reason": None}
+            "rule": rule, "not_judged_reason": None, "not_judged_fix": None}
 
 
 def proposal_trust(verdict: Mapping[str, Any], *, n_returned: int, n_requested: int) -> dict[str, Any]:

@@ -70,6 +70,7 @@ def test_analyze_excludes_outputs_and_reports_honest_cv(shared_analysis):
         "clears_floor_rule",
         "judged",
         "not_judged_reason",
+        "not_judged_fix",
         "verdict",
         "ci_excludes_zero",
         "unmodeled",
