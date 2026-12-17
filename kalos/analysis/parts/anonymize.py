@@ -310,9 +310,10 @@ def anonymize_rejection(rej: UploadRejected) -> UploadRejected:
     context = dict(rej.context)
     message = rej.message
     names: list[str] = []
-    if isinstance(context.get("target"), str):
-        names.append(context["target"])
-        context["target"] = alias(context["target"])
+    for key in ("target", "column"):  # "column" names the cell an upload refusal points at
+        if isinstance(context.get(key), str):
+            names.append(context[key])
+            context[key] = alias(context[key])
     if isinstance(context.get("available_targets"), list):
         names.extend(n for n in context["available_targets"] if isinstance(n, str))
         context["available_targets"] = [

@@ -18,6 +18,8 @@ from kalos.data.anonymizer import Anonymizer, _hash, default_salt
 
 from . import units
 from .plan import Action, ColumnProvenance, NormalizationPlan
+from .timeseries import convert_bioprocess_value, parse_bioprocess_value
+from .unit_grounding import check_unit_grounding
 
 # Short, stable prefix on hashed group values so a hashed cell is visually
 # distinguishable from a raw value in any exported/inspected frame.
@@ -40,8 +42,8 @@ def _convert_column(series: pd.Series, unit_token: str | None) -> tuple[pd.Serie
     """Parse + convert every cell in `series` to its base unit.
 
     Returns `(converted_series, n_converted, n_coerced_nan)` where
-    `n_converted` counts cells that parsed to a number (converted using
-    `unit_token` if given, else the per-cell unit `parse_value` found) and
+    `n_converted` counts cells that parsed to a number (explicit cell
+    units take precedence over a grounded column default) and
     `n_coerced_nan` counts non-null raw cells that did not parse and became
     NaN.
     """
@@ -52,12 +54,18 @@ def _convert_column(series: pd.Series, unit_token: str | None) -> tuple[pd.Serie
         if pd.isna(raw):
             values.append(None)
             continue
-        value, parsed_unit = units.parse_value(raw)
+        if unit_token is None:
+            value, parsed_unit = units.parse_value(raw)
+        else:
+            value, parsed_unit = parse_bioprocess_value(raw)
         if value is None:
             values.append(None)
             n_coerced_nan += 1
             continue
-        base_value, _ = units.convert(value, unit_token if unit_token is not None else parsed_unit)
+        if unit_token is None:
+            base_value, _ = units.convert(value, parsed_unit)
+        else:
+            base_value, _ = convert_bioprocess_value(value, parsed_unit or unit_token)
         values.append(base_value)
         n_converted += 1
     return pd.Series(values, index=series.index, dtype="float64"), n_converted, n_coerced_nan
@@ -123,6 +131,8 @@ def apply_plan(
         out_name = col.canonical_name if col.canonical_name is not None else col.raw_name
 
         if col.to_base:
+            if col.unit_token is not None:
+                check_unit_grounding(col.raw_name, series, col.unit_token)
             converted, n_converted, n_coerced_nan = _convert_column(series, col.unit_token)
             out_columns[out_name] = converted
             provenance.append(

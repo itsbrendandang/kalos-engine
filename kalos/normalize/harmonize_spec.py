@@ -38,6 +38,7 @@ from .timeseries import (
     is_null_token,
     parse_bioprocess_value,
 )
+from .unit_grounding import GroundingError, check_unit_grounding
 
 HARMONIZE_SCHEMA_VERSION = "kalos-harmonize/1"
 
@@ -595,6 +596,27 @@ def parse_wide_timepoint_header(header: str) -> tuple[str, float, TimeUnit] | No
     return None
 
 
+def validate_harmonize_sources(tables: Mapping[str, pd.DataFrame], spec: HarmonizeSpec) -> None:
+    """Check source columns before any joins, conversion or unpivoting."""
+    for table in spec.tables:
+        if table.table_id not in tables:
+            raise KeyError(f"table {table.table_id!r} missing from input tables")
+        frame = tables[table.table_id]
+        for col in table.columns:
+            if col.to_base and col.unit_token is not None:
+                check_unit_grounding(col.raw_name, frame[col.raw_name], col.unit_token)
+            if not table.unpivot_timepoints or col.timepoint_value is None:
+                continue
+            parsed = parse_wide_timepoint_header(col.raw_name)
+            unit = col.timepoint_unit or table.time_unit or "d"
+            if parsed is None or (col.timepoint_value, unit) != parsed[1:]:
+                found = f"{parsed[1]} {parsed[2]}" if parsed else "none"
+                raise GroundingError(
+                    f"Column {col.raw_name[:100]!r}, declared timepoint {col.timepoint_value} {unit}, "
+                    f"parsed {found}. State the time in the column header and match its value and unit."
+                )
+
+
 def _timepoint_to_days(value: float, unit: TimeUnit | None) -> float:
     if unit is None or unit == "d":
         return float(value)
@@ -889,12 +911,12 @@ def _extract_unpivoted_timeseries_table(
         used_col_names.add(cand)
         series_names[key] = cand
 
-    cell_lookup: dict[tuple[tuple[SignalKind, str], float], str] = {}
+    cell_lookup: dict[tuple[tuple[SignalKind, str], float], HarmonizeColumnSpec] = {}
     for key, cols in series_map.items():
         for c in cols:
             assert c.timepoint_value is not None
             t_d = _timepoint_to_days(float(c.timepoint_value), c.timepoint_unit or t_spec.time_unit)
-            cell_lookup[(key, t_d)] = c.raw_name
+            cell_lookup[(key, t_d)] = c
 
     long_rows: list[dict[str, Any]] = []
     for row_idx in range(len(raw_df)):
@@ -905,7 +927,13 @@ def _extract_unpivoted_timeseries_table(
             for key, out_col in series_names.items():
                 src = cell_lookup.get((key, t_d))
                 if src is not None:
-                    val = raw_df.iloc[row_idx][src]
+                    val = raw_df.iloc[row_idx][src.raw_name]
+                    # Each timepoint has its own grounded default. Converting
+                    # after stacking would apply the first header to every day.
+                    if src.to_base:
+                        num, cell_unit = parse_bioprocess_value(val)
+                        if num is not None:
+                            val, _ = convert_bioprocess_value(num, cell_unit or src.unit_token)
                     rec[out_col] = val
                     if not is_null_token(val):
                         has_any = True
@@ -927,8 +955,6 @@ def _extract_unpivoted_timeseries_table(
             SignalMapping(
                 raw_name=series_names[key],
                 signal_kind=kind,
-                unit_token=rep.unit_token,
-                to_base=rep.to_base,
                 feed_mode=rep.feed_mode or "auto",
                 channel_name=(rep.channel_name or (channel_slug(sk) if multi else None)),
             )
@@ -1127,9 +1153,7 @@ def execute_harmonize_spec(
     spec.validate()
     anon = anonymizer if anonymizer is not None else Anonymizer()
 
-    for table_spec in spec.tables:
-        if table_spec.table_id not in tables:
-            raise KeyError(f"table {table_spec.table_id!r} missing from input tables")
+    validate_harmonize_sources(tables, spec)
 
     backbone_idx = _select_backbone_index(spec.tables)
     backbone_spec = spec.tables[backbone_idx]

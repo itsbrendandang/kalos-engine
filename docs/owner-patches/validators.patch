@@ -1,0 +1,57 @@
+--- a/kalos/normalize/harmonize_llm.py
++++ b/kalos/normalize/harmonize_llm.py
+@@ -40,6 +40,7 @@
+     TableKind,
+     TableSpec,
+     parse_wide_timepoint_header,
++    validate_harmonize_sources,
+ )
+ from .header_units import parse_header_unit
+ from .payload import REDACTED, _is_identity_header, _to_json_safe
+@@ -58,6 +59,7 @@
+     is_null_token,
+     parse_bioprocess_value,
+ )
++from .unit_grounding import GroundingError
+ 
+ log = logging.getLogger("kalos.normalize.harmonize_llm")
+ 
+@@ -1025,6 +1027,13 @@
+         except ValueError as exc:
+             raise ValidationFailed("schema", f"spec validation failed: {exc}") from exc
+ 
++        try:
++            validate_harmonize_sources(tables, spec)
++        except GroundingError:
++            raise ValidationFailed(
++                "unsupported_claim", "a unit or timepoint is unsupported by the source table"
++            ) from None
++
+         expected_out = _expected_output_columns(table_specs)
+         if primary_target is not None and primary_target not in expected_out:
+             raise ValidationFailed(
+--- a/kalos/normalize/llm.py
++++ b/kalos/normalize/llm.py
+@@ -57,6 +57,7 @@
+ from .payload import build_payload
+ from .plan import ColumnPlan, NormalizationPlan
+ from .synonyms import SYNONYMS, guess_role, preferred_target, snake_canonical
++from .unit_grounding import GroundingError, check_unit_grounding
+ from .units import canonical_suffix, parse_value
+ 
+ log = logging.getLogger("kalos.normalize.llm")
+@@ -559,6 +560,14 @@
+             raise ValidationFailed("schema", "the plan is inconsistent (e.g. two targets)") from exc
+         if sum(1 for c in plan.columns if c.role == "target") != 1:
+             raise ValidationFailed("schema", "the plan must name exactly one target")
++        for col in plan.columns:
++            if col.to_base and col.unit_token is not None and col.role not in ("identity", "freetext"):
++                try:
++                    check_unit_grounding(col.raw_name, df[col.raw_name], col.unit_token)
++                except GroundingError:
++                    raise ValidationFailed(
++                        "unsupported_claim", "a conversion unit is unsupported by the source column"
++                    ) from None
+         return plan
+ 
+     return validate

@@ -1,0 +1,19 @@
+--- a/kalos/api/routers/harmonize.py
++++ b/kalos/api/routers/harmonize.py
+@@ -54,6 +54,7 @@
+     execute_harmonize_spec,
+     load_config,
+ )
++from kalos.normalize.unit_grounding import GroundingError
+ from kalos.providers.ollama_provider import is_loopback_url as _ollama_is_loopback_url
+ from kalos.providers.openai_compatible_provider import (
+     is_loopback_url as _openai_is_loopback_url,
+@@ -445,6 +446,8 @@
+ 
+ 
+ def _spec_value_error_response(exc: Exception) -> JSONResponse:
++    if isinstance(exc, GroundingError):
++        return JSONResponse({"error": str(exc), "code": "invalid_spec"}, status_code=400)
+     if isinstance(exc, ValueError) and "ambiguous feed trajectory" in str(exc):
+         return JSONResponse(
+             {

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import math
 import re
+import sys
 
 import numpy as np
 import pandas as pd
@@ -73,6 +74,37 @@ def parse_number(value: object) -> float | None:
     return out if math.isfinite(out) else None
 
 
+# Feature variance and target standardization square float64 deviations.
+# Require that a single measurement can at least be squared in that dtype.
+# This is a representability check, independent of the column's dynamic range.
+_MAX_SQUAREABLE = math.sqrt(sys.float_info.max)
+
+
+def _check_fit_magnitude(series: pd.Series, values: np.ndarray) -> None:
+    bad = np.flatnonzero(np.abs(values) > _MAX_SQUAREABLE)
+    if not bad.size:
+        return
+    # Deferred because uploads itself imports the cell classifier.
+    from .uploads import UploadRejected, clip_name
+
+    pos = int(bad[0])
+    # The upload index is zero-based and survives filtering. Report logical
+    # table rows including the header and any group-label row above it.
+    index = series.index[pos]
+    offset = int(index) if isinstance(index, (int, np.integer)) and index >= 0 else pos
+    header = series.attrs.get("kalos_header") or {}
+    row = offset + int(header.get("header_row", 0)) + 2
+    # Keep the original name for anonymization. UploadRejected.to_body
+    # clips context strings when constructing the response.
+    column = str(series.name)
+    raise UploadRejected(
+        f"Column {clip_name(column)!r}, row {row} has a number too large to square during fitting. "
+        "Check the value and its unit, then upload the corrected sheet.",
+        code="numeric_magnitude",
+        context={"column": column, "row": row},
+    )
+
+
 def to_numbers(series: pd.Series | pd.DataFrame) -> pd.Series:
     """A column as floats: each cell's `parse_number`, NaN where there is none.
     The single converter for every value the model reads (replaces
@@ -81,9 +113,11 @@ def to_numbers(series: pd.Series | pd.DataFrame) -> pd.Series:
         series = series.iloc[:, 0]
     if pd.api.types.is_numeric_dtype(series) and not pd.api.types.is_bool_dtype(series):
         out = series.astype(float)
-        return out.where(np.isfinite(out.to_numpy(dtype=float, na_value=np.nan)))
-    vals = [parse_number(v) for v in series.tolist()]
-    return pd.Series([np.nan if v is None else v for v in vals], index=series.index, dtype=float)
+        out = out.where(np.isfinite(out.to_numpy(dtype=float, na_value=np.nan)))
+    else:
+        out = pd.Series([parse_number(v) for v in series.tolist()], index=series.index, dtype=float)
+    _check_fit_magnitude(series, out.to_numpy(dtype=float, na_value=np.nan))
+    return out
 
 
 def cell_label(value: object) -> str:

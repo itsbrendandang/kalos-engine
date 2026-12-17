@@ -36,6 +36,7 @@ Because the sheet comes from an external client, the upload path is guarded:
   | `too_many_columns` | more than 512 columns | |
   | `too_many_cells` | an xlsx sheet has more than 2,000,000 cells (rows x columns) | |
   | `too_many_fit_rows` | more complete runs than the exact-GP fit cap (`KALOS_MAX_FIT_ROWS`, default 2000) after incomplete and censored rows are dropped. Refused, not subsampled. | `max_fit_rows`, `n_rows` |
+  | `numeric_magnitude` | a finite target or continuous input is too large to square in float64. Check the value and its unit, then upload the corrected sheet. | `column`, `row` (one-based table row including the header, after orientation) |
   | `parse_error` / `fit_failed` | anything else (generic message), or a numerically intractable fit | `sheets`/`sheet_used` for Excel |
 
   CSV/TSV rows are counted by a streaming pass before pandas parses the body, and the header row is decided from that pass, so an over-cap file is refused without the memory cost of a full parse. Measured on a 4.2 M-row, 16 MB body: the refusal raised resident memory by about 230 MB before this change and by none after it (the process high-water mark does not move).
@@ -62,6 +63,8 @@ Because the sheet comes from an external client, the upload path is guarded:
   - A **missing or non-numeric** cell in the target or in a fitted feature (or a categorical with no level) **excludes its run** from the fit. Nothing is imputed.
   - A **censored** value **excludes its run** from the fit and is counted separately. Nothing is imputed.
   - A **blank** feature cell is UNKNOWN, not 0. The run is excluded (`cells_by_column` counts it as `missing`) and nothing is imputed. Only two kinds of column read a blank as absent (0): a column declared in `roles.sparse`, and a concentration-type column by name (`Glucose_g_L`, `Methanol`, a salt or titer-like analyte). For those the run stays in the fit and the count is reported under `blank_cells_as_absent`. The design box is built from observed cells only; for an absent-zero column it is widened to include 0 when blanks were read as 0. (Review C1: before, every blank became 0.0 and the box widened to include it, so pH proposals landed at 0.0.)
+  - Before fitting, a numeric value whose absolute magnitude exceeds the square root of the largest finite float64 causes the whole upload to be refused. Variance calculations square deviations, so even one such value can overflow. The response identifies the first offending cell in the column. No value is clipped or dropped. A large spread alone does not trigger this check.
+
   The result carries `n_dropped_incomplete` (runs excluded for missing or non-numeric cells), `n_censored_excluded` (runs excluded for censoring), and `data_drops` with `cells_by_reason`, `cells_by_column` (per column, per reason), and `blank_cells_as_absent`. Each is also a finding: `dropped_rows`, `dropped_cells` (per column), `censored_rows`, `censored_values` (per column, "excluded, not imputed"), and `blank_as_absent`. The run record carries the same counts (`run.data_drops`).
   A numeric column still needs at least 80% of its non-blank cells to parse, and null tokens count against that gate. A column that fails it is not a feature (`dropped_non_numeric` when declared, otherwise `dropped_sparse`).
 - **Text factors are categorical features (no declared roles).**
