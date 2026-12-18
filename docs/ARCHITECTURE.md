@@ -26,9 +26,9 @@ is the only exception: it may import every layer below it. Nothing imports
 
 | Layer | Owns | Package | Compatibility shims |
 |---|---|---|---|
-| util | ids, JSON helpers, small numeric helpers | `kalos/util/` | `portal/{tenancy,serialization}.py` |
+| util | ids, JSON helpers, small numeric helpers, the trust vocabulary (`trust_vocabulary.py`, docs/TRUST_VOCABULARY.md) | `kalos/util/` | `portal/{tenancy,serialization}.py` |
 | data | anonymizer | `kalos/data/` | — |
-| config | every `KALOS_*` read, deploy posture | `kalos/config/` (+ `envconfig.py`, `paid.py`) | `portal/config.py` |
+| config | every `KALOS_*` read, deploy posture, the state directory (`state_dir.py` reads `KALOS_STATE_DIR`; `api/app.py` too until docs/owner-patches/state_dir.patch is applied) | `kalos/config/` (+ `envconfig.py`, `paid.py`) | `portal/config.py` |
 | core | **the ML layer**: surrogate, optimizer, CV, conformal, gates, strain statistics | `kalos/core/` (+ `features/`, `versions.py`) | — (**not moved or renamed**) |
 | libs | domain libraries | `normalize/`, `domains/`, `validation/`, `scale/`, `providers/` | — |
 | runtime | heavy-work admission, body caps, the state-dir lock | `kalos/runtime/` | `portal/{busy,limits,engine_lock}.py` |

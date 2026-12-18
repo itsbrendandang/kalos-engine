@@ -30,6 +30,16 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from kalos.util.trust_vocabulary import (
+    INSUFFICIENT,
+    MODEL_REFUSED,
+    NOT_YET,
+    NOT_YET_CODE,
+    REFUSED,
+    RELIABLE,
+    UNCHECKED,
+)
+
 # Why 20 runs and 8 groups before "reliable". The held-out rank agreement is a
 # Spearman over the pooled out-of-fold runs. At 13 runs a score of 0.5 has a
 # 95% interval of roughly -0.06 to 0.82, so one lucky fold can carry it; at 20
@@ -53,15 +63,15 @@ Z_STD_TOO_NARROW = 1.15
 Z_STD_TOO_WIDE = 0.85
 
 HEADLINES = {
-    "reliable": (
+    RELIABLE: (
         "Kalos put your past runs in the right order, with enough runs to check the "
         "ranking, so its suggestions are worth running."
     ),
-    "not-yet": (
+    NOT_YET_CODE: (
         "Kalos cannot yet show that it puts your past runs in the right order, "
         "so its suggestions are closer to guesses."
     ),
-    "insufficient": (
+    INSUFFICIENT: (
         "Kalos cannot suggest recipes from this sheet: there are too few groups of "
         "runs to check whether the model is any good."
     ),
@@ -72,7 +82,7 @@ HEADLINES = {
 }
 
 HELP = {
-    "insufficient": (
+    INSUFFICIENT: (
         "Add measured runs of at least {need} different recipes, then upload the sheet again."
     ),
     "no_ordering": (
@@ -169,7 +179,7 @@ def range_width(calibration: Mapping[str, Any] | None) -> dict[str, str]:
     cal = calibration or {}
     z = _num(cal.get("z_std"))
     if not cal.get("available") or not cal.get("levels") or z is None:
-        return {"state": "unchecked", "code": "bands_unchecked",
+        return {"state": UNCHECKED, "code": "bands_unchecked",
                 "plain": "The likely range has not been checked on measured runs yet."}
     if z > Z_STD_TOO_NARROW:
         return {"state": "too_narrow", "code": "bands_narrow",
@@ -203,10 +213,10 @@ def model_verdict(
 
     # Ordering, in plain words.
     if rho is None:
-        ordering = {"state": "unchecked",
+        ordering = {"state": UNCHECKED,
                     "plain": "Kalos could not check whether the model puts past runs in the right order."}
     elif lo is None or hi is None:
-        ordering = {"state": "unchecked",
+        ordering = {"state": UNCHECKED,
                     "plain": "There are too few groups of runs to check how sure the ordering is."}
     elif hi <= 0:
         ordering = {"state": "absent",
@@ -223,7 +233,7 @@ def model_verdict(
                     "plain": "The model put past runs it had not seen in the right order too rarely."}
 
     if rho is None or n_groups < MIN_GROUPS_TO_PROPOSE or lo is None or hi is None:
-        state, code = "refused", "insufficient"
+        state, code = REFUSED, INSUFFICIENT
         if rho is None and n_groups >= MIN_GROUPS_TO_PROPOSE:
             reasons.append({"code": "cv_ci_unavailable", "plain": ordering["plain"],
                             "fix": _fix_no_score(n_groups)})
@@ -234,7 +244,7 @@ def model_verdict(
                                      f"{MIN_GROUPS_TO_PROPOSE} to check the model.",
                             "fix": _fix_refused_groups(n_groups)})
     elif hi <= 0:
-        state, code = "refused", "no_ordering"
+        state, code = REFUSED, "no_ordering"
         reasons.append({"code": "surrogate_spearman", "plain": ordering["plain"],
                         "fix": _fix_ordering(ordering["state"], n_groups, rho, floor)})
     else:
@@ -258,15 +268,15 @@ def model_verdict(
                             "plain": f"The sheet has {n_groups} groups of runs; Kalos needs at least "
                                      f"{MIN_GROUPS_FOR_RELIABLE} before it calls the model reliable.",
                             "fix": _fix_more_groups(n_groups, MIN_GROUPS_FOR_RELIABLE)})
-        state, code = ("reliable", "reliable") if not reasons else ("not_yet", "not-yet")
+        state, code = (RELIABLE, RELIABLE) if not reasons else (NOT_YET, NOT_YET_CODE)
 
     headline = HEADLINES[code]
-    if state == "not_yet" and n_runs < MIN_RUNS_TO_JUDGE:
+    if state == NOT_YET and n_runs < MIN_RUNS_TO_JUDGE:
         headline = (
             f"Kalos has not judged the model: {n_runs} runs are too few to check whether it puts "
             "past runs in the right order, so treat its suggestions as exploration."
         )
-    elif state == "not_yet" and ordering["state"] == "ok":
+    elif state == NOT_YET and ordering["state"] == "ok":
         # Only the size of the sheet holds it back: say that, not "cannot rank".
         headline = (
             f"The model put your past runs in the right order, but {n_runs} runs in "
@@ -291,7 +301,7 @@ def model_verdict(
 
 def refusal_for(verdict: Mapping[str, Any]) -> dict[str, str] | None:
     """`{code, plain, what_would_help}` when the verdict is `refused`, else None."""
-    if verdict.get("state") != "refused":
+    if verdict.get("state") != REFUSED:
         return None
     code = str(verdict["code"])
     return {
@@ -304,7 +314,7 @@ def refusal_for(verdict: Mapping[str, Any]) -> dict[str, str] | None:
 def refusal_notice(refusal: Mapping[str, str], requested: int) -> dict[str, Any]:
     """The `proposal_notice` for a refused analysis: no recipes, and why."""
     return {
-        "code": "model_refused",
+        "code": MODEL_REFUSED,
         "reason": refusal["code"],
         "requested": int(requested),
         "returned": 0,

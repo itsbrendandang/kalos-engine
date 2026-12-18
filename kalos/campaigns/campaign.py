@@ -10,7 +10,6 @@ import contextlib
 import json
 import logging
 import math
-import os
 import sqlite3
 import threading
 import time
@@ -31,6 +30,7 @@ from kalos.campaigns.prediction_history import (
     sha256_text,
     snapshot_id_for,
 )
+from kalos.config.state_dir import state_dir as default_state_dir
 from kalos.storage import campaign_repo
 from kalos.storage.campaign_repo import (
     AUDIT_ARCHIVE_DIRNAME,
@@ -209,9 +209,7 @@ class CampaignStore:
     """Persists campaigns, their analyses, and the tenant default in `<state_dir>/portal.db`."""
 
     def __init__(self, state_dir: Path | None = None) -> None:
-        self._dir = Path(state_dir) if state_dir is not None else Path(
-            os.environ.get("KALOS_STATE_DIR", Path.home() / ".kalos")
-        )
+        self._dir = Path(state_dir) if state_dir is not None else default_state_dir()
         self._dir.mkdir(parents=True, exist_ok=True)
         self._path = self._dir / DB_FILENAME
         ensure_schema(self._path, latest_dir=self._dir / "latest")

@@ -1,0 +1,22 @@
+diff --git a/kalos/api/app.py b/kalos/api/app.py
+index 88a87fa..1baa5e4 100644
+--- a/kalos/api/app.py
++++ b/kalos/api/app.py
+@@ -669,7 +669,7 @@ def _single_compute(rounds: int, q: int) -> dict:
+     proposals: list = []
+     for r in range(rounds):
+         s = Surrogate().fit(X, y, bounds=BOUNDS)
+-        nxt = propose(s, BOUNDS, q=q)
++        nxt = propose(s, BOUNDS, q=q, seed=r)
+         X = np.vstack([X, nxt])
+         y = np.concatenate([y, _titer(nxt)])
+         traj.append({"round": r + 1, "best": float(y.max()), "n": len(y)})
+@@ -705,7 +705,7 @@ def _multi_compute(rounds: int, q: int) -> dict:
+     last_batch = np.empty((0, X.shape[1]))
+     for r in range(rounds):
+         s = MultiObjectiveSurrogate().fit(X, Y, bounds=BOUNDS)
+-        nxt = propose_multiobjective(s, BOUNDS, q=q)
++        nxt = propose_multiobjective(s, BOUNDS, q=q, seed=r)
+         X = np.vstack([X, nxt])
+         Y = np.vstack([Y, _objectives(nxt)])
+         _, py = s.pareto()

@@ -67,19 +67,38 @@ Second round, same day (each item reproduced first and covered by a regression t
   (`numeric_magnitude`); the column name is aliased when anonymising.
 - **Refusals carry a fix.** Every reason in the served verdict has a `fix` sentence built from the same
   counts as the reason; the reliability block gains `not_judged_fix`. `tests/fixtures/trust_golden.json`
-  was recorded under Python 3.14 and needs re-recording there (`scripts/trust_golden.py record`): six
-  reasons gain the `fix` key and nothing else changes.
+  was recorded under Python 3.14 and its test skips elsewhere. Do NOT simply re-record it: compared under
+  Python 3.14.10 with the locked packages, 1,075 values differ (predictions, intervals, proposed recipes,
+  three promotion-gate metrics), and bisecting shows they first differ at `c76445d` (27 November, before
+  this branch). This branch adds 14 `fix` / `not_judged_fix` keys and no numeric change. Verdicts,
+  statuses and coverage are unchanged throughout.
 - **Layer check** scans the assistant package and flags private names imported across packages, with
   today's 47 cases as a named baseline that fails when it grows or goes stale.
 - **Tests.** The scale-up fixture's 0.54 is explained (its declared feed starts an hour late) and pinned,
   with a matched case at 0.92; a zero-width band must score 0; the two new opt-in flags are covered.
 - **Demo.** Feed map, drawn feed profile, goal statement and Data tab; keyboard and focus fixes; no inline styles.
 
-Still open: the twin fit is synchronous; `docs/owner-patches/` holds two patches for files this branch did
-not edit; one trust vocabulary across packages; the state directory is resolved in five places; the demo
-compute routes in `kalos/api/app.py` are unseeded; `test_a_tenant_selector_naming_b_is_ignored_on_every_surface[body]`
-fails because `/api/campaign/start` refuses an unknown body key with 400 where the test expects it ignored
-(the route is unchanged on this branch).
+Third round:
+
+- **Trust vocabulary.** `kalos/util/trust_vocabulary.py` is the one list of outcome names with a map from
+  every spelling to one of four outcomes. A survey found 20 spellings, 17 of them served (the earlier
+  "five" was wrong). No served value changed; `docs/TRUST_VOCABULARY.md` proposes which to retire. A
+  contract test fails on a spelling the module does not know.
+- **State directory.** `kalos/config/state_dir.py` is the one reader of `KALOS_STATE_DIR`; four call sites
+  use it with their exact old rules, and a contract test fails on a new read elsewhere.
+  `kalos/api/app.py` waits on `docs/owner-patches/state_dir.patch`.
+- **Demo compute routes.** `/api/single` and `/api/multi` (not registered in production) were shown to
+  return different proposals on identical calls; the two-line seed fix is
+  `docs/owner-patches/demo_routes_seed.patch`.
+- **Tenant test.** The `[body]` case of `test_a_tenant_selector_naming_b_is_ignored_on_every_surface` failed
+  on `main` and on this branch's starting commit too. The start body was made to refuse unknown keys in
+  `62cb4cc`, after the test was written, so the case now asserts the refusal and that nothing changed for
+  either tenant.
+
+Still open: the twin fit is synchronous and the slowest accepted request measured 29 s on an Apple M4 Max
+(a twin job needs `kalos/jobs/runner.py`, which this branch does not edit; a time budget is not written
+yet); no test yet has one tenant use another tenant's real ids on every route; `docs/owner-patches/` holds
+four patches; the trust reference file (above).
 
 ### Added - instrument named on a bioprocess twin run, and a run sheet in the demo
 

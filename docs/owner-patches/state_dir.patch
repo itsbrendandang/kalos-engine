@@ -1,0 +1,20 @@
+--- a/kalos/api/app.py
++++ b/kalos/api/app.py
+@@ -84,6 +84,7 @@
+     log_security_posture,
+     open_access_explicitly_allowed,
+ )
++from kalos.config.state_dir import state_dir
+ from kalos.ingest.uploads import (
+     _ERR_FIT,
+     _ERR_PARSE,
+@@ -504,7 +505,8 @@
+ # (`CampaignStore.seed`/`commit_fold`). The former in-memory map and the
+ # per-tenant `latest/*.json` files are gone; the files of an existing install
+ # are imported once by the migration and left on disk untouched.
+-_STATE_DIR = Path(os.environ.get("KALOS_STATE_DIR", Path.home() / ".kalos"))
++# Read once at import time, as before (kalos.config.state_dir reads the variable).
++_STATE_DIR = state_dir()
+ _LATEST_DIR = _STATE_DIR / "latest"
+ 
+ 

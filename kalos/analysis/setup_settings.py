@@ -42,6 +42,8 @@ from typing import Any
 
 import numpy as np
 
+from kalos.util.trust_vocabulary import REFUSED
+
 log = logging.getLogger("kalos.portal")
 
 GOALS = ("maximize", "minimize")
@@ -791,7 +793,7 @@ class SetupPlan:
 
     def block(self) -> dict[str, Any]:
         out: dict[str, Any] = {
-            "status": "refused" if self.refused else "applied",
+            "status": REFUSED if self.refused else "applied",
             "goal": self.goal,
             "hash": self.hash,
             "bounds_applied": self.bounds_applied if not self.refused else {},

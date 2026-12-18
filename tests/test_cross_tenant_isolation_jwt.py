@@ -438,7 +438,17 @@ def test_a_tenant_selector_naming_b_is_ignored_on_every_surface(main, world, whe
     if where == "path":
         assert main.request("GET", f"/api/tenants/{b}/latest", auth=ACME).status_code == 404
         assert main.request("GET", f"/api/{b}/latest", auth=ACME).status_code == 404
+    a_camp_before = main.request("GET", "/api/campaign", auth=ACME).json()
     started = main.request("POST", camp_url, auth=ACME, json=body, **kw)
+    if where == "body":
+        # The start body forbids unknown keys (62cb4cc), so a tenant named in
+        # it is refused outright rather than ignored: nothing starts for
+        # either tenant.
+        assert started.status_code == 400, started.text
+        assert main.request("GET", "/api/campaign", auth=ACME).json() == a_camp_before
+        assert main.request("GET", "/api/campaign", auth=GLOBEX).json() == before_b_camp
+        assert main.request("GET", "/api/latest", auth=GLOBEX).json() == before_b
+        return
     assert started.status_code == 200, started.text
     new_ids = [run["id"] for run in started.json()["started"]]
     assert new_ids and not set(new_ids) & set(world.globex_runs)

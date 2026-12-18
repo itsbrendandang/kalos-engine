@@ -33,6 +33,8 @@ import os
 from pathlib import Path
 from typing import IO
 
+from kalos.config.state_dir import state_dir
+
 LOCK_FILENAME = "engine.lock"
 
 
@@ -54,9 +56,10 @@ _HELD_ERRNOS = frozenset({errno.EWOULDBLOCK, errno.EAGAIN})
 
 
 def default_state_dir() -> Path:
-    # The same rule CampaignStore uses for its default, kept in one expression
-    # here so the lock and the store can never point at different directories.
-    return Path(os.environ.get("KALOS_STATE_DIR", Path.home() / ".kalos"))
+    # The same rule CampaignStore uses for its default: both call
+    # `kalos.config.state_dir.state_dir()`, so the lock and the store can never
+    # point at different directories.
+    return state_dir()
 
 
 def acquire_engine_lock(state_dir: Path | None = None) -> IO[str]:

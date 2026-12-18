@@ -37,6 +37,13 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from kalos.util.trust_vocabulary import (
+    EXPLORATORY,
+    INSUFFICIENT_EVIDENCE,
+    REFUSED,
+    RELIABLE,
+)
+
 from .objective import MultiObjective, Objective
 from .pareto import default_reference_point, hypervolume, is_pareto_efficient
 from .space import SearchSpace
@@ -557,9 +564,9 @@ class Campaign:
         arrays: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None,
     ) -> dict[str, Any]:
         if refusal is not None:
-            return {"state": "refused", "reasons": [refusal], "metrics": metrics, "source": "kalos.optimization"}
+            return {"state": REFUSED, "reasons": [refusal], "metrics": metrics, "source": "kalos.optimization"}
         if not metrics:
-            return {"state": "insufficient_evidence", "metrics": metrics, "source": "kalos.optimization",
+            return {"state": INSUFFICIENT_EVIDENCE, "metrics": metrics, "source": "kalos.optimization",
                     "reasons": [_reason("too_few_observations",
                                         f"cross-validation needs at least {CV_MIN_GROUPS} distinct observed "
                                         "points; add observations", "n_groups", info["n_groups"], CV_MIN_GROUPS)]}
@@ -573,7 +580,7 @@ class Campaign:
         if assess_predictions is not None and arrays is not None:
             y, mean, std = arrays
             dec = assess_predictions(y, mean, std, coverage=COVERAGE_LEVEL, n_groups=info["n_groups"]).to_dict()
-            dec.setdefault("state", "exploratory")
+            dec.setdefault("state", EXPLORATORY)
             dec.setdefault("reasons", [])
             dec.setdefault("metrics", metrics)
             dec["source"] = "kalos.reliability.assess_predictions"
@@ -581,22 +588,22 @@ class Campaign:
         # ---- INTERNAL FALLBACK RULE (kalos.reliability not available) -----------
         # Unvalidated default thresholds; superseded by kalos.reliability when present.
         reasons: list[dict[str, Any]] = []
-        state = "reliable"
+        state = RELIABLE
         if metrics["n_groups"] < _FALLBACK_MIN_GROUPS:
-            state = "insufficient_evidence"
+            state = INSUFFICIENT_EVIDENCE
             reasons.append(_reason("too_few_groups", "too few distinct observed points to judge the surrogate",
                                    "n_groups", metrics["n_groups"], _FALLBACK_MIN_GROUPS))
         elif metrics["spearman"] is None:
-            state = "insufficient_evidence"
+            state = INSUFFICIENT_EVIDENCE
             reasons.append(_reason("constant_objective", "the objective (or the prediction) is constant, so "
                                    "ranking skill cannot be measured", "spearman", None, _FALLBACK_MIN_SPEARMAN))
         else:
             if metrics["coverage_90"] < _FALLBACK_MIN_COVERAGE:
-                state = "exploratory"
+                state = EXPLORATORY
                 reasons.append(_reason("under_coverage", "the 90 % predictive interval covers too few held-out "
                                        "observations", "coverage_90", metrics["coverage_90"], _FALLBACK_MIN_COVERAGE))
             if metrics["spearman"] < _FALLBACK_MIN_SPEARMAN:
-                state = "exploratory"
+                state = EXPLORATORY
                 reasons.append(_reason("weak_ranking", "held-out rank correlation is weak", "spearman",
                                        metrics["spearman"], _FALLBACK_MIN_SPEARMAN))
         return {"state": state, "reasons": reasons, "metrics": metrics,
@@ -625,7 +632,7 @@ class Campaign:
             for i, o in enumerate(mo.objectives):
                 column = None if predictions is None else (predictions[0][:, i], predictions[1][:, i])
                 metrics[o.name], rels[o.name] = self._score_cv(Y[:, i], column, cv, refusal)
-            order = ["refused", "insufficient_evidence", "exploratory", "reliable"]
+            order = [REFUSED, INSUFFICIENT_EVIDENCE, EXPLORATORY, RELIABLE]
             worst = min((r["state"] for r in rels.values()), key=order.index)
             reliability = {"state": worst, "metrics": metrics, "per_objective": rels,
                            "reasons": [dict(r, objective=n) for n, rel in rels.items() for r in rel["reasons"]]}

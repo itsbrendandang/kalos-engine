@@ -48,6 +48,7 @@ from kalos.config.settings import (
     cv_workers_setting,
     feas_onehot_cat_setting,
 )
+from kalos.config.state_dir import state_dir_env
 from kalos.core.conformal import min_n_for_alpha, q_from_residuals
 from kalos.core.splits import row_hash_groups
 from kalos.domains import ColumnRoles
@@ -76,8 +77,10 @@ def get_surrogate_cache(cache_dir: Path | str | None = None) -> Any | None:
         resolved = Path(cache_dir)
     elif env_dir:
         resolved = Path(env_dir)
-    elif os.environ.get("KALOS_STATE_DIR", "").strip():
-        resolved = Path(os.environ["KALOS_STATE_DIR"].strip()) / "models"
+    elif (state_dir_env() or "").strip():
+        # NOT `state_dir()`: here the value is stripped, a blank value counts as
+        # unset, and the fallback is a per-user temp directory, not ~/.kalos.
+        resolved = Path((state_dir_env() or "").strip()) / "models"
     else:
         resolved = Path(tempfile.gettempdir()) / f"kalos_surrogate_cache_{os.getuid()}"
     return SurrogateCache(resolved, max_entries=128)

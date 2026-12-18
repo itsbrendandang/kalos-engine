@@ -23,19 +23,29 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from kalos.util.trust_vocabulary import (
+    EXPLORATION_UNTRUSTED,
+    NOT_JUDGED,
+    NOT_YET,
+    REFUSED,
+    RELIABLE,
+    TRUSTED,
+    WITHHELD,
+)
+
 # Below this many fitted runs the CV verdict is not judged (audit N3: at n=6 a
 # 5-fold CV on 6 points still issued a verdict and cleared on 10% of noise sheets).
 MIN_ROWS_TO_JUDGE = 12
 MIN_GROUPS_TO_JUDGE = 3
 
-STATUS = {"reliable": "trusted", "not_yet": "exploration_untrusted", "refused": "withheld"}
+STATUS = {RELIABLE: TRUSTED, NOT_YET: EXPLORATION_UNTRUSTED, REFUSED: WITHHELD}
 MESSAGES = {
-    "trusted": "The model ranked held-out past runs well enough to trust: these are model-guided recipes.",
-    "exploration_untrusted": (
+    TRUSTED: "The model ranked held-out past runs well enough to trust: these are model-guided recipes.",
+    EXPLORATION_UNTRUSTED: (
         "Exploration, not a recommendation: the model has not yet shown it can rank held-out past runs, "
         "so a space-filling design would be expected to do about as well."
     ),
-    "withheld": "No recipes: the model's ranking of held-out past runs is no better than chance or cannot be checked.",
+    WITHHELD: "No recipes: the model's ranking of held-out past runs is no better than chance or cannot be checked.",
 }
 
 
@@ -55,7 +65,7 @@ def clears_floor(
     )
     if n_runs < MIN_ROWS_TO_JUDGE:
         more = MIN_ROWS_TO_JUDGE - n_runs
-        return {"clears_floor": None, "judged": False, "verdict": "not_judged", "rule": rule,
+        return {"clears_floor": None, "judged": False, "verdict": NOT_JUDGED, "rule": rule,
                 "not_judged_reason": f"{n_runs} runs; the trust floor is judged from {MIN_ROWS_TO_JUDGE}",
                 "not_judged_fix": (f"add {more} more measured run{'' if more == 1 else 's'} to reach "
                                    f"{MIN_ROWS_TO_JUDGE}, then upload the sheet again")}
@@ -68,7 +78,7 @@ def clears_floor(
             f"no held-out score or interval came out of {n_groups} CV groups: check that the target "
             "varies between groups of runs, then add runs of different recipes and upload again"
         )
-        return {"clears_floor": None, "judged": False, "verdict": "not_judged", "rule": rule,
+        return {"clears_floor": None, "judged": False, "verdict": NOT_JUDGED, "rule": rule,
                 "not_judged_reason": (f"{n_groups} CV group(s): no held-out score with an interval "
                                       f"(needs {MIN_GROUPS_TO_JUDGE})"),
                 "not_judged_fix": fix}
@@ -80,12 +90,12 @@ def clears_floor(
 def proposal_trust(verdict: Mapping[str, Any], *, n_returned: int, n_requested: int) -> dict[str, Any]:
     """The top-level `proposal_trust` block: what the verdict did to the batch."""
     state = str(verdict.get("state"))
-    status = STATUS.get(state, "exploration_untrusted")
+    status = STATUS.get(state, EXPLORATION_UNTRUSTED)
     return {
         "status": status,
         "verdict": state,
-        "gated": status != "trusted",
-        "withheld": status == "withheld",
+        "gated": status != TRUSTED,
+        "withheld": status == WITHHELD,
         "n_requested": int(n_requested),
         "n_returned": int(n_returned),
         "reasons": [r.get("code") for r in verdict.get("reasons", []) if isinstance(r, Mapping)],

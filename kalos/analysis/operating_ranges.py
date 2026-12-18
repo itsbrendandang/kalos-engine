@@ -54,6 +54,8 @@ from typing import Any
 
 import numpy as np
 
+from kalos.util.trust_vocabulary import NOT_COMPUTED
+
 # CPU bound: the posterior is evaluated on exactly this many quasi-random points
 # (a power of two, so the scrambled Sobol sequence stays balanced).
 N_SAMPLES = 4096
@@ -83,7 +85,7 @@ class NotComputed(Exception):
 
     def body(self) -> dict[str, Any]:
         out: dict[str, Any] = {
-            "status": "not_computed",
+            "status": NOT_COMPUTED,
             "reason_code": self.reason_code,
             "reason": self.reason,
             "what_would_fix_it": self.what_would_fix_it,
@@ -1101,7 +1103,7 @@ def _compute_by_scale(
         if not feas_s.any():
             results.append({
                 "scale_L": lv,
-                "status": "not_computed",
+                "status": NOT_COMPUTED,
                 "reason_code": "setup_region_too_small",
                 "n_measured_runs": n_runs,
             })
@@ -1137,7 +1139,7 @@ def _compute_by_scale(
         if anchor_prob_s < plan.probability:
             results.append({
                 "scale_L": lv,
-                "status": "not_computed",
+                "status": NOT_COMPUTED,
                 "reason_code": "no_region_found",
                 "n_measured_runs": n_runs,
                 "anchor_measured_value": anchor_measured_val,
@@ -1170,7 +1172,7 @@ def _compute_by_scale(
         if par_box_s is None:
             results.append({
                 "scale_L": lv,
-                "status": "not_computed",
+                "status": NOT_COMPUTED,
                 "reason_code": "region_too_small",
                 "n_measured_runs": n_runs,
                 "anchor_measured_value": anchor_measured_val,
@@ -1181,7 +1183,7 @@ def _compute_by_scale(
         if par_inside_s < MIN_BOX_SAMPLES:
             results.append({
                 "scale_L": lv,
-                "status": "not_computed",
+                "status": NOT_COMPUTED,
                 "reason_code": "region_too_small",
                 "n_measured_runs": n_runs,
                 "n_samples_in_box": par_inside_s,

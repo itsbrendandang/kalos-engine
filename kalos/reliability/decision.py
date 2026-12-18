@@ -30,6 +30,13 @@ from numpy.typing import ArrayLike
 from scipy.stats import norm, spearmanr
 
 from kalos.core.gates import PromotionResult
+from kalos.util.trust_vocabulary import (
+    EXPLORATORY,
+    INSUFFICIENT_EVIDENCE,
+    NOT_JUDGED,
+    REFUSED,
+    RELIABLE,
+)
 
 from . import metrics as M
 from .validation import CVResult
@@ -37,9 +44,9 @@ from .validation import CVResult
 State = Literal["reliable", "exploratory", "insufficient_evidence", "refused"]
 Kind = Literal["input", "evidence", "check"]
 
-STATES: tuple[State, ...] = ("reliable", "exploratory", "insufficient_evidence", "refused")
-_GATE_STATUS = {"reliable": "passed", "exploratory": "failed",
-                "insufficient_evidence": "not_judged", "refused": "refused"}
+STATES: tuple[State, ...] = (RELIABLE, EXPLORATORY, INSUFFICIENT_EVIDENCE, REFUSED)
+_GATE_STATUS = {RELIABLE: "passed", EXPLORATORY: "failed",
+                INSUFFICIENT_EVIDENCE: NOT_JUDGED, REFUSED: REFUSED}
 
 
 @dataclass(frozen=True)
@@ -178,17 +185,17 @@ class ReliabilityDecision:
 def _state_of(reasons: list[Reason]) -> State:
     failed = {r.kind for r in reasons if r.passed is False}
     if "input" in failed:
-        return "refused"
+        return REFUSED
     if "evidence" in failed:
-        return "insufficient_evidence"
+        return INSUFFICIENT_EVIDENCE
     if "check" in failed:
-        return "exploratory"
-    return "reliable"
+        return EXPLORATORY
+    return RELIABLE
 
 
 def _finalize(reasons: list[Reason], metrics: dict[str, Any]) -> ReliabilityDecision:
     state = _state_of(reasons)
-    decisive = {"refused": "input", "insufficient_evidence": "evidence", "exploratory": "check"}.get(state)
+    decisive = {REFUSED: "input", INSUFFICIENT_EVIDENCE: "evidence", EXPLORATORY: "check"}.get(state)
     fixes = [r.fix for r in reasons if r.passed is False and r.kind == decisive and r.fix]
     fix = " ".join(dict.fromkeys(fixes)) if fixes else (
         "No action needed. This verdict covers predictions on data like the validation data; "

@@ -16,6 +16,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from kalos.config.state_dir import state_dir
 from kalos.storage.migrations.v2 import (
     DownPlan,
     LatestImport,
@@ -464,7 +465,7 @@ def status(db_path: Path | str, *, latest_dir: Path | str | None = None) -> str:
 
 
 def _default_state_dir() -> Path:
-    return Path(os.environ.get("KALOS_STATE_DIR", Path.home() / ".kalos"))
+    return state_dir()
 
 
 def main(argv: list[str] | None = None) -> int:
