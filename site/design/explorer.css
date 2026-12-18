@@ -1,0 +1,78 @@
+/* Explorer point-cloud host, overlay controls, labels, selection box, and axis gizmo.
+   Uses existing tokens from tokens.css / theme.css / typography.css only; no shadows, no cards. */
+.plume-host {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  outline: none;
+}
+
+.plume-host:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.plume-host[data-tool="pan"] { cursor: grab; }
+.plume-host[data-tool="pan"][data-dragging="true"] { cursor: grabbing; }
+.plume-host[data-tool="box"],
+.plume-host[data-tool="lasso"] { cursor: crosshair; }
+
+.plume-canvas,
+.plume-hud {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.plume-hud {
+  pointer-events: none;
+}
+
+.plume-box {
+  position: absolute;
+  pointer-events: none;
+  border: 1px solid var(--ink);
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+}
+
+.plume-labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.plume-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  pointer-events: auto;
+  padding: 1px var(--space-1);
+  border: 1px solid var(--edge);
+  border-radius: var(--radius-small);
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  color: var(--text);
+  font: 500 var(--chart-label-size)/16px var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.plume-label:hover {
+  border-color: var(--ink);
+  background: var(--hover);
+}
+
+.plume-label:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}

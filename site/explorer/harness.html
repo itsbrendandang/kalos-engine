@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KalosPlume harness</title>
+<!-- Standalone test page for plume.js: synthetic seeded points only, no Kalos data.
+     Query parameters: ?n=50000 (point count), ?renderer=canvas2d (force the fallback). -->
+<link rel="stylesheet" href="../design/tokens.css">
+<link rel="stylesheet" href="../design/theme.css">
+<link rel="stylesheet" href="../design/typography.css">
+<link rel="stylesheet" href="../design/controls.css">
+<link rel="stylesheet" href="../design/motion.css">
+<link rel="stylesheet" href="../design/explorer.css">
+<style>
+  /* Harness layout only; every colour and size is a design token. */
+  body { margin: 0; height: 100vh; display: grid; grid-template-rows: auto 1fr auto; }
+  .bar { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--edge); }
+  .bar .sep { width: 1px; align-self: stretch; background: var(--edge); }
+  .views { display: grid; grid-template-columns: 1fr 1fr; min-height: 0; }
+  .views.single { grid-template-columns: 1fr; }
+  .views.single #b { display: none; }
+  .views > div { min-width: 0; min-height: 0; border-right: 1px solid var(--edge); }
+  .status-line { padding: var(--space-1) var(--space-3); border-top: 1px solid var(--edge); }
+  @media (max-width: 700px) { .views { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; } .views > div { border-right: 0; border-bottom: 1px solid var(--edge); } }
+</style>
+</head>
+<body>
+<div class="bar" role="toolbar" aria-label="Harness controls">
+  <button class="btn" data-mode="2d" aria-pressed="true">2-D</button>
+  <button class="btn" data-mode="3d" aria-pressed="false">3-D</button>
+  <span class="sep"></span>
+  <button class="btn" data-tool="pan" aria-pressed="true">Pan</button>
+  <button class="btn" data-tool="box" aria-pressed="false">Box</button>
+  <button class="btn" data-tool="lasso" aria-pressed="false">Lasso</button>
+  <select class="auto" id="op" aria-label="Selection operation">
+    <option value="replace">Replace</option><option value="add">Add</option>
+    <option value="subtract">Subtract</option><option value="intersect">Intersect</option>
+  </select>
+  <button class="btn" id="undo">Undo</button>
+  <button class="btn" id="redo">Redo</button>
+  <span class="sep"></span>
+  <button class="btn" id="fit">Fit</button>
+  <button class="btn" id="focus">Focus selection</button>
+  <button class="btn" id="link" aria-pressed="true">Two linked views</button>
+  <button class="btn" id="png">Export PNG (2×)</button>
+  <button class="btn" id="theme">Dark</button>
+</div>
+<div class="views" id="views">
+  <div id="a"></div>
+  <div id="b"></div>
+</div>
+<div class="status-line mono muted" id="status" aria-live="polite"></div>
+<script src="plume.js"></script>
+<script>
+(function () {
+  "use strict";
+  const q = new URLSearchParams(location.search);
+  const N = Math.max(1, Math.min(200000, parseInt(q.get("n") || "20000", 10)));
+  const forced = q.get("renderer") === "canvas2d" ? "canvas2d" : undefined;
+
+  // Seeded generator and Gaussian (Box-Muller): three blobs, same points every load.
+  let seed = 20261218 >>> 0;
+  const rand = () => { seed = (seed + 0x6d2b79f5) >>> 0; let t = seed; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const gauss = () => Math.sqrt(-2 * Math.log(1 - rand())) * Math.cos(2 * Math.PI * rand());
+  const blobs = [
+    { name: "Blob A", c: [-3, 0, -1], s: [0.9, 0.7, 0.8] },
+    { name: "Blob B", c: [2.5, 2, 1.5], s: [0.6, 1.1, 0.7] },
+    { name: "Blob C", c: [1.5, -2.5, -2], s: [1.2, 0.5, 1.0] }
+  ];
+  const x = new Float32Array(N), y = new Float32Array(N), z = new Float32Array(N), blob = new Uint8Array(N);
+  for (let i = 0; i < N; i++) {
+    const b = i % 3; blob[i] = b;
+    const B = blobs[b];
+    x[i] = B.c[0] + gauss() * B.s[0]; y[i] = B.c[1] + gauss() * B.s[1]; z[i] = B.c[2] + gauss() * B.s[2];
+  }
+
+  // Colours come from tokens, as a real caller would compute them.
+  const scratch = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  const rgb = (css) => { scratch.clearRect(0, 0, 1, 1); scratch.fillStyle = css; scratch.fillRect(0, 0, 1, 1); return scratch.getImageData(0, 0, 1, 1).data; };
+  function colours(kind) {
+    const cs = getComputedStyle(document.documentElement);
+    const tok = (n) => cs.getPropertyValue(n).trim();
+    const out = new Uint8Array(N * 4);
+    if (kind === "blob") {
+      const pal = ["--info", "--warning", "--success"].map((n) => rgb(tok(n)));
+      for (let i = 0; i < N; i++) { const c = pal[blob[i]]; out.set([c[0], c[1], c[2], 255], i * 4); }
+    } else {
+      // Sequential ramp by height (y) over --heat-0..8.
+      const ramp = []; for (let k = 0; k <= 8; k++) ramp.push(rgb(tok("--heat-" + k)));
+      let lo = Infinity, hi = -Infinity; for (let i = 0; i < N; i++) { if (y[i] < lo) lo = y[i]; if (y[i] > hi) hi = y[i]; }
+      for (let i = 0; i < N; i++) {
+        const t = (y[i] - lo) / (hi - lo) * 8, k = Math.min(7, Math.floor(t)), f = t - k, a = ramp[k], b = ramp[k + 1];
+        out.set([a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f, 255], i * 4);
+      }
+    }
+    return out;
+  }
+
+  const status = document.getElementById("status");
+  const state = { renderer: {}, picked: null, linked: true, sel: 0 };
+  const say = () => { status.textContent = `n=${N} · renderer A: ${state.renderer.a} · B: ${state.renderer.b} · selected ${state.sel} · picked ${state.picked === null ? "none" : state.picked}`; };
+  let a, b;
+  const blobIndices = (k) => { const out = []; for (let i = 0; i < N; i++) if (blob[i] === k) out.push(i); return Uint32Array.from(out); };
+  function make(el, name, other) {
+    return KalosPlume.create(el, {
+      renderer: forced,
+      ariaLabel: name === "a" ? "Point map coloured by blob" : "Point map coloured by height",
+      onRenderer: (r) => { state.renderer[name] = r; say(); },
+      onPick: (i) => { state.picked = i; say(); },
+      onSelect: (sel) => { state.sel = sel.length; const o = other(); if (o) o.setSelection(sel, "replace"); say(); },
+      onCamera: (cam) => { const o = other(); if (state.linked && o) o.setCamera(cam); },
+      onLabel: (text) => { const k = blobs.findIndex((B) => B.name === text); const v = name === "a" ? a : b; v.setSelection(blobIndices(k), "replace", { notify: true }); }
+    });
+  }
+  a = make(document.getElementById("a"), "a", () => b);
+  b = make(document.getElementById("b"), "b", () => a);
+  const labels = blobs.map((B) => ({ text: B.name, x: B.c[0], y: B.c[1], z: B.c[2] }));
+  for (const [v, kind] of [[a, "blob"], [b, "height"]]) {
+    v.setPoints({ x, y, z, n: N });
+    v.setColors(colours(kind));
+    v.setAxes([{ label: "X" }, { label: "Y" }, { label: "Z" }]);
+    v.setLabels(labels);
+    v.fit({ animate: false });
+  }
+
+  const pressed = (sel, on) => document.querySelectorAll(sel).forEach((btn) => btn.setAttribute("aria-pressed", String(on(btn))));
+  document.querySelectorAll("[data-mode]").forEach((btn) => btn.addEventListener("click", () => {
+    const m = btn.dataset.mode; for (const v of [a, b]) { v.setMode(m); v.fit({ animate: false }); }
+    pressed("[data-mode]", (x2) => x2.dataset.mode === m);
+  }));
+  document.querySelectorAll("button[data-tool]").forEach((btn) => btn.addEventListener("click", () => {
+    const t = btn.dataset.tool; for (const v of [a, b]) v.setTool(t);
+    pressed("button[data-tool]", (x2) => x2.dataset.tool === t);
+  }));
+  document.getElementById("op").addEventListener("change", (e) => { for (const v of [a, b]) v.setSelectionMode(e.target.value); });
+  document.getElementById("undo").addEventListener("click", () => a.undo());
+  document.getElementById("redo").addEventListener("click", () => a.redo());
+  document.getElementById("fit").addEventListener("click", () => { a.fit(); b.fit(); });
+  document.getElementById("focus").addEventListener("click", () => { const s = a.getSelection(); if (s.length) { a.focus(s); b.focus(s); } });
+  document.getElementById("link").addEventListener("click", (e) => {
+    state.linked = !state.linked; e.currentTarget.setAttribute("aria-pressed", String(state.linked));
+    document.getElementById("views").classList.toggle("single", !state.linked);
+    a.resize(); b.resize(); if (state.linked) b.setCamera(a.getCamera());
+  });
+  document.getElementById("png").addEventListener("click", async () => {
+    const blobOut = await a.toPNG(2);
+    const url = URL.createObjectURL(blobOut);
+    const link = document.createElement("a"); link.href = url; link.download = "plume.png"; link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+  document.getElementById("theme").addEventListener("click", () => {
+    document.documentElement.classList.toggle("dark");
+    a.refreshTheme(); b.refreshTheme(); a.setColors(colours("blob")); b.setColors(colours("height"));
+  });
+
+  // Hooks for automated checks (the browser session reads these).
+  window.harness = {
+    a, b, x, y, z, blob, N, blobs, colours, labels,
+    setDark(on) { document.documentElement.classList.toggle("dark", on); a.refreshTheme(); b.refreshTheme(); a.setColors(colours("blob")); b.setColors(colours("height")); },
+    // Frame cost: `frames` synchronous renders, each after a camera change. WebGL: each is forced
+    // to finish on the GPU by a 1-pixel readback. Canvas 2D: no readback (a readback moves Chrome's
+    // canvas off the GPU and changes what is measured), so this is the main-thread cost only; use
+    // rafBench for delivered frame rate. Returns {mean, p95} in ms.
+    bench(view, frames, orbit) {
+      const host = view === b ? document.getElementById("b") : document.getElementById("a");
+      const cv = host.querySelector(".plume-canvas");
+      const gl = view.getRenderer() === "WebGL 2" ? cv.getContext("webgl2") : null;
+      const px = new Uint8Array(4), times = [];
+      const cam0 = view.getCamera();
+      for (let k = 0; k < frames; k++) {
+        const c = view.getCamera();
+        if (orbit) c.yaw += 0.02; else c.tx += c.span * 0.002;
+        const t0 = performance.now();
+        view.setCamera(c); view.renderSync();
+        if (gl) gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        times.push(performance.now() - t0);
+      }
+      view.setCamera(cam0); view.renderSync();
+      times.sort((p, q2) => p - q2);
+      return { mean: +(times.reduce((s, t) => s + t, 0) / frames).toFixed(2), p95: +times[Math.floor(frames * 0.95)].toFixed(2), frames };
+    },
+    // Frame interval under requestAnimationFrame while the camera orbits every frame.
+    rafBench(view, frames, orbit) {
+      return new Promise((resolve) => {
+        const stamps = []; let k = 0;
+        const step = (t) => { stamps.push(t); const c = view.getCamera(); if (orbit) c.yaw += 0.02; else c.tx += c.span * 0.002; view.setCamera(c); if (++k < frames) requestAnimationFrame(step); else { const d = []; for (let i = 1; i < stamps.length; i++) d.push(stamps[i] - stamps[i - 1]); d.sort((p, q2) => p - q2); resolve({ meanInterval: +(d.reduce((s, t) => s + t, 0) / d.length).toFixed(2), p95: +d[Math.floor(d.length * 0.95)].toFixed(2) }); } };
+        requestAnimationFrame(step);
+      });
+    }
+  };
+  say();
+})();
+</script>
+</body>
+</html>
