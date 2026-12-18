@@ -146,11 +146,14 @@ class CalibrationProblem:
 class _Counter:
     """Counted objective: enforces the budget and keeps the best-so-far history."""
 
-    def __init__(self, problem: CalibrationProblem, budget: int) -> None:
+    def __init__(self, problem: CalibrationProblem, budget: int, tick: Callable[[], None] | None = None) -> None:
         if int(budget) < 1:
             raise BudgetError("budget must be >= 1 simulator evaluation")
         self.problem = problem
         self.budget = int(budget)
+        # Called before every evaluation; it may raise to stop the optimizer (a caller's
+        # wall-clock deadline). It never changes a number: no evaluation is skipped or altered.
+        self.tick = tick
         self.n_evals = 0
         self.n_failed = 0
         self.history: list[float] = []
@@ -166,6 +169,8 @@ class _Counter:
     def residuals(self, theta) -> np.ndarray:
         if self.n_evals >= self.budget:
             raise _BudgetExhausted
+        if self.tick is not None:
+            self.tick()
         th = np.clip(np.asarray(theta, float).reshape(-1), self.problem.bounds[:, 0], self.problem.bounds[:, 1])
         self.n_evals += 1
         try:
@@ -248,17 +253,22 @@ def _interior(problem: CalibrationProblem, x: np.ndarray) -> np.ndarray:
 
 
 def calibrate_least_squares(problem: CalibrationProblem, budget: int, seed: int, *,
-                            n_starts: int = 3) -> CalibrationResult:
+                            n_starts: int = 3, tick: Callable[[], None] | None = None) -> CalibrationResult:
     """Bounded nonlinear least squares (scipy TRF, 2-point Jacobian), multi-start.
 
     Starts are the rows of the shared initial design; every residual call
     (including Jacobian probes) is counted. Stops after `n_starts` converged
     starts or when the budget runs out, so `n_evals` can be below `budget`.
+
+    `tick`, if given, is called before every model evaluation (scipy's TRF has no
+    per-iteration callback that can stop it, the residual function is the one hook it
+    always calls). An exception it raises propagates out of this function unchanged;
+    no partial result is returned.
     """
     from scipy.optimize import least_squares
 
     t0 = time.perf_counter()
-    c = _Counter(problem, budget)
+    c = _Counter(problem, budget, tick)
     width = problem.bounds[:, 1] - problem.bounds[:, 0]
     starts = initial_design(problem, n_starts, seed)
     done, msg = 0, ""

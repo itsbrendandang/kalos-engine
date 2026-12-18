@@ -95,10 +95,18 @@ Third round:
   `62cb4cc`, after the test was written, so the case now asserts the refusal and that nothing changed for
   either tenant.
 
-Still open: the twin fit is synchronous and the slowest accepted request measured 29 s on an Apple M4 Max
-(a twin job needs `kalos/jobs/runner.py`, which this branch does not edit; a time budget is not written
-yet); no test yet has one tenant use another tenant's real ids on every route; `docs/owner-patches/` holds
-four patches; the trust reference file (above).
+- **Twin route time budget.** `POST /api/twin/bioprocess` now stops at a 150 s wall-clock budget
+  (`ROUTE_TIME_BUDGET_S`), checked between units of work, and answers 422 `time_budget_exceeded` with the
+  stage it stopped in and what to drop. Nothing partial is returned; a report that finishes is
+  bit-identical to before. Measured on an Apple M4 Max, accepted requests take up to 72 s (7 runs of 3
+  points with both checks), so the earlier "about 24 s" and "near 30 s" were wrong for the `validate` check.
+- **Tenant ids.** `tests/security/test_r4_cross_tenant_ids.py`: one tenant using another's real ids on 57
+  routes gets the answer a made-up id gets, and the other tenant's rows and files stay byte-identical.
+
+Still open: accepted twin requests can exceed the 30 s many proxies cut at (lower `MAX_WORK_VALIDATE` or
+move the twin to the job queue; design note in `docs/owner-patches/README.md`); three tables share one id
+counter across tenants, so gaps in a tenant's own ids show how many rows others created; `docs/owner-patches/`
+holds four patches; the trust reference file (above).
 
 ### Added - instrument named on a bioprocess twin run, and a run sheet in the demo
 

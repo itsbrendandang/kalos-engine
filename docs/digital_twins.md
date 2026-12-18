@@ -408,7 +408,9 @@ numbers - and instead the work of the optional checks is bounded, in runs x tota
 (`kalos.twins.service.CHECK_WORK_METRIC`):
 
 - `validate` (leave-one-run-out, one refit per run): `MAX_WORK_VALIDATE = 150`. At the bound the fit
-  plus the check is about 27 s here.
+  plus the check was about 27 s in the first measurement; a later pass (table under "Wall-clock budget"
+  below) found requests under this bound that take 32 to 72 s, because many short runs make each
+  refit slow.
 - `scale_up_check` (one refit, so it tracks the main fit rather than the run count):
   `MAX_WORK_SCALE_UP = 1200`. At the bound the fit plus the check is about 25 s here.
 
@@ -423,6 +425,74 @@ Honest limit of this bound: the main fit itself is not bounded, and on the large
 (8 runs x 60 points) it alone takes 24 s here while holding an analysis slot. The route is therefore
 still a slow synchronous call at the top of its size range, bound or no bound; moving the fit to the
 job runner is the fix for that and has not been done.
+
+**Wall-clock budget.** The route also gives the whole report a wall-clock budget,
+`kalos.twins.service.ROUTE_TIME_BUDGET_S = 150` s. Library callers and
+`scripts/export_site_twin.py` pass none and are not timed (`time_budget_s=None`, the default, never
+reads the clock).
+
+- The deadline is cooperative: no thread is killed. It is checked before every model evaluation of
+  a fit (inside the counted objective, since scipy's TRF has no callback that can stop it), before
+  the identifiability analysis, before each simulation of a prediction band, before each fitted
+  curve and before each held-out run of a check. Time is read through an injectable clock
+  (`clock=`), so the tests (`tests/twins/test_twins_r4_time_budget.py`) are deterministic and never
+  sleep.
+- Past the budget the work stops and the route answers **422** `{"error", "fix", "code":
+  "time_budget_exceeded", "stage", "elapsed_s", "budget_s"}`. The reason states the stage it stopped
+  in (`fit`, `fitted curves`, `predictions`, `validate`, `scale_up_check`), the time used and the
+  request's size (runs, total time points, proposed runs). The fix names the optional check to send
+  again as `false` when the stop was inside a check (with the time the fit and predictions took), and
+  otherwise the checks to leave out and the runs, time points or proposed runs to cut; it always adds
+  "retry when the engine is less busy, or use the Python API, which has no time budget". **Nothing
+  partial is returned**: no fit or prediction from a stopped request is sent. The log line is the
+  exception type only.
+- A report that finishes in time is the same, bit for bit, as without the budget: the checks only
+  read the clock. The fitted curves are now computed before the predictions (they use no random
+  draw), which changes no number. Checked three ways: the test compares SHA-256 of the whole
+  response with and without the budget; the ten requests below have the same SHA-256 before and
+  after the change; and `scripts/export_site_twin.py` and `scripts/export_site_sweep.py` rewrite
+  `site/bioprocess-twin.json` and `site/bioprocess-sweep.json` with no diff.
+- Longest unit of work between two checks: the identifiability analysis after the main fit,
+  **0.75 s** on the largest request (8 x 60); one model evaluation there takes about 0.08 s. So the
+  route stops at most about a second after the budget on this machine.
+
+Measured on the review machine (Apple M4 Max, macOS 27.3, Python 3.12.15, numpy 2.5.1, scipy 1.18.0;
+`FIT_BUDGET = 600`, `N_SAMPLES = 200`, seed 0; 6 proposed runs; synthetic runs from
+`tests/twins/test_twins_work_bound_and_floor.py`, split across shake flask and bench bioreactor; one
+run each, before = HEAD 3a28196 without the budget, after = with it). The shapes are the largest the
+route accepts for each check: 8 x 60 points, work 1200 for the scale-up check, work 150 for
+`validate`.
+
+| request (runs x points per run) | work | checks run | before | after | longest gap between checks | same output |
+|---|---|---|---|---|---|---|
+| 8 x 60 | 3840 | none (both over the bound) | 17.5 s | 17.3 s | 0.74 s | yes |
+| 8 x 18-19 | 1200 | scale-up | 26.9 s | 26.4 s | 0.72 s | yes |
+| 6 x 33-34 | 1200 | scale-up | 18.8 s | 19.2 s | 0.51 s | yes |
+| 5 x 48 | 1200 | scale-up | 16.1 s | 17.1 s | 0.35 s | yes |
+| 4 x 60 | 960 | scale-up | 15.2 s | 15.8 s | 0.27 s | yes |
+| 3 x 16-17 | 150 | validate + scale-up | 22.7 s | 23.3 s | 0.25 s | yes |
+| 5 x 6 | 150 | validate + scale-up | 35.8 s | 36.7 s | 0.29 s | yes |
+| 6 x 4-5 | 150 | validate + scale-up | 65.8 s | 66.3 s | 0.57 s | yes |
+| 4 x 9-10 | 148 | validate + scale-up | 32.4 s | 32.2 s | 0.23 s | yes |
+| 7 x 3 | 147 | validate + scale-up | 72.2 s | 70.3 s | 0.46 s | yes |
+
+The previous figures in this section (24.2 s for the 8 x 60 fit, about 27 s and 25 s at the bounds)
+came from earlier runs on the same machine type; the 8 x 60 request measured 17.5 to 18.1 s in this
+pass and the one before it.
+
+**Why 150 s, and the trade-off.** Requests the route accepts today take up to 72 s here (7 runs x 3
+points with both checks). A budget under 30 s, where many proxies cut, would refuse those requests,
+which work today, and would need tighter work bounds or a smaller fit budget, which this change
+does not make. So the budget is 150 s, about twice the slowest measured request, and it is **above
+30 s**. Behind a 30 s proxy the slowest accepted requests still time out at the proxy while the
+engine keeps computing in its analysis slot until it finishes or reaches 150 s. What the budget
+guarantees is narrower: a request stops at the first check after 150 s (on this machine at most
+0.75 s later; a slower host has longer units), so it does not hold an analysis slot for minutes, and
+a request stopped by it gets a reason and a fix instead of a hang. These are one
+machine's timings on synthetic data; a slower host, a busy engine or harder data take longer and
+are then refused, not silently cut. The ways to get every request under 30 s are owner decisions:
+lower `MAX_WORK_VALIDATE` (which refuses `validate` on requests that get it today), or move the twin
+to the job queue (`docs/owner-patches/README.md`, "Bioprocess twin as a background job").
 
 ### 3.7 Vessel type and the plate-to-clinic progression (`kalos.twins.vessels`)
 

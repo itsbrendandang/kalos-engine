@@ -28,6 +28,13 @@ nothing is sent to an instrument and no prediction changes. The work is `kalos.t
   response's `check_work` states the metric, the request's value and both bounds. The
   bounds come from timings on the review machine (docs/digital_twins.md 3.6); they are
   not a lowered fit budget or sample count, which are unchanged.
+- The report has a wall-clock budget, `kalos.twins.service.ROUTE_TIME_BUDGET_S`, checked
+  between units of work (each model evaluation of a fit, each simulation of a band, each
+  held-out run). Past it the work stops and the route answers 422
+  `{"error", "fix", "code": "time_budget_exceeded", "stage", "elapsed_s", "budget_s"}`:
+  the reason, the stage it stopped in, and the check to drop or the runs, time points or
+  proposed runs to cut. Nothing partial is returned. A report that finishes in time is
+  unchanged. The budget and the measured times are in docs/digital_twins.md 3.6, "Wall-clock budget".
 - Data the model cannot use answers 422 `{"error", "code": "invalid_runs"}`; the
   message names the run by position, never by the caller's label or values. A fit
   that cannot support a prediction is a 200 whose predictions are `not_judged`
@@ -38,6 +45,7 @@ from __future__ import annotations
 
 import functools
 import logging
+import time
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends
@@ -52,6 +60,8 @@ from kalos.twins.service import (
     MAX_POINTS_PER_RUN,
     MAX_RUNS,
     MIN_POINTS_PER_RUN,
+    ROUTE_TIME_BUDGET_S,
+    TwinTimeBudgetExceeded,
     bioprocess_twin_report,
 )
 from kalos.twins.systems import DataError, TwinError
@@ -59,6 +69,9 @@ from kalos.twins.systems import DataError, TwinError
 log = logging.getLogger("kalos.portal")
 
 router = APIRouter()
+
+# The clock the route's time budget is read with (tests replace it; it is never the caller's).
+_clock = time.monotonic
 
 _Num = Annotated[float, _Strict(), AllowInfNan(False)]
 _Label = Annotated[str, _Strict(), StringConstraints(min_length=1, max_length=80)]
@@ -137,12 +150,21 @@ async def bioprocess_twin(
     principal: Principal = Depends(require_scope(WRITE)),
 ) -> JSONResponse:
     request = body.model_dump(by_alias=True, exclude_none=True)
+    work = functools.partial(bioprocess_twin_report, request, time_budget_s=ROUTE_TIME_BUDGET_S, clock=_clock)
     try:
-        report = await run_in_slot(functools.partial(bioprocess_twin_report, request), tenant=principal.tenant)
+        report = await run_in_slot(work, tenant=principal.tenant)
     except AnalysisBusy as busy:
         return JSONResponse(
             {"error": str(busy), "code": "engine_busy"}, status_code=503,
             headers={"Retry-After": str(RETRY_AFTER_SECONDS)},
+        )
+    except TwinTimeBudgetExceeded as exc:
+        # Type only: the reason quotes the request's size.
+        log.warning("bioprocess twin refused: %s", type(exc).__name__)
+        return JSONResponse(
+            {"error": exc.reason, "fix": exc.fix, "code": "time_budget_exceeded", "stage": exc.stage,
+             "elapsed_s": round(exc.elapsed_s, 1), "budget_s": exc.budget_s},
+            status_code=422,
         )
     except DataError as exc:
         return _invalid(str(exc))

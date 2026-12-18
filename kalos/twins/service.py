@@ -28,6 +28,16 @@ points). A request above the bound still gets the fit and the predictions; the c
 asked for comes back `not_judged`, naming the bound, the request's size and a fix. The
 response's `check_work` states the metric, the request's value and both bounds.
 
+The route also gives the whole report a wall-clock budget, `ROUTE_TIME_BUDGET_S`
+(`time_budget_s=`; library callers and the demo export pass none and are not timed). The
+deadline is checked between units of work: before every model evaluation of a fit,
+before each simulation of a prediction band, before each held-out run of a check. Past
+it the work stops and `TwinTimeBudgetExceeded` is raised with a reason (the stage, the
+time used, the request's size) and a fix (the optional check to drop, or the runs, time
+points and proposed runs to cut). Nothing partial is returned. A report that finishes
+inside the budget is the same, bit for bit, as one computed without a budget: the
+checks read the clock and never touch a seed, a draw or an evaluation.
+
 `<instrument>` is a key of `kalos.twins.instruments.INSTRUMENTS`: reference metadata
 copied from a public catalogue. It is stated by the caller, never inferred, changes no
 prediction, and Kalos sends nothing to the instrument. The response's `instruments`
@@ -51,7 +61,8 @@ sent as `null`, never as a made-up value.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+import time
+from collections.abc import Callable, Mapping, Sequence
 from typing import Any
 
 import numpy as np
@@ -110,7 +121,9 @@ MAX_WORK_VALIDATE = 150
 #: Largest `CHECK_WORK_METRIC` value this route still runs `scale_up_check` for (one refit, so looser).
 MAX_WORK_SCALE_UP = 1200
 #: Measured on the review machine, FIT_BUDGET=600 and N_SAMPLES=200, seconds (see docs/digital_twins.md
-#: 3.6). The bounds above keep the fit plus the check that was asked for near 30 s.
+#: 3.6). The bounds were meant to keep the fit plus the check near 30 s. They do for the scale-up
+#: check, not for `validate`: at work <= 150, many short runs make leave-one-run-out slow (7 runs x 3
+#: points with both checks took 72 s there); `ROUTE_TIME_BUDGET_S` below caps what that costs.
 CHECK_WORK_MEASURED = (
     "measured here (fit budget 600, 200 samples): 3 runs x 13 points (work 117) fit 4.8 s, "
     "leave-one-run-out 15.2 s; 4 x 15 (240) fit 10.0 s, check 34.1 s, scale-up 6.6 s; "
@@ -123,6 +136,88 @@ CHECK_WORK_NOTE = (
     "reported as not_judged with its reason and a fix, while the fit and the predictions are still "
     f"computed in full. {CHECK_WORK_MEASURED}."
 )
+
+#: Wall-clock budget of one `POST /api/twin/bioprocess` report, in seconds. The route passes it;
+#: library callers and scripts/export_site_twin.py are not budgeted unless they pass `time_budget_s`.
+#: Sized so every request the route accepts today finishes on the measured timings with headroom
+#: (docs/digital_twins.md 3.6, "Wall-clock budget"); it is above the 30 s many proxies cut at, see there for the trade-off.
+ROUTE_TIME_BUDGET_S = 150.0
+#: Stages of a report, in the order they run. The deadline names the one it stopped in.
+STAGES = ("fit", "fitted curves", "predictions", "validate", "scale_up_check")
+
+
+class TwinTimeBudgetExceeded(Exception):
+    """The report ran past its wall-clock budget and was stopped; nothing partial is returned.
+
+    `reason` and `fix` are built from the request's size and the measured elapsed time,
+    never from the caller's labels or values."""
+
+    def __init__(self, reason: str, fix: str, *, stage: str, elapsed_s: float, budget_s: float) -> None:
+        super().__init__(reason)
+        self.reason, self.fix, self.stage = reason, fix, stage
+        self.elapsed_s, self.budget_s = float(elapsed_s), float(budget_s)
+
+
+class _OutOfTime(Exception):
+    """Internal: raised by `_Deadline` from inside the fit or a prediction to unwind the work."""
+
+
+class _Deadline:
+    """Cooperative wall-clock deadline: `check()` is called between units of work."""
+
+    def __init__(self, budget_s: float, clock: Callable[[], float]) -> None:
+        self.budget_s = float(budget_s)
+        self.clock = clock
+        self.start = clock()
+        self.stage = STAGES[0]
+        self.stage_done: dict[str, float] = {}
+
+    def elapsed(self) -> float:
+        return self.clock() - self.start
+
+    def enter(self, stage: str) -> None:
+        """Close the current stage (recording when it ended) and check the deadline in the next."""
+        self.stage_done[self.stage] = self.elapsed()
+        self.stage = stage
+        self.check()
+
+    def check(self) -> None:
+        if self.elapsed() > self.budget_s:
+            raise _OutOfTime
+
+
+def _out_of_time(deadline: _Deadline, *, n_runs: int, n_points: int, n_candidates: int,
+                 checks: Sequence[str]) -> TwinTimeBudgetExceeded:
+    """The refusal for a report stopped at `deadline.stage`: what ran, what to send instead."""
+    stage, budget = deadline.stage, deadline.budget_s
+    elapsed = deadline.elapsed()
+    reason = (f"stopped after {elapsed:.1f} s, past this route's budget of {budget:g} s, while computing "
+              f"'{stage}' for {n_runs} run(s) with {n_points} time points in all and {n_candidates} proposed "
+              "run(s). Nothing was returned: no fit, prediction or check from this request stands in for "
+              "the full answer.")
+    fixes: list[str] = []
+    if stage in ("validate", "scale_up_check"):
+        before = deadline.stage_done.get("predictions")
+        took = f" (they took {before:.1f} s of the {budget:g} s here)" if before is not None else ""
+        fixes.append(f"send the request again with '{stage}' false: the fit and the predictions finished "
+                     f"inside the budget{took}")
+        other = [c for c in checks if c != stage]
+        if other:
+            fixes.append(f"'{other[0]}' was also requested and refits the model too; leave it out as well if "
+                         "the retry runs out of time")
+    else:
+        if checks:
+            fixes.append("leave out " + " and ".join(f"'{c}'" for c in checks) + " (each refits the model)")
+        fixes.append(f"send fewer runs or fewer time points per run than this request's {n_runs} run(s) "
+                     f"and {n_points} time points: the fit simulates every time point of every run at each "
+                     "model evaluation")
+        if stage == "predictions" and n_candidates:
+            fixes.append(f"send fewer proposed runs than {n_candidates} (each is simulated {N_SAMPLES} "
+                         "times for its band)")
+    fixes.append("retry when the engine is less busy, or run the report through the Python API "
+                 "(kalos.twins.service.bioprocess_twin_report), which has no time budget")
+    return TwinTimeBudgetExceeded(reason, "; ".join(fixes), stage=stage, elapsed_s=elapsed, budget_s=budget)
+
 
 MODEL_NOTE = (
     "Fed-batch model: Monod growth, Luedeking-Piret product formation, known feed. It has no oxygen "
@@ -327,12 +422,14 @@ def _build_candidates(specs: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]
     return out
 
 
-def _fitted_curves(twin: BioprocessTwin) -> list[dict[str, Any]]:
+def _fitted_curves(twin: BioprocessTwin, deadline: _Deadline | None = None) -> list[dict[str, Any]]:
     """The fitted model on each run's own time points (a fit, not a prediction of a new run)."""
     if twin.result is None or twin.result.theta_hat is None:
         return []
     curves: list[dict[str, Any]] = []
     for run in twin.runs:
+        if deadline is not None:
+            deadline.check()  # outside the try below, which turns a failed integration into a gap
         try:
             sim = simulate(twin.system, twin.result.theta_hat, run.s0, run.t, run.u, kind="predicted",
                            method="LSODA", rtol=1e-7, atol=1e-9)
@@ -362,26 +459,59 @@ def _check_work(runs: Sequence[Any]) -> tuple[int, int]:
 
 
 def bioprocess_twin_report(request: Mapping[str, Any], *, budget: int = FIT_BUDGET,
-                           n_samples: int = N_SAMPLES, bound_checks: bool = True) -> dict[str, Any]:
+                           n_samples: int = N_SAMPLES, bound_checks: bool = True,
+                           time_budget_s: float | None = None,
+                           clock: Callable[[], float] = time.monotonic) -> dict[str, Any]:
     """Fit, predict and (optionally) validate. Raises `DataError` for input the model cannot use.
 
     `bound_checks=False` runs the two optional checks whatever their size. It is for offline
     callers (the demo export, a notebook); the HTTP route always keeps the bound.
+
+    `time_budget_s` (seconds, read through `clock`) stops the work cooperatively once it is
+    spent and raises `TwinTimeBudgetExceeded`; None (the default) never reads the clock.
     """
     s_feed = _num(request, "s_feed_g_l", "request")
     if s_feed <= 0:
         raise DataError("request: 's_feed_g_l' (substrate concentration of the feed, g/L) must be > 0")
     runs, summaries = _build_runs(request.get("runs") or [])
     candidates = _build_candidates(request.get("candidates") or [])
+    work, n_points = _check_work(runs)
+    if time_budget_s is None:
+        return _report(request, s_feed, runs, summaries, candidates, work, n_points, budget=budget,
+                       n_samples=n_samples, bound_checks=bound_checks, deadline=None)
+    deadline = _Deadline(time_budget_s, clock)
+    try:
+        return _report(request, s_feed, runs, summaries, candidates, work, n_points, budget=budget,
+                       n_samples=n_samples, bound_checks=bound_checks, deadline=deadline)
+    except _OutOfTime:
+        # Only the checks this request would run: one over its work bound costs nothing to leave in.
+        checks = [c for c, bound in (("validate", MAX_WORK_VALIDATE), ("scale_up_check", MAX_WORK_SCALE_UP))
+                  if request.get(c) and (not bound_checks or work <= bound)]
+        raise _out_of_time(deadline, n_runs=len(runs), n_points=n_points, n_candidates=len(candidates),
+                           checks=checks) from None
 
-    twin = BioprocessTwin(s_feed=s_feed, level=LEVEL, n_samples=n_samples, seed=SEED).fit(runs, budget=budget)
+
+def _report(request: Mapping[str, Any], s_feed: float, runs: list[Any], summaries: list[dict[str, Any]],
+            candidates: list[dict[str, Any]], work: int, n_points: int, *, budget: int, n_samples: int,
+            bound_checks: bool, deadline: _Deadline | None) -> dict[str, Any]:
+    def stage(name: str) -> None:
+        if deadline is not None:
+            deadline.enter(name)
+
+    twin = BioprocessTwin(s_feed=s_feed, level=LEVEL, n_samples=n_samples, seed=SEED,
+                          tick=None if deadline is None else deadline.check).fit(runs, budget=budget)
+    # The fitted curves use no random draw, so computing them here, before the predictions,
+    # leaves every number as it was; it lets the deadline say "the fit and predictions finished".
+    stage("fitted curves")
+    fitted = _fitted_curves(twin, deadline)
+    stage("predictions")
     predictions = [p.to_dict() for p in twin.rank_candidates(candidates)] if candidates else []
     kinds = sorted({r.kind for r in runs})
-    work, n_points = _check_work(runs)
 
     validation = None
     if request.get("validate"):
         if not bound_checks or work <= MAX_WORK_VALIDATE:
+            stage("validate")
             validation = twin.validate().to_dict()
         else:
             reason, fix = _over_bound("validate", work, MAX_WORK_VALIDATE, len(runs), n_points)
@@ -390,6 +520,7 @@ def bioprocess_twin_report(request: Mapping[str, Any], *, budget: int = FIT_BUDG
     scale_up = None
     if request.get("scale_up_check"):
         if not bound_checks or work <= MAX_WORK_SCALE_UP:
+            stage("scale_up_check")
             scale_up = twin.validate_scale_up().to_dict()
         else:
             reason, fix = _over_bound("scale_up_check", work, MAX_WORK_SCALE_UP, len(runs), n_points)
@@ -404,7 +535,7 @@ def bioprocess_twin_report(request: Mapping[str, Any], *, budget: int = FIT_BUDG
         "progression": _progression(summaries, candidates),
         "instruments": _instruments(summaries, candidates),
         "data_kinds": kinds,
-        "fitted": _fitted_curves(twin),
+        "fitted": fitted,
         "predictions": predictions,
         "ranked_by": "P",
         "validation": validation,

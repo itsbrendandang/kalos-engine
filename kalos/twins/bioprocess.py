@@ -369,7 +369,12 @@ class BioprocessTwin:
     """Fit a fed-batch model to past runs and predict proposed runs (see module docstring)."""
 
     def __init__(self, *, s_feed: float = 400.0, param_bounds=None, level: float = 0.9,
-                 n_samples: int = 200, seed: int = 0) -> None:
+                 n_samples: int = 200, seed: int = 0, tick: Callable[[], None] | None = None) -> None:
+        """`tick`, if given, is called between units of work: before every model evaluation
+        of a fit, before identifiability, before each simulation of a prediction band and
+        before each held-out run of a check. It may raise to stop the work (a caller's
+        wall-clock deadline); the exception propagates unchanged and nothing partial is
+        returned. It never changes a number: no seed, draw or evaluation depends on it."""
         if not 0.5 <= level < 1.0:
             raise DataError("level must be in [0.5, 1)")
         self.system = FedBatchBioreactor(s_feed=s_feed, param_bounds=param_bounds)
@@ -381,6 +386,11 @@ class BioprocessTwin:
         self.report: IdentifiabilityReport | None = None
         self.noise_sd: np.ndarray | None = None  # per observed channel, in g/L
         self.fit_refusal: tuple[str, str] | None = None
+        self.tick = tick
+
+    def _tick(self) -> None:
+        if self.tick is not None:
+            self.tick()
 
     # ------------------------------------------------------------------ fit
     def _fit(self, runs: Sequence[Trajectory], budget: int
@@ -399,7 +409,7 @@ class BioprocessTwin:
         except DataError as exc:
             return None, None, None, (str(exc), "check the run data (every channel must vary and be finite)")
         try:
-            res = calibrate(problem, budget, self.seed, method="least_squares")
+            res = calibrate(problem, budget, self.seed, method="least_squares", tick=self.tick)
         except (ValueError, FloatingPointError, OverflowError) as exc:
             # e.g. a channel whose spread is at rounding level: the scaled residuals overflow
             return None, None, None, (f"the fit failed numerically ({type(exc).__name__}: {exc})",
@@ -411,6 +421,7 @@ class BioprocessTwin:
             # the best point seen so far is not an estimate: no interval or prediction is built on it
             return res, None, None, (f"the fit did not converge within {budget} model evaluations "
                                      f"({res.message})", "raise the budget")
+        self._tick()
         try:
             rep = analyze_identifiability(problem, res.theta_hat, level=self.level)
         except (IntegrationError, ParameterError) as exc:
@@ -517,6 +528,7 @@ class BioprocessTwin:
                 reason=f"only {len(draws)} of {n_drawn} parameter samples fall inside the parameter bounds: "
                        "the parameter uncertainty is too wide for a band",
                 fix="add runs, or narrow the parameter bounds from prior knowledge")
+        self._tick()
         try:
             central = simulate(self.system, theta, s0, t_eval, feed, kind="predicted", method="LSODA",
                                rtol=1e-7, atol=1e-9)
@@ -526,6 +538,7 @@ class BioprocessTwin:
                                  fix="check the initial state, feed profile and duration")
         outs, vols = [], []
         for d in draws:
+            self._tick()
             try:
                 tr = simulate(self.system, d, s0, t_eval, feed, kind="predicted", method="LSODA",
                               rtol=1e-6, atol=1e-8)
@@ -623,6 +636,7 @@ class BioprocessTwin:
         final_err: list[float] = []
         pooled_sd = np.vstack([r.observations for r in runs]).std(axis=0)
         for i, held in enumerate(runs):
+            self._tick()
             rest = [r for k, r in enumerate(runs) if k != i]
             res, rep, noise, refusal = self._fit(rest, b)
             row: dict[str, Any] = {"run": held.label or f"run {i}"}
@@ -699,6 +713,7 @@ class BioprocessTwin:
         hits = np.zeros(3)
         n_pts = 0
         for i, held in enumerate(held_runs):
+            self._tick()
             row: dict[str, Any] = {"run": held.label or f"run {i}"}
             assert held.s0 is not None
             pred = self._predict(res.theta_hat, rep.covariance, noise, held.s0, held.t, held.u, rest,
