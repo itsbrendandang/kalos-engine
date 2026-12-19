@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Kalos — demo workspace</title>
-<meta name="description" content="Kalos Engine demo workspace: Bayesian optimization, interval checks, digital-twin calibration and a bioprocess twin with a plate-to-clinic vessel progression, all on synthetic data.">
+<meta name="description" content="Kalos Engine demo workspace: Bayesian optimization, interval checks, digital-twin calibration and a bioprocess twin with a plate-to-clinic vessel progression, and a design-space map of a campaign, all on synthetic data.">
 <script>
   // Theme before first paint: "light" | "dark" | "system" (default), stored with the layout.
   try { const t = (JSON.parse(localStorage.getItem("kalos-demo") || "{}").theme) || "system";
@@ -20,6 +20,7 @@
 <link rel="stylesheet" href="design/tables.css">
 <link rel="stylesheet" href="design/inspector.css">
 <link rel="stylesheet" href="design/charts.css">
+<link rel="stylesheet" href="design/explorer.css">
 <link rel="stylesheet" href="design/motion.css">
 </head>
 <body>
@@ -31,6 +32,7 @@
       <button data-view="twin" title="Digital twin (2)" aria-label="Digital twin"><svg viewBox="0 0 24 24"><path d="M3 12c2-9 4-9 6 0s4 6 5 0 3-4 4 0 2 2 3 0"/></svg></button>
       <button data-view="bio" title="Bioprocess twin (3)" aria-label="Bioprocess twin"><svg viewBox="0 0 24 24"><path d="M9 3h6M10 3v5l-4.5 9a2.5 2.5 0 0 0 2.2 3.6h8.6a2.5 2.5 0 0 0 2.2-3.6L14 8V3M7.5 14h9"/></svg></button>
       <button data-view="bench" title="Benchmarks (4)" aria-label="Benchmarks"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M21 20H3"/></svg></button>
+      <button data-view="ex" title="Explorer (5)" aria-label="Explorer"><svg viewBox="0 0 24 24"><circle cx="6" cy="8" r="1.5"/><circle cx="11" cy="15" r="1.5"/><circle cx="17" cy="6" r="1.5"/><circle cx="18" cy="17" r="1.5"/><circle cx="5" cy="18" r="1.5"/><circle cx="12" cy="9" r="1.5"/></svg></button>
     </nav>
     <span class="grow"></span>
     <button data-act="palette" title="Command palette (Ctrl/⌘ K)" aria-label="Command palette"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg></button>
@@ -75,6 +77,9 @@
   <div><input type="text" id="paletteInput" placeholder="Type a command" aria-label="Command"><ul id="paletteList" role="listbox"></ul></div>
 </div>
 <noscript>This demo needs JavaScript. The engine itself is Python: https://github.com/itsbrendandang/kalos-engine</noscript>
+<script src="explorer/plume.js"></script>
+<script src="explorer/logic.js"></script>
+<script src="explorer/view.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

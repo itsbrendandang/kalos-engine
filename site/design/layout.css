@@ -26,6 +26,8 @@ html, body { height: 100%; margin: 0; }
 .side .resize.x { right: -4px; } .insp .resize.x { left: -4px; }
 .resize:hover, .resize.drag { background: color-mix(in srgb, var(--edge-strong) 35%, transparent); }
 .scrim { display: none; }
+/* Wide layout: each panel keeps its own column, so hiding the sidebar or inspector cannot move the main area into a zero-width column. */
+@media (min-width: 1280px) { .app > .side { grid-column: 2; } .app > .main { grid-column: 3; } .app > .insp { grid-column: 4; } }
 @media (max-width: 1279px) {
   .app { grid-template-columns: var(--rail-w) 1fr; }
   .side, .insp { position: fixed; top: 0; bottom: 0; z-index: var(--z-drawer); width: min(320px, 86vw); box-shadow: var(--shadow-pop); }

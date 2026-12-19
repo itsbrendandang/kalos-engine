@@ -1550,8 +1550,7 @@ void main() {
 
         ctx.textAlign = "left";
         ctx.fillText(lx, ox + len + 4, oy);
-        ctx.textAlign = "center";
-        ctx.fillText(ly, ox, oy - len - 8);
+        ctx.fillText(ly, ox - 4, oy - len - 8); // left-aligned, so a long label is not cut at the edge
       } else {
         const cx = pad + len + 6;
         const cy = height - pad - len - 6;
@@ -1589,7 +1588,7 @@ void main() {
 
           const lx = cx + ax.sx * (len + labelOff);
           const ly = cy - ax.sy * (len + labelOff);
-          ctx.fillText(ax.label, lx, ly);
+          ctx.fillText(ax.label, Math.max(lx, ctx.measureText(ax.label).width / 2 + 2), ly); // keep long labels inside the left edge
         }
       }
       ctx.restore();

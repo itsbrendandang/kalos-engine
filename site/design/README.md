@@ -21,6 +21,7 @@ the licence texts sit beside the files.
 | `tables.css` | Sticky-header tables |
 | `inspector.css` | Tabs, key-value lists, groups, workflow step strip (`.step-strip`), scrollable inspector tables (`.table-scroll`) |
 | `charts.css` | Axes, grid, series, feed/volume series (`.feed-line`, `.feed-ref`, `.vol-line`), legend, empty state, feed map (`.map-bar`, `.map-legend`, `.hm-*`), the vessel schematic canvas (it reads its colours from the tokens) |
+| `explorer.css` | The Explorer map: point-cloud host, selection box, map labels (`.plume-*`), the one- or two-map stage (`.ex-stage`, `.ex-pane`), pickers (`.ex-pick`), legend swatches and value ramps (`.ex-sw`, `.ex-ramp`, `.ex-scale`). The map canvas reads its colours from the tokens |
 | `motion.css` | Transitions (functional only) |
 
 Rules: charcoal fill for the one primary action; `--brand` only as a fill behind charcoal text

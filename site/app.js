@@ -900,9 +900,10 @@ const BM = (() => {
 
 let legH = 20; const plotH = el => el.clientHeight - legH; // the legend sits above the plot, in flow; drawChart measures it
 const VIEWS = { optimize: BO, twin: TW, bio: BIO, bench: BM };
+// The Explorer lives in explorer/view.js; it is added below, once the shell helpers it needs exist.
 const viewTab = extra => `<div class="group"><div class="section">Display</div>${extra}<div class="field"><label for="prec">Decimal places</label><span></span><select id="prec">${[2, 3, 4, 5, 6].map(n => `<option ${n === S.precision ? "selected" : ""}>${n}</option>`).join("")}</select></div>
   <p class="note">Click any number to copy it at full precision.</p></div>
-  <div class="group"><div class="section">Shortcuts</div><dl class="kv"><dt>Command palette</dt><dd><kbd>Ctrl/⌘ K</kbd></dd><dt>Measure proposal</dt><dd><kbd>N</kbd></dd><dt>Calibrate</dt><dd><kbd>C</kbd></dd><dt>Sidebar, inspector, history</dt><dd><kbd>[</kbd> <kbd>]</kbd> <kbd>\\</kbd></dd><dt>Workspaces</dt><dd><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></dd></dl></div>`;
+  <div class="group"><div class="section">Shortcuts</div><dl class="kv"><dt>Command palette</dt><dd><kbd>Ctrl/⌘ K</kbd></dd><dt>Measure proposal</dt><dd><kbd>N</kbd></dd><dt>Calibrate</dt><dd><kbd>C</kbd></dd><dt>Sidebar, inspector, history</dt><dd><kbd>[</kbd> <kbd>]</kbd> <kbd>\\</kbd></dd><dt>Workspaces</dt><dd><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> <kbd>5</kbd></dd></dl></div>`;
 const about = () => `<div class="group"><p>This page is a static demonstration on synthetic data. Optimize and Digital twin are small JavaScript re-implementations that run in your browser; they are not the Python engine. Bioprocess twin shows output the Python engine computed for three simulated requests and saved with this page (<a href="${REPO}/blob/feat/kalos-2.0/scripts/export_site_twin.py">export_site_twin.py</a>); nothing is refitted in the browser. Instrument facts on its run sheet are copied from a public catalogue and were not checked by Kalos. Nothing here was measured in a lab or on physical hardware.</p></div>
   <div class="group"><div class="section">The real thing</div><p><a href="${REPO}">kalos-engine</a>: the optimization, reliability and digital-twin code, with benchmarks.</p><p><a href="https://github.com/itsbrendandang/kalos-web">kalos-web</a>: the scientist-facing workbench (a server application, not hosted here).</p></div>
   <div class="group"><div class="section">Python API</div><pre class="cmd">from kalos.optimization import Campaign, SearchSpace, Objective\n\nspace = SearchSpace(continuous={"damping": (0.1, 2.0), "stiffness": (1.0, 20.0)})\ncampaign = Campaign(search_space=space, objective=Objective.minimize("trajectory_error"), strategy="auto", seed=42)\ncampaign.add_observations(data)\nrecommendations = campaign.recommend(batch_size=4)\nreport = campaign.evaluate()</pre></div>`;
@@ -924,6 +925,7 @@ function drawChart() {
   if (chromeH && chromeH !== legH) { legH = chromeH; c.innerHTML = v.chart(c); }
   const svg = c.querySelector("svg[height]");
   if (svg && +svg.getAttribute("height") > Math.max(0, c.clientHeight - legH)) c.classList.add("scroll-y");
+  if (v.mount) v.mount(c); // a view with a persistent canvas re-attaches it here
 }
 function focusKey() {
   const a = document.activeElement;
@@ -963,7 +965,7 @@ function render(fkOverride) {
   const v = VIEWS[S.view]; applyLayout();
   document.querySelectorAll(".rail [data-view]").forEach(b => b.toggleAttribute("aria-current", false) || (b.dataset.view === S.view && b.setAttribute("aria-current", "page")));
   $("title").textContent = v.title; $("subtitle").textContent = v.subtitle(); $("actions").innerHTML = v.actions; $("sideTitle").textContent = v.sideTitle;
-  const items = v.list().filter(i => i.head || i.label.toLowerCase().includes(filter));
+  const items = v.list().filter(i => i.head || i.keep || i.label.toLowerCase().includes(filter));
   $("sideList").innerHTML = items.some(i => !i.head) ? items.map(i => i.head ? `<li class="section head">${esc(i.head)}</li>` : `<li><button data-pick="${esc(i.id)}" ${i.cur ? 'aria-current="true"' : ""}><span>${esc(i.label)}</span><span class="muted">${esc(i.meta)}</span></button></li>`).join("") : `<li class="pad muted">${$("filter").value ? "Nothing matches." : "Nothing here yet."}</li>`;
   const t = v.tabs.includes(tab[S.view]) ? tab[S.view] : v.tabs[0];
   $("tabs").innerHTML = v.tabs.map(n => `<button role="tab" aria-selected="${n === t}" tabindex="${n === t ? 0 : -1}" data-tab="${n}">${n}</button>`).join("");
@@ -975,15 +977,18 @@ function render(fkOverride) {
   restoreFocus(fk);
 }
 function setHot(i) { if (hot === i) return; hot = i; if (S.view !== "optimize") return; drawChart(); document.querySelectorAll("#tableWrap tr[data-i]").forEach(r => r.classList.toggle("hot", +r.dataset.i === hot)); }
-function setTheme(t) { S.theme = t; save(); document.documentElement.classList.toggle("dark", t === "dark" || (t === "system" && matchMedia("(prefers-color-scheme: dark)").matches)); say(`Theme: ${t}`); }
+function setTheme(t) { S.theme = t; save(); document.documentElement.classList.toggle("dark", t === "dark" || (t === "system" && matchMedia("(prefers-color-scheme: dark)").matches)); EX.theme(); say(`Theme: ${t}`); }
 function downloadCsv() { const tb = VIEWS[S.view].table(); if (!tb.csv.length) { say("Nothing to download yet"); return; }
   const cell = v => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : v; // labels can contain commas
-  const blob = new Blob([[tb.cols.map(c => Array.isArray(c) ? c[0] : c).join(","), ...tb.csv.map(r => r.map(cell).join(","))].join("\n")], { type: "text/csv" }), a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `kalos-demo-${S.view}.csv`; a.click(); URL.revokeObjectURL(a.href); say("CSV downloaded"); }
+  const text = tb.csvText ? tb.csvText() : [tb.cols.map(c => Array.isArray(c) ? c[0] : c).join(","), ...tb.csv.map(r => r.map(cell).join(","))].join("\n");
+  const blob = new Blob([text], { type: "text/csv" }), a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = tb.csvName || `kalos-demo-${S.view}.csv`; a.click(); URL.revokeObjectURL(a.href); say("CSV downloaded"); }
 const toggle = k => { S[k] = S[k] === "off" ? "on" : "off"; if (narrow() && S[k] === "on") S[k === "side" ? "insp" : "side"] = k === "bottom" ? S[k === "side" ? "insp" : "side"] : "off"; if (!narrow()) save(); render(); };
 const go = v => { BIO.stop(); S.view = v; hot = null; filter = ""; $("filter").value = ""; save(); render(); };
+const EX = KalosExplorerView({ $, S, esc, num, exactNum, say, render: fk => render(fk), REPO, viewTab, about, filterText: () => filter, setTab: t => { tab.ex = t; } });
+VIEWS.ex = EX;
 
 const COMMANDS = [
-  ["Go to Optimize", "1", () => go("optimize")], ["Go to Digital twin", "2", () => go("twin")], ["Go to Bioprocess twin", "3", () => go("bio")], ["Go to Benchmarks", "4", () => go("bench")],
+  ["Go to Optimize", "1", () => go("optimize")], ["Go to Digital twin", "2", () => go("twin")], ["Go to Bioprocess twin", "3", () => go("bio")], ["Go to Benchmarks", "4", () => go("bench")], ["Go to Explorer", "5", () => go("ex")],
   ["Measure proposal", "N", () => { go("optimize"); BO.measure(1); }], ["Run 10 proposals", "", () => { go("optimize"); BO.measure(10); }], ["Calibrate oscillator", "C", () => { go("twin"); TW.calibrate(); }],
   ["Toggle sidebar", "[", () => toggle("side")], ["Toggle inspector", "]", () => toggle("insp")], ["Toggle history panel", "\\", () => toggle("bottom")],
   ["Download history as CSV", "", downloadCsv], ["Theme: light", "", () => setTheme("light")], ["Theme: dark", "", () => setTheme("dark")], ["Theme: follow system", "", () => setTheme("system")],
@@ -1016,6 +1021,7 @@ document.addEventListener("click", e => {
   if (el.dataset.tab) { tab[S.view] = el.dataset.tab; return render(); }
   if (el.dataset.cmd !== undefined) return runCmd(+el.dataset.cmd);
   if (el.dataset.copy !== undefined && !el.dataset.act) { const v = el.dataset.copy; (navigator.clipboard ? navigator.clipboard.writeText(v) : Promise.reject()).then(() => say(`Copied ${v}`), () => say(`Copy failed; value is ${v}`)); return; }
+  if (el.dataset.act && el.dataset.act.startsWith("ex")) { if (S.view === "ex" && !el.disabled && EX.act(el.dataset)) render(); return; }
   switch (el.dataset.act) {
     case "measure": return BO.measure(1); case "run10": return BO.measure(10); case "calibrate": return TW.calibrate();
     case "resetProblem": BO.reset(); say("Function restarted"); return render();
@@ -1039,7 +1045,8 @@ document.addEventListener("input", e => { const t = e.target;
   else if (t.id === "bioT") BIO.setTime(+t.value);
   else if (t.id === "prec") { S.precision = +t.value; save(); render(); }
   else if (t.id === "truth") { S.truth = t.checked; save(); render(); }
-  else if (t.id === "paletteInput") { palSel = 0; drawPalette(); } });
+  else if (t.id === "paletteInput") { palSel = 0; drawPalette(); }
+  else if (t.dataset.ex && S.view === "ex") EX.input(t); });
 document.addEventListener("mouseover", e => {
   if (S.view === "bio" && BIO.isMap()) {
     const cellEl = e.target.closest && e.target.closest("[data-ci][data-cj]");
@@ -1098,7 +1105,7 @@ document.addEventListener("keydown", e => {
   }
   if (e.target.matches("input, select, textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
   const k = e.key.toLowerCase();
-  if (k === "1") go("optimize"); else if (k === "2") go("twin"); else if (k === "3") go("bio"); else if (k === "4") go("bench");
+  if (k === "1") go("optimize"); else if (k === "2") go("twin"); else if (k === "3") go("bio"); else if (k === "4") go("bench"); else if (k === "5") go("ex");
   else if (k === "n" && S.view === "optimize") BO.measure(1); else if (k === "c" && S.view === "twin") TW.calibrate();
   else if (k === "[") toggle("side"); else if (k === "]") toggle("insp"); else if (k === "\\") toggle("bottom"); else if (k === "escape" && narrow()) { S.side = "off"; S.insp = "off"; render(); }
 });

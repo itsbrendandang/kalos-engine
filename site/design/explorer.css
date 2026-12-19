@@ -76,3 +76,25 @@
   outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
+
+/* Explorer workspace shell: map stage (one map, or two side by side), pickers, legend swatches. */
+.ex-stage { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
+.ex-stage.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ex-pane { position: relative; min-width: 0; min-height: 0; border: 1px solid var(--edge); }
+.ex-pane > div { position: absolute; inset: 0; }
+.ex-pick { display: inline-flex; align-items: center; gap: var(--space-1); font-size: 12px; color: var(--text-muted); }
+.ex-sw { display: inline-block; width: 8px; height: 8px; border-radius: 50%; vertical-align: middle; margin-right: 4px; background: var(--edge); }
+.ex-sw.t-info { background: var(--info); } .ex-sw.t-warning { background: var(--warning); } .ex-sw.t-success { background: var(--success); }
+.ex-sw.t-danger { background: var(--danger); } .ex-sw.t-neutral { background: var(--neutral); } .ex-sw.t-brand { background: var(--brand); }
+.ex-sw.t-series-measured { background: var(--series-measured); } .ex-sw.t-series-proposal { background: var(--series-proposal); }
+.ex-sw.t-edge-strong { background: var(--edge-strong); } .ex-sw.t-edge { background: var(--edge); }
+.ex-ramp { display: inline-block; width: 96px; height: 8px; vertical-align: middle; background: linear-gradient(to right, var(--heat-0), var(--heat-1), var(--heat-2), var(--heat-3), var(--heat-4), var(--heat-5), var(--heat-6), var(--heat-7), var(--heat-8)); }
+.ex-ramp.u { background: linear-gradient(to right, var(--heat-u-0), var(--heat-u-1), var(--heat-u-2), var(--heat-u-3), var(--heat-u-4), var(--heat-u-5), var(--heat-u-6), var(--heat-u-7), var(--heat-u-8)); }
+@media (max-width: 1023px) { .ex-stage.two { grid-template-columns: minmax(0, 1fr); grid-template-rows: repeat(2, minmax(0, 1fr)); } }
+.ex-pick select { max-width: 240px; }
+.ex-scale { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
+.map-legend > span { white-space: nowrap; }
+/* The map never shrinks below a usable height; on a short or narrow screen the work area scrolls instead. */
+.chart:has(> .ex-stage) { overflow-y: auto; }
+.ex-stage { flex: 1 0 auto; min-height: 280px; }
+@media (max-width: 1023px) { .ex-stage.two { min-height: 560px; } }

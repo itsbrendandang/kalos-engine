@@ -4,6 +4,27 @@ Newest first.
 
 ## Unreleased
 
+### Added - Explorer workspace in the demo site
+
+A fifth workspace in `site/` draws one campaign's design space as a point map (measured runs, the engine's
+proposals and a few thousand scored candidate recipes), from `site/explorer.json`, which the Python engine
+writes (`scripts/export_site_explorer.py`, `docs/site_explorer_data.md`). Nothing is fitted in the browser.
+
+- 2D or 3D map, laid out by a linear projection of the settings or by two or three chosen settings; colour by
+  any group or value; two linked maps side by side; box and lasso selection with add, remove, overlap, undo
+  and redo; search by field, group level or point; PNG and CSV download.
+- The selection summary gives measured and predicted figures over separate points and never combines them.
+  Points with no value are drawn muted and counted. A campaign with too little data shows the engine's
+  refusal and its reason instead of a prediction. The trust panel shows the engine's own text.
+- Renderer: WebGL 2 with a Canvas 2D fallback, no dependency (`site/explorer/plume.js`). The interaction was
+  inspired by Cellplume, a single-cell viewer; no code or data from it is used.
+- Tests: `node --test site/explorer/*.test.mjs`, `tests/site/test_site_explorer.py`.
+
+### Fixed - demo layout
+
+- On a wide screen, hiding the sidebar moved the main area into a zero-width column. Each panel now keeps
+  its own column (`site/design/layout.css`).
+
 ### Fixed - defects found by an external review of the twin, conformal and campaign code
 
 Each was reproduced before it was changed and has a regression test (`tests/twins/test_twins_review_fixes.py`,
