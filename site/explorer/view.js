@@ -151,28 +151,31 @@ function KalosExplorerView(env) {
   const press = (act, mode, label, on, title) => `<button class="btn" data-act="${act}" data-mode="${mode}" aria-pressed="${on}"${title ? ` title="${title}"` : ""}>${label}</button>`;
   const plain = (act, label, off, title) => `<button class="btn" data-act="${act}"${off ? " disabled" : ""}${title ? ` title="${title}"` : ""}>${label}</button>`;
   const pickList = (id, key, label, value, options) => `<label class="ex-pick" for="${id}"><span>${label}</span><select class="auto" id="${id}" data-ex="${key}">${options.map(o => `<option value="${esc(o[0])}"${o[0] === value ? " selected" : ""}>${esc(o[1])}</option>`).join("")}</select></label>`;
-  const colourOptions = d => [...d.groups.map(g => [`group:${g.key}`, g.label]), ...d.fields.map(f => [`field:${f.key}`, `${f.label}${unit(f)}${f.n_finite ? "" : " (no values)"}`])];
+  const SOURCES = [["setting", "Settings"], ["measured", "Measured"], ["predicted", "Predicted by the engine"], ["derived", "Derived"]];
+  const fieldsBy = d => SOURCES.map(([k, label]) => [label, d.fields.filter(f => f.source === k)]).filter(x => x[1].length);
+  function colourPick(d, id, key, value) {
+    const opt = (v, text) => `<option value="${esc(v)}"${v === value ? " selected" : ""}>${esc(text)}</option>`;
+    return `<label class="ex-pick" for="${id}"><span>Colour</span><select class="auto" id="${id}" data-ex="${key}"><optgroup label="Groups">${d.groups.map(g => opt(`group:${g.key}`, g.label)).join("")}</optgroup>${fieldsBy(d).map(([label, fs]) => `<optgroup label="${esc(label)}">${fs.map(f => opt(`field:${f.key}`, `${f.label}${unit(f)}${f.n_finite ? "" : " (no values)"}`)).join("")}</optgroup>`).join("")}</select></label>`;
+  }
+  const seg = (label, html) => `<span class="ex-seg" role="group" aria-label="${label}">${html}</span>`;
+  const set = (caption, html) => `<div class="ex-group" role="group" aria-label="${caption}"><span class="ex-cap">${caption}</span>${html}</div>`;
   function chart() {
     if (failed) return `<div class="empty"><strong>The explorer data did not load.</strong><span>${esc(failed)}</span><span>Open this page from a web server (not a file), or rebuild it with scripts/export_site_explorer.py.</span></div>`;
     const d = ds(); if (!d) { load(); return `<div class="empty"><strong>Loading the design-space map…</strong></div>`; }
     const s = st(d), sets = settings(d).map(f => [f.key, f.label + unit(f)]), a = views.a && views.a.plume;
     const axisPick = (i, name) => pickList("exAxis" + i, "axis" + i, name, s.axes[i], sets);
-    return `<div class="map-bar">
-      <div class="map-controls" role="group" aria-label="Map">
-        ${press("exMode", "2d", "2D", s.mode === "2d")}${press("exMode", "3d", "3D", s.mode === "3d")}
-        ${pickList("exMap", "map", "Layout", s.map, [["pca", d.coords.pca.label], ["settings", "Chosen settings"]])}
-        ${s.map === "settings" ? axisPick(0, "X") + axisPick(1, "Y") + (s.mode === "3d" ? axisPick(2, "Z") : "") : ""}
-        ${press("exCompare", "on", "Compare", s.compare, "Two linked maps of the same points, each with its own colouring")}
+    const pane = (name, id, key) => `<div class="ex-col"><div class="map-legend">${s.compare ? `<span class="ex-cap">Map ${name.toUpperCase()}</span>` : ""}${colourPick(d, id, key, s[key])}${legend(d, s[key], "")}</div><div class="ex-pane" data-pane="${name}"></div></div>`;
+    return `<div class="ex-bar">
+      ${set("View", seg("Dimensions", press("exMode", "2d", "2D", s.mode === "2d") + press("exMode", "3d", "3D", s.mode === "3d")) +
+        pickList("exMap", "map", "Layout", s.map, [["pca", d.coords.pca.label], ["settings", "Chosen settings"]]) +
+        (s.map === "settings" ? axisPick(0, "X") + axisPick(1, "Y") + (s.mode === "3d" ? axisPick(2, "Z") : "") : "") +
+        press("exCompare", "on", "Compare", s.compare, "Two linked maps of the same points, each with its own colouring"))}
+      ${set("Select", seg("Tool", press("exTool", "pan", "Move", s.tool === "pan", "Drag to move the map; in 3D, drag to turn it") + press("exTool", "box", "Box", s.tool === "box", "Drag a rectangle to select points") + press("exTool", "lasso", "Lasso", s.tool === "lasso", "Draw a loop to select points")) +
+        pickList("exOp", "op", "New selection", s.op, [["replace", "replaces"], ["add", "adds"], ["subtract", "removes"], ["intersect", "keeps overlap"]]) +
+        seg("History", plain("exUndo", "Undo", !(a && a.canUndo())) + plain("exRedo", "Redo", !(a && a.canRedo())) + plain("exClear", "Clear", !s.sel.length)))}
+      ${set("Zoom", seg("Zoom", plain("exFit", "Fit all") + plain("exFocus", "To selection", !s.sel.length)))}
       </div>
-      <div class="map-controls" role="group" aria-label="Selection tools">
-        ${press("exTool", "pan", "Move", s.tool === "pan", "Drag to move the map; in 3D, drag to turn it")}${press("exTool", "box", "Box", s.tool === "box", "Drag a rectangle to select points")}${press("exTool", "lasso", "Lasso", s.tool === "lasso", "Draw a loop to select points")}
-        ${pickList("exOp", "op", "Selecting", s.op, [["replace", "replaces"], ["add", "adds"], ["subtract", "removes"], ["intersect", "keeps overlap"]])}
-        ${plain("exUndo", "Undo", !(a && a.canUndo()))}${plain("exRedo", "Redo", !(a && a.canRedo()))}${plain("exClear", "Clear", !s.sel.length)}
-        ${plain("exFit", "Fit all")}${plain("exFocus", "Zoom to selection", !s.sel.length)}
-      </div></div>
-      <div class="map-legend">${pickList("exColorA", "colorA", s.compare ? "Map A colour" : "Colour", s.colorA, colourOptions(d))}${legend(d, s.colorA, "")}</div>
-      ${s.compare ? `<div class="map-legend">${pickList("exColorB", "colorB", "Map B colour", s.colorB, colourOptions(d))}${legend(d, s.colorB, "")}</div>` : ""}
-      <div class="ex-stage${s.compare ? " two" : ""}" id="exStage"><div class="ex-pane" data-pane="a"></div>${s.compare ? `<div class="ex-pane" data-pane="b"></div>` : ""}</div>
+      <div class="ex-stage${s.compare ? " two" : ""}" id="exStage">${pane("a", "exColorA", "colorA")}${s.compare ? pane("b", "exColorB", "colorB") : ""}</div>
       <p class="chart-note" id="exStatus"></p>`;
   }
 
@@ -187,7 +190,7 @@ function KalosExplorerView(env) {
       return out;
     }
     out.push({ head: "Colour by group" }, ...d.groups.map(g => ({ id: `group:${g.key}`, label: g.label, meta: `${g.levels.length} levels`, cur: s.colorA === `group:${g.key}`, keep: true })));
-    out.push({ head: "Colour by value" }, ...d.fields.map(f => ({ id: `field:${f.key}`, label: f.label, meta: f.n_finite ? f.unit || f.source : "no values", cur: s.colorA === `field:${f.key}`, keep: true })));
+    for (const [label, fs] of fieldsBy(d)) out.push({ head: `Colour by value: ${label.toLowerCase()}` }, ...fs.map(f => ({ id: `field:${f.key}`, label: f.label, meta: f.n_finite ? f.unit || "" : "no values", cur: s.colorA === `field:${f.key}`, keep: true })));
     return out;
   }
   function pick(id) {

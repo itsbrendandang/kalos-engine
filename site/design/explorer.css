@@ -80,7 +80,8 @@
 /* Explorer workspace shell: map stage (one map, or two side by side), pickers, legend swatches. */
 .ex-stage { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); }
 .ex-stage.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.ex-pane { position: relative; min-width: 0; min-height: 0; border: 1px solid var(--edge); }
+.ex-col { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.ex-pane { position: relative; flex: 1; min-width: 0; min-height: 0; border: 1px solid var(--edge); }
 .ex-pane > div { position: absolute; inset: 0; }
 .ex-pick { display: inline-flex; align-items: center; gap: var(--space-1); font-size: 12px; color: var(--text-muted); }
 .ex-sw { display: inline-block; width: 8px; height: 8px; border-radius: 50%; vertical-align: middle; margin-right: 4px; background: var(--edge); }
@@ -98,3 +99,13 @@
 .chart:has(> .ex-stage) { overflow-y: auto; }
 .ex-stage { flex: 1 0 auto; min-height: 280px; }
 @media (max-width: 1023px) { .ex-stage.two { min-height: 560px; } }
+/* Toolbar: three captioned sets (View, Select, Zoom); buttons that belong together are joined. */
+.ex-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-5); padding-bottom: var(--space-2); margin-bottom: var(--space-2); border-bottom: 1px solid var(--edge); }
+.ex-group { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.ex-cap { font: 500 12px/16px var(--font-sans); color: var(--text); }
+.ex-seg { display: inline-flex; }
+.ex-seg .btn { border-radius: 0; margin-left: -1px; }
+.ex-seg .btn:first-child { margin-left: 0; border-radius: var(--radius-control) 0 0 var(--radius-control); }
+.ex-seg .btn:last-child { border-radius: 0 var(--radius-control) var(--radius-control) 0; }
+.ex-seg .btn[aria-pressed="true"] { position: relative; z-index: 1; }
+.ex-bar .ex-pick select { max-width: 150px; }
