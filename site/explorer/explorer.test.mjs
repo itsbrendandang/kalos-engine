@@ -94,3 +94,15 @@ test("status tone follows the engine's outcome word", () => {
   assert.equal(L.outcomeTone("exploratory"), "warning");
   assert.equal(L.outcomeTone("not_judged"), "neutral");
 });
+
+test("settings are ranked by how much of the target's spread each explains", () => {
+  const n = 400, a = [], b = [], y = [];
+  for (let i = 0; i < n; i++) { const u = (i * 0.6180339887) % 1, v = (i * 0.7548776662) % 1; a.push(u); b.push(v); y.push(Math.pow(u - 0.5, 2) * 10 + v * 0.1); }
+  const f = (key, values) => ({ key, values, min: 0, max: 1 });
+  const r = L.rankSettings([f("b", b), f("a", a)], y);
+  assert.deepEqual(r.map((x) => x.key), ["a", "b"]);
+  assert.ok(r[0].eta2 > 0.9 && r[0].eta2 <= 1); // a curved effect a straight-line correlation would miss
+  assert.ok(r[1].eta2 >= 0 && r[1].eta2 < 0.1);
+  const none = L.rankSettings([f("b", b), f("a", a)], y.map(() => null));
+  assert.deepEqual(none.map((x) => [x.key, x.eta2]), [["b", null], ["a", null]]); // nothing to rank: given order kept
+});

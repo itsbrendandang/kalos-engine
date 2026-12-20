@@ -109,3 +109,5 @@
 .ex-seg .btn:last-child { border-radius: 0 var(--radius-control) var(--radius-control) 0; }
 .ex-seg .btn[aria-pressed="true"] { position: relative; z-index: 1; }
 .ex-bar .ex-pick select { max-width: 150px; }
+/* One line under each map names its axes and their ranges. */
+.ex-axes { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); }

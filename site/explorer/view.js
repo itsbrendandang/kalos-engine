@@ -9,7 +9,8 @@ function KalosExplorerView(env) {
   const TABS = ["Selection", "Point", "Trust", "View", "About"];
   const PALETTE = ["--info", "--warning", "--success", "--danger", "--neutral", "--brand"];
   const KIND_TOKEN = { measured: "--series-measured", proposed: "--series-proposal", candidate: "--info", not_run: "--edge-strong" };
-  const KIND_SIZE = { measured: 2.4, proposed: 2.4, candidate: 1 };
+  const KIND_SIZE = { measured: 2.6, proposed: 2.6, candidate: 1 };
+  const POINT_PX = { s: 2, m: 3.5, l: 5.5 }, RUN_TOKEN = { measured: "--series-measured", proposed: "--series-proposal" };
   const NULL_TOKEN = "--edge-strong";
   const TABLE_LIMIT = 200;
 
@@ -30,9 +31,12 @@ function KalosExplorerView(env) {
   const settings = d => d.fields.filter(f => f.source === "setting");
   function st(d) {
     if (!state[d.id]) {
-      const sk = settings(d).map(f => f.key), ord = L.drawOrder(group(d, "kind"), d.n);
-      // With categorical settings the first components only separate the categories, so start on chosen settings.
-      state[d.id] = { mode: "2d", map: d.groups.some(g => g.key !== "kind" && g.key !== "round") ? "settings" : "pca", axes: [sk[0], sk[1], sk[2] || sk[0]], colorA: "group:kind", colorB: field(d, "pred_mean").n_finite ? "field:pred_mean" : "field:nearest_measured_distance",
+      const pm = field(d, "pred_mean"), has = pm.n_finite > 0, ord = L.drawOrder(group(d, "kind"), d.n);
+      // Start on the settings that, one at a time, explain most of the spread in the predicted value
+      // (a display choice only). With no prediction the settings keep their given order.
+      const rank = L.rankSettings(settings(d), has ? pm.values : []), sk = rank.map(r => r.key);
+      state[d.id] = { mode: "2d", map: "settings", axes: [sk[0], sk[1], sk[2] || sk[0]], ranked: has && rank[0].eta2 != null ? rank : null,
+        colorA: has ? "field:pred_mean" : "group:kind", colorB: has ? "field:pred_std" : "field:nearest_measured_distance", mark: true, size: "m", aspect: 1,
         compare: false, tool: "pan", op: "replace", sel: new Uint32Array(0), picked: null, order: ord.order, position: ord.position };
     }
     return state[d.id];
@@ -58,15 +62,19 @@ function KalosExplorerView(env) {
     const s = st(d), [type, key] = spec.split(":"), nul = tok(NULL_TOKEN);
     if (type === "group") { const g = group(d, key); return { rgba: L.groupColors(g.codes, g.levels.map((l, i) => tok(levelToken(g, l, i))), nul, s.order), nNull: 0 }; }
     const f = field(d, key), pre = f.scale === "uncertainty" ? "--heat-u-" : "--heat-";
-    return L.fieldColors(f.values, f.min, f.max, [0, 1, 2, 3, 4, 5, 6, 7, 8].map(i => tok(pre + i)), nul, s.order);
+    const out = L.fieldColors(f.values, f.min, f.max, [0, 1, 2, 3, 4, 5, 6, 7, 8].map(i => tok(pre + i)), nul, s.order);
+    if (s.mark) { const kind = group(d, "kind"); for (let k = 0; k < d.n; k++) { const t = RUN_TOKEN[kind.levels[kind.codes[s.order[k]]].key]; if (t) out.rgba.set(tok(t), k * 4); } }
+    return out;
   }
   function legend(d, spec, name) {
     const [type, key] = spec.split(":");
     if (type === "group") { const g = group(d, key); return g.levels.map((l, i) => `<span>${swatch(levelToken(g, l, i))}${esc(l.label)} <span class="num">${count(l.count)}</span></span>`).join(""); }
-    const f = field(d, key), nNull = d.n - f.n_finite;
-    if (!f.n_finite) return `<span>${name}${esc(f.label)}: no value for any point${f.caveat ? `. ${esc(f.caveat)}` : ""}</span>`;
+    const f = field(d, key), kind = group(d, "kind"), mark = st(d).mark;
+    let nNull = 0; for (let i = 0; i < d.n; i++) if (f.values[i] == null && !(mark && RUN_TOKEN[kind.levels[kind.codes[i]].key])) nNull++;
+    const runs = mark ? kind.levels.filter(l => RUN_TOKEN[l.key]).map(l => `<span>${swatch(RUN_TOKEN[l.key])}${esc(l.label)} <span class="num">${count(l.count)}</span></span>`).join("") : "";
+    if (!f.n_finite) return `<span>${esc(f.label)}: no value for any point${f.caveat ? `. ${esc(f.caveat)}` : ""}</span>${runs}`;
     return `<span class="ex-scale">${exactNum(f.min)}<i class="ex-ramp${f.scale === "uncertainty" ? " u" : ""}"></i>${exactNum(f.max)}</span>` +
-      (nNull ? `<span>${swatch(NULL_TOKEN)}no value: <span class="num">${count(nNull)}</span></span>` : "");
+      (nNull ? `<span>${swatch(NULL_TOKEN)}no value: <span class="num">${count(nNull)}</span></span>` : "") + runs;
   }
 
   /* ---------- map positions ---------- */
@@ -74,8 +82,9 @@ function KalosExplorerView(env) {
     const s = st(d), n = d.n, out = { n, x: new Float32Array(n), y: new Float32Array(n), z: new Float32Array(n) };
     let src, axes;
     if (s.map === "pca") { const p = d.coords.pca; src = [p.x, p.y, p.z]; axes = p.axes.map(a => ({ label: a.label })); }
-    else { const fs = s.axes.map(k => field(d, k)); axes = ["X", "Y", "Z"].map(label => ({ label })); // the pickers above the map name each axis
-      src = fs.map(f => { const span = f.max - f.min || 1; return f.values.map(v => (v - f.min) / span * 2 - 1); }); } // each axis scaled to its own range
+    else { const fs = s.axes.map(k => field(d, k)); axes = s.mode === "3d" ? ["X", "Y", "Z"].map(label => ({ label })) : ["X", "Y"].map(label => ({ label })); // the line under the map names each axis
+      src = fs.map(f => { const span = f.max - f.min || 1; return f.values.map(v => (v - f.min) / span * 2 - 1); }); // each axis scaled to its own range
+      if (s.mode === "2d" && s.aspect > 1) src[0] = src[0].map(v => v * s.aspect); } // and the map stretched to the shape of its pane
     for (let k = 0; k < n; k++) { const r = s.order[k]; out.x[k] = src[0][r]; out.y[k] = src[1][r]; out.z[k] = src[2][r]; }
     return { points: out, axes };
   }
@@ -105,7 +114,7 @@ function KalosExplorerView(env) {
   }
   function sync(name) {
     const d = ds(), s = st(d), v = views[name], spec = name === "a" ? s.colorA : s.colorB;
-    const key = [d.id, s.map, s.map === "pca" ? "" : s.axes.join(","), s.mode].join("|");
+    const key = [d.id, s.map, s.map === "pca" ? "" : s.axes.join(",") + "@" + (s.mode === "2d" ? s.aspect : 1), s.mode].join("|");
     let pts = null;
     if (v.loaded !== key) {
       const p = positions(d); pts = p.points;
@@ -116,7 +125,9 @@ function KalosExplorerView(env) {
       v.plume.setSelection(toDisplay(d, s.sel), "replace");
       v.loaded = key; v.coloured = "";
     }
-    if (v.coloured !== spec) { v.plume.setColors(colours(d, spec).rgba); v.plume.setLabels(centroidLabels(d, spec, pts || positions(d).points)); v.coloured = spec; }
+    const look = `${spec}|${s.mark}`;
+    v.plume.setDisplay({ pointSize: POINT_PX[s.size], opacity: 0.9 });
+    if (v.coloured !== look) { v.plume.setColors(colours(d, spec).rgba); v.plume.setLabels(centroidLabels(d, spec, pts || positions(d).points)); v.coloured = look; }
     v.plume.setTool(s.tool); v.plume.setSelectionMode(s.op);
   }
   function mount(c) {
@@ -124,8 +135,9 @@ function KalosExplorerView(env) {
     const s = st(d);
     for (const name of s.compare ? ["a", "b"] : ["a"]) {
       if (!views[name]) views[name] = make(name);
-      stage.querySelector(`[data-pane="${name}"]`).appendChild(views[name].host);
-      sync(name); views[name].plume.resize();
+      const paneEl = stage.querySelector(`[data-pane="${name}"]`); paneEl.appendChild(views[name].host);
+      if (name === "a" && paneEl.clientHeight > 0) s.aspect = Math.max(1, Math.min(3, Math.round(paneEl.clientWidth / paneEl.clientHeight * 5) / 5)); // steps of 0.2, so small resizes do not reset the view
+      views[name].plume.resize(); sync(name);
     }
     if (s.compare) views.b.plume.setCamera(views.a.plume.getCamera());
     status();
@@ -133,9 +145,14 @@ function KalosExplorerView(env) {
   function status() {
     const el = $("exStatus"), d = ds(); if (!el || !d) return;
     const s = st(d), kind = group(d, "kind"), v = views.a;
-    el.innerHTML = `${count(d.n)} points: ${kind.levels.map(l => `${count(l.count)} ${esc(l.label.toLowerCase())}`).join(", ")}. ${s.sel.length ? `${count(s.sel.length)} selected` : "Nothing selected"}. Drawn with ${esc(v && v.renderer || "…")}. ${esc(mapNote(d))}`;
+    el.innerHTML = `${count(d.n)} points: ${kind.levels.map(l => `${count(l.count)} ${esc(l.label.toLowerCase())}`).join(", ")}. ${s.sel.length ? `${count(s.sel.length)} selected` : "Nothing selected"}. Drawn with ${esc(v && v.renderer || "…")}.`;
   }
-  const mapNote = d => { const s = st(d); return s.map === "pca" ? `Positions are a linear projection of the settings only (${d.coords.pca.axes.slice(0, s.mode === "3d" ? 3 : 2).map(a => `${a.label} holds ${(a.variance_share * 100).toFixed(1)}% of their variance`).join(", ")}); they help navigation and are not a result.` : "Each axis is one setting, scaled to its own range."; };
+  function axisLine(d) {
+    const s = st(d), names = ["X", "Y", "Z"].slice(0, s.mode === "3d" ? 3 : 2);
+    if (s.map === "pca") return `<p class="chart-note ex-axes">${names.map((n, i) => { const a = d.coords.pca.axes[i]; return `<span>${n}: ${esc(a.label)}, ${(a.variance_share * 100).toFixed(1)}% of the settings' variance</span>`; }).join("")}<span>Positions are a projection of the settings only; they help navigation and are not a result.</span></p>`;
+    return `<p class="chart-note ex-axes">${names.map((n, i) => { const f = field(d, s.axes[i]); return `<span>${n}: ${esc(f.label)}, ${exactNum(f.min)} to ${exactNum(f.max)}${f.unit && f.unit !== "pH" ? " " + esc(f.unit) : ""}</span>`; }).join("")}</p>`;
+  }
+  const mapNote = d => { const s = st(d); return s.map === "pca" ? `Positions are a linear projection of the settings only (${d.coords.pca.axes.slice(0, s.mode === "3d" ? 3 : 2).map(a => `${a.label} holds ${(a.variance_share * 100).toFixed(1)}% of their variance`).join(", ")}); they help navigation and are not a result.` : `Each axis is one setting, scaled to its own range.${s.ranked ? ` The map starts on the settings that, taken one at a time, explain most of the spread in the predicted value (${s.ranked.slice(0, 3).map(r => `${field(d, r.key).label} ${(r.eta2 * 100).toFixed(0)}%`).join(", ")}); that is a display choice, computed in your browser.` : ""}`; };
   function setSel(d, rows, note) {
     const s = st(d); s.sel = Uint32Array.from(rows).sort();
     for (const name of ["a", "b"]) if (views[name] && views[name].loaded.startsWith(d.id + "|")) views[name].plume.setSelection(toDisplay(d, s.sel), "replace");
@@ -164,7 +181,7 @@ function KalosExplorerView(env) {
     const d = ds(); if (!d) { load(); return `<div class="empty"><strong>Loading the design-space map…</strong></div>`; }
     const s = st(d), sets = settings(d).map(f => [f.key, f.label + unit(f)]), a = views.a && views.a.plume;
     const axisPick = (i, name) => pickList("exAxis" + i, "axis" + i, name, s.axes[i], sets);
-    const pane = (name, id, key) => `<div class="ex-col"><div class="map-legend">${s.compare ? `<span class="ex-cap">Map ${name.toUpperCase()}</span>` : ""}${colourPick(d, id, key, s[key])}${legend(d, s[key], "")}</div><div class="ex-pane" data-pane="${name}"></div></div>`;
+    const pane = (name, id, key) => `<div class="ex-col"><div class="map-legend">${s.compare ? `<span class="ex-cap">Map ${name.toUpperCase()}</span>` : ""}${colourPick(d, id, key, s[key])}${legend(d, s[key], "")}</div><div class="ex-pane" data-pane="${name}"></div>${axisLine(d)}</div>`;
     return `<div class="ex-bar">
       ${set("View", seg("Dimensions", press("exMode", "2d", "2D", s.mode === "2d") + press("exMode", "3d", "3D", s.mode === "3d")) +
         pickList("exMap", "map", "Layout", s.map, [["pca", d.coords.pca.label], ["settings", "Chosen settings"]]) +
@@ -173,6 +190,8 @@ function KalosExplorerView(env) {
       ${set("Select", seg("Tool", press("exTool", "pan", "Move", s.tool === "pan", "Drag to move the map; in 3D, drag to turn it") + press("exTool", "box", "Box", s.tool === "box", "Drag a rectangle to select points") + press("exTool", "lasso", "Lasso", s.tool === "lasso", "Draw a loop to select points")) +
         pickList("exOp", "op", "New selection", s.op, [["replace", "replaces"], ["add", "adds"], ["subtract", "removes"], ["intersect", "keeps overlap"]]) +
         seg("History", plain("exUndo", "Undo", !(a && a.canUndo())) + plain("exRedo", "Redo", !(a && a.canRedo())) + plain("exClear", "Clear", !s.sel.length)))}
+      ${set("Points", seg("Point size", press("exSize", "s", "Small", s.size === "s") + press("exSize", "m", "Medium", s.size === "m") + press("exSize", "l", "Large", s.size === "l")) +
+        press("exMark", "on", "Highlight runs", s.mark, "Draw measured and proposed runs in their own colours, on top of the candidates"))}
       ${set("Zoom", seg("Zoom", plain("exFit", "Fit all") + plain("exFocus", "To selection", !s.sel.length)))}
       </div>
       <div class="ex-stage${s.compare ? " two" : ""}" id="exStage">${pane("a", "exColorA", "colorA")}${s.compare ? pane("b", "exColorB", "colorB") : ""}</div>
@@ -241,7 +260,7 @@ function KalosExplorerView(env) {
   }
   function aboutTab(d) {
     return `<div class="group"><div class="section">About this data</div><p>${esc(d.description)}</p>${d.notes.map(n => `<p class="note">${esc(n)}</p>`).join("")}</div>
-      <div class="group"><div class="section">Map layout</div><p class="note">${esc(d.coords.pca.method)}</p></div>
+      <div class="group"><div class="section">Map layout</div><p class="note">${esc(mapNote(d))}</p><p class="note">Projection layout: ${esc(d.coords.pca.method)}</p></div>
       <div class="group"><div class="section">Where it came from</div>${kv([["Generator", `<a href="${REPO}/blob/feat/kalos-2.0/${esc(data.generated_by)}">${esc(data.generated_by)}</a>`], ["Engine commit", `<span class="mono">${esc(data.engine.commit)}</span>`], ["Seed", `<span class="mono">${esc(data.engine.seed)}</span>`], ["Python", `<span class="mono">${esc(data.engine.python)}</span>`]])}</div>
       <div class="group"><p class="note">The map interaction was inspired by Cellplume, a single-cell viewer; no code or data from it is used.</p></div>${about()}`;
   }
@@ -281,6 +300,8 @@ function KalosExplorerView(env) {
     switch (a.act) {
       case "exMode": s.mode = a.mode; return true;
       case "exTool": s.tool = a.mode; return true;
+      case "exSize": s.size = a.mode; return true;
+      case "exMark": s.mark = !s.mark; return true;
       case "exCompare": s.compare = !s.compare; say(s.compare ? "Two linked maps" : "One map"); return true;
       case "exUndo": if (p) p.undo(); return false; // the renderer reports the new selection, which re-renders
       case "exRedo": if (p) p.redo(); return false;

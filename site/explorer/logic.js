@@ -156,10 +156,36 @@
     return out.sort();
   }
 
+  // Share of the spread in `target` explained by each setting on its own (correlation ratio, eta squared):
+  // points are put in `bins` equal-width bins of the setting; eta2 = between-bin sum of squares / total.
+  // Rows where either value is missing are left out. Used only to choose which axes a map starts on.
+  // Returns [{key, eta2, n}] sorted by eta2, highest first (ties keep the given order); eta2 is null when
+  // there are fewer than 2 * bins usable rows or the target does not vary.
+  function rankSettings(settings, target, bins) {
+    const B = bins || 8;
+    const out = settings.map((f) => {
+      const cnt = new Float64Array(B), tot = new Float64Array(B);
+      let n = 0, sum = 0, sq = 0;
+      const span = f.max - f.min;
+      for (let i = 0; i < f.values.length; i++) {
+        const x = f.values[i], y = target[i];
+        if (!isNum(x) || !isNum(y)) continue;
+        const b = span > 0 ? Math.min(B - 1, Math.floor(((x - f.min) / span) * B)) : 0;
+        cnt[b]++; tot[b] += y; n++; sum += y; sq += y * y;
+      }
+      const sst = sq - (sum * sum) / (n || 1);
+      if (n < 2 * B || !(sst > 0)) return { key: f.key, eta2: null, n };
+      let ssb = 0;
+      for (let b = 0; b < B; b++) if (cnt[b]) ssb += cnt[b] * Math.pow(tot[b] / cnt[b] - sum / n, 2);
+      return { key: f.key, eta2: ssb / sst, n };
+    });
+    return out.map((o, i) => [o, i]).sort((p, q) => ((q[0].eta2 == null ? -1 : q[0].eta2) - (p[0].eta2 == null ? -1 : p[0].eta2)) || p[1] - q[1]).map((p) => p[0]);
+  }
+
   // Status class for the engine's canonical trust outcome.
   function outcomeTone(outcome) {
     return outcome === "reliable" ? "success" : outcome === "exploratory" ? "warning" : "neutral";
   }
 
-  return { rampColor, fieldColors, groupColors, stats, summarize, csvCell, csvText, search, drawOrder, mapIndices, outcomeTone, PLAIN_NUMBER };
+  return { rampColor, fieldColors, groupColors, stats, summarize, csvCell, csvText, search, drawOrder, mapIndices, outcomeTone, rankSettings, PLAIN_NUMBER };
 });
