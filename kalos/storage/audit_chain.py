@@ -6,6 +6,7 @@ with zero upward import-layer violations.
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import hmac
 import json
@@ -45,6 +46,7 @@ def compute_entry_hash(payload: Mapping[str, Any], prev_hash: str) -> str:
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=False,
+        allow_nan=False,
     )
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
@@ -63,7 +65,7 @@ def append_audit_hash(
     else:
         prev_hash = genesis_hash
         index = 0
-    payload_copy = dict(payload)
+    payload_copy = copy.deepcopy(dict(payload))
     entry_hash = compute_entry_hash(payload_copy, prev_hash)
     return AuditChainRecord(
         index=index,
@@ -78,7 +80,7 @@ def _coerce_record(entry: AuditChainRecord | Mapping[str, Any]) -> AuditChainRec
         return entry
     return AuditChainRecord(
         index=int(entry["index"]),
-        payload=dict(entry["payload"]),
+        payload=copy.deepcopy(dict(entry["payload"])),
         prev_hash=str(entry["prev_hash"]),
         entry_hash=str(entry["entry_hash"]),
     )
@@ -88,6 +90,8 @@ def verify_audit_chain(
     records: Sequence[AuditChainRecord | Mapping[str, Any]],
     *,
     genesis_hash: str = GENESIS_HASH,
+    expected_length: int | None = None,
+    expected_head_hash: str | None = None,
 ) -> AuditVerificationResult:
     """Verify sequential indices, `prev_hash` linkage, and SHA-256 digests."""
     expected_prev = genesis_hash
@@ -115,7 +119,15 @@ def verify_audit_chain(
                 failed_index=i,
                 reason=f"prev_hash mismatch at index {i}",
             )
-        expected_hash = compute_entry_hash(rec.payload, rec.prev_hash)
+        try:
+            expected_hash = compute_entry_hash(rec.payload, rec.prev_hash)
+        except (TypeError, ValueError) as exc:
+            return AuditVerificationResult(
+                valid=False,
+                checked=i,
+                failed_index=i,
+                reason=f"unhashable audit payload: {exc}",
+            )
         if not hmac.compare_digest(rec.entry_hash, expected_hash):
             return AuditVerificationResult(
                 valid=False,
@@ -124,6 +136,24 @@ def verify_audit_chain(
                 reason=f"entry_hash mismatch at index {i}",
             )
         expected_prev = rec.entry_hash
+    if expected_length is not None and len(records) != expected_length:
+        return AuditVerificationResult(
+            valid=False,
+            checked=len(records),
+            reason=f"chain length mismatch: expected {expected_length}, got {len(records)}",
+        )
+    if expected_head_hash is not None:
+        head_ok = (
+            hmac.compare_digest(genesis_hash, expected_head_hash)
+            if not records
+            else hmac.compare_digest(expected_prev, expected_head_hash)
+        )
+        if not head_ok:
+            return AuditVerificationResult(
+                valid=False,
+                checked=len(records),
+                reason="head_hash mismatch (possible tail truncation)",
+            )
     return AuditVerificationResult(valid=True, checked=len(records))
 
 

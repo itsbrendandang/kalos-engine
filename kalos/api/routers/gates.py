@@ -109,7 +109,7 @@ class _StagesBody(BaseModel):
 class _EvidenceIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    kind: Literal["analysis", "scale_readout", "job", "run"]
+    kind: Literal["analysis", "scale_readout", "job", "run", "research_run"]
     id: Annotated[str, _Strict(), StringConstraints(max_length=128)]
     label: Annotated[str, _Strict(), StringConstraints(max_length=MAX_EVIDENCE_LABEL_CHARS * 2)] | None = None
 

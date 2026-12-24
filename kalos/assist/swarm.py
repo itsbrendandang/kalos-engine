@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -27,6 +28,7 @@ from kalos.assist.llm import (
     cascade_for,
 )
 from kalos.assist.paths import tenant_dir
+from kalos.config.paid import PaidCallsOff, refuse_paid
 
 MAX_CACHED_REPLIES = 128
 
@@ -68,8 +70,23 @@ def catalog() -> list[dict[str, Any]]:
 
 
 def _call(path: Path, role: Role, model: ChatModel, prompt: str) -> str:
+    if not model.local:
+        try:
+            refuse_paid("assistant swarm")
+        except PaidCallsOff as exc:
+            raise ModelUnavailable(str(exc)) from exc
     key = hashlib.sha256(json.dumps(
-        [role.key, model.provider, model.model, role.instructions, prompt],
+        [
+            role.key,
+            model.provider,
+            model.model,
+            getattr(model, "url", ""),
+            os.environ.get("KALOS_LLM_FAST_MODEL", ""),
+            os.environ.get("KALOS_LLM_QUALITY_MODEL", ""),
+            os.environ.get("KALOS_LLM_CASCADE", ""),
+            role.instructions,
+            prompt,
+        ],
         ensure_ascii=False, separators=(",", ":"),
     ).encode()).hexdigest()
     path.mkdir(parents=True, exist_ok=True)
@@ -82,7 +99,11 @@ def _call(path: Path, role: Role, model: ChatModel, prompt: str) -> str:
             fcntl.flock(lock, fcntl.LOCK_EX)
         target = path / f"{key}.json"
         if target.exists():
-            reply: str = json.loads(target.read_text())["reply"]
+            try:
+                os.utime(target, None)
+            except OSError:
+                pass
+            reply: str = json.loads(target.read_text(encoding="utf-8"))["reply"]
             return reply
         cascade = cascade_for(model)
         if cascade is None:
@@ -102,12 +123,28 @@ def _call(path: Path, role: Role, model: ChatModel, prompt: str) -> str:
         cached = sorted(path.glob("*.json"), key=lambda file: (file.stat().st_mtime_ns, file.name))
         for old in cached[:max(0, len(cached) - MAX_CACHED_REPLIES + 1)]:
             old.unlink()
-        staging = path / "reply.pending"
-        with staging.open("w") as out:
-            json.dump({"reply": reply}, out)
-            out.flush()
-            os.fsync(out.fileno())
-        staging.replace(target)
+        tmp_name: str | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=path,
+                prefix=f".{key}.",
+                suffix=".tmp",
+                delete=False,
+            ) as out:
+                tmp_name = out.name
+                json.dump({"reply": reply}, out)
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(tmp_name, target)
+            tmp_name = None
+        finally:
+            if tmp_name is not None:
+                try:
+                    os.unlink(tmp_name)
+                except OSError:
+                    pass
         return reply
 
 

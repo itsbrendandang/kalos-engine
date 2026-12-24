@@ -63,6 +63,7 @@ from botorch.optim import (
     optimize_acqf_mixed,
     optimize_acqf_mixed_alternating,
 )
+from botorch.optim.initializers import gen_batch_initial_conditions
 from botorch.sampling.normal import SobolQMCNormalSampler
 from botorch.utils.sampling import draw_sobol_samples
 
@@ -94,6 +95,44 @@ MAX_ENUMERATED_DISCRETE = 4096
 # A purely categorical design with at most this many level combinations is
 # enumerated exhaustively when a slot needs filling, so "fewer distinct
 # candidates than q" is decided over the WHOLE space, not over a sample of it.
+
+
+def _topn_ic_generator(
+    acq_function: AcquisitionFunction,
+    bounds: torch.Tensor,
+    q: int,
+    num_restarts: int,
+    raw_samples: int,
+    fixed_features: dict[int, float] | None = None,
+    options: dict[str, bool | float | int] | None = None,
+    inequality_constraints: list[tuple[torch.Tensor, torch.Tensor, float]] | None = None,
+    equality_constraints: list[tuple[torch.Tensor, torch.Tensor, float]] | None = None,
+) -> torch.Tensor:
+    """Wrap `gen_batch_initial_conditions` with `topn=True` without leaking `topn` to scipy."""
+    return gen_batch_initial_conditions(
+        acq_function=acq_function,
+        bounds=bounds,
+        q=q,
+        num_restarts=num_restarts,
+        raw_samples=raw_samples,
+        fixed_features=fixed_features,
+        options={**(options or {}), "topn": True},
+        inequality_constraints=inequality_constraints,
+        equality_constraints=equality_constraints,
+    )
+
+
+def _seed_opt_kwargs(seed: int | None) -> dict[str, Any]:
+    """Return BoTorch kwargs for deterministic, global-RNG-free multi-start seeding.
+
+    Passes `seed` via `options` (which BoTorch's `INIT_OPTION_KEYS` strips before
+    calling scipy) and selects `initialize_q_batch_topn` via `_topn_ic_generator`
+    because BoTorch 0.18 omits `"topn"` from `INIT_OPTION_KEYS`, leaking it to
+    scipy and emitting `OptimizeWarning('Unknown solver options: topn')`.
+    """
+    if seed is None:
+        return {}
+    return {"options": {"seed": int(seed)}, "ic_generator": _topn_ic_generator}
 
 
 class _FeasibilityGate(torch.nn.Module):
@@ -361,7 +400,8 @@ def propose_batch(
     `seed` governs the stochastic acquisition work: baseline pruning, the MC
     Sobol sampler (`SobolQMCNormalSampler(seed=seed)`), and the multi-start
     initial condition draws inside `optimize_acqf` / `optimize_acqf_mixed`
-    (`options={"seed": seed, "topn": True}`) plus the Sobol repair pool. `None`
+    (`options={"seed": seed}` with a `topn` `ic_generator` so `"topn"` never
+    leaks to scipy) plus the Sobol repair pool. `None`
     (the default) leaves these unseeded, preserving the historical contract
     where callers seed global torch RNG beforehand. When `seed` is given, all
     continuous and exact-mixed paths use explicit local seeds without touching
@@ -587,9 +627,7 @@ def propose_batch(
         ]
 
     def _opt_options(local_seed: int | None) -> dict[str, Any]:
-        if local_seed is None:
-            return {}
-        return {"options": {"seed": local_seed, "topn": True}}
+        return _seed_opt_kwargs(local_seed)
 
     def _run_acqf_optimization(local_seed: int | None) -> torch.Tensor:
         acq = _build_acq(X_pending, local_seed)
@@ -851,9 +889,7 @@ def _optimize_mixed(
             {**(fixed or {}), **{dim: float(code) for dim, code in zip(cat_dims, combo)}}
             for combo in itertools.product(*(range(k) for k in cardinalities))
         ]
-        opt_kwargs: dict[str, Any] = {}
-        if seed is not None:
-            opt_kwargs["options"] = {"seed": seed, "topn": True}
+        opt_kwargs: dict[str, Any] = _seed_opt_kwargs(seed)
         if ineq:
             opt_kwargs["inequality_constraints"] = ineq
         candidates, _ = optimize_acqf_mixed(

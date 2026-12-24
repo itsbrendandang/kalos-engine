@@ -200,6 +200,7 @@ def track_record(
             "next_offset": offset + limit if offset + limit < len(newest_first) else None,
         },
         "pooled": record["pooled"],
+        "calibration_drift": record["calibration_drift"],
         "rounds_without_record": {
             "rounds": unrecorded[-MAX_UNRECORDED_ROUNDS_LISTED:],
             "count": len(unrecorded),

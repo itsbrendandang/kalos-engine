@@ -41,6 +41,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol
 
+from kalos.config.paid import child_env
 from kalos.jobs import queue as jobs
 from kalos.runtime import busy
 from kalos.runtime.busy import AnalysisLimiter, Lease, limiter
@@ -166,8 +167,12 @@ class ProcessWorker:
         self, job_id: str, state_dir: Path, *, argv: list[str] | None = None,
         deadline_s: float | None = None,
     ) -> None:
-        env = {**os.environ, "KALOS_STATE_DIR": str(state_dir), jobs.ENGINE_PID_ENV: str(os.getpid()),
-               jobs.WORKER_SESSION_ENV: "1"}
+        env = child_env()
+        env.update({
+            "KALOS_STATE_DIR": str(state_dir),
+            jobs.ENGINE_PID_ENV: str(os.getpid()),
+            jobs.WORKER_SESSION_ENV: "1",
+        })
         if deadline_s is not None:  # seconds from now: the worker exits itself past this
             env["KALOS_JOB_DEADLINE_S"] = repr(float(deadline_s))
         # `argv` replaces the worker command (tests only: a fake worker process).

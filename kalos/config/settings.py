@@ -93,6 +93,7 @@ STRICT_CV_CANDIDATES_VAR = "KALOS_CV_STRICT_CANDIDATES"
 FEAS_ONEHOT_CAT_VAR = "KALOS_FEAS_ONEHOT_CAT"
 SPACE_FILLING_SMALL_N_VAR = "KALOS_SPACE_FILLING_SMALL_N"
 FRONTIER_ENGINE_VAR = "KALOS_FRONTIER_ENGINE"
+SVGP_THRESHOLD_VAR = "KALOS_SVGP_THRESHOLD"
 CV_WORKERS_VAR = "KALOS_CV_WORKERS"
 _STRICT_ON = ("1", "true", "yes", "on")
 _STRICT_OFF = ("0", "false", "no", "off")
@@ -124,6 +125,16 @@ def frontier_engine_setting() -> bool:
     On uses the torch-free `WarpedSparseGP` + `JointQLogNEI` / `AdaptiveTuRBO`
     frontier stack on eligible continuous single-objective analyses."""
     return env_enum(FRONTIER_ENGINE_VAR, _STRICT_ON + _STRICT_OFF, "0") in _STRICT_ON
+
+
+def svgp_threshold_setting() -> int:
+    """`KALOS_SVGP_THRESHOLD`: row count above which eligible continuous fits use
+    `SparseVariationalSurrogate` (`0` or unset disables it, default `0`).
+    When enabled, must be in 100..1_000_000; invalid values raise `ConfigError`."""
+    raw = os.environ.get(SVGP_THRESHOLD_VAR, "").strip()
+    if not raw or raw == "0":
+        return 0
+    return env_int(SVGP_THRESHOLD_VAR, 0, minimum=100, maximum=1_000_000)
 
 
 def cv_workers_setting() -> int:
@@ -210,6 +221,7 @@ def check_env_settings() -> None:
     feas_onehot_cat_setting()
     space_filling_small_n_setting()
     frontier_engine_setting()
+    svgp_threshold_setting()
     cv_workers_setting()
     audit_retention_days()
     llm_provider_setting()

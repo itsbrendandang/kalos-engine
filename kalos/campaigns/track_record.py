@@ -218,6 +218,57 @@ def _errors(errs: Sequence[float]) -> dict[str, Any]:
     }
 
 
+def calibration_drift(
+    pooled_cov: Mapping[str, Any],
+    scored_runs: Sequence[Mapping[str, Any]],
+    errors: Sequence[float],
+    *,
+    nominal: float,
+) -> dict[str, Any]:
+    """Advisory prospective calibration-drift summary from pooled scored runs."""
+    multiplier: float | None = None
+    if not pooled_cov.get("judged"):
+        status = "insufficient_data"
+    else:
+        lo, hi = pooled_cov["wilson_95"]
+        if hi < nominal:
+            status = "under_covering"
+            ratios: list[float] = []
+            for s in scored_runs:
+                err = s.get("error")
+                band = s.get("band")
+                if err is None or not isinstance(band, Mapping):
+                    continue
+                b_lo = band.get("lo")
+                b_hi = band.get("hi")
+                if b_lo is None or b_hi is None:
+                    continue
+                half_width = (float(b_hi) - float(b_lo)) / 2.0
+                if half_width > 0.0:
+                    ratios.append(abs(float(err)) / half_width)
+            if ratios:
+                ratios.sort()
+                idx = min(len(ratios) - 1, max(0, int(math.ceil(nominal * len(ratios))) - 1))
+                multiplier = round(min(3.0, max(1.0, ratios[idx])), 2)
+        elif lo > nominal:
+            status = "over_conservative"
+        else:
+            status = "ok"
+    recent_errors = list(errors)[-10:]
+    recent_mean_error = _r(sum(recent_errors) / len(recent_errors)) if recent_errors else None
+    return {
+        "status": status,
+        "basis": BASIS,
+        "advisory": True,
+        "n_scored": int(pooled_cov["n"]),
+        "observed": pooled_cov["observed"],
+        "nominal": nominal,
+        "wilson_95": pooled_cov["wilson_95"],
+        "recent_mean_error": recent_mean_error,
+        "recommended_width_multiplier": multiplier,
+    }
+
+
 def build_track_record(
     rows: Iterable[Mapping[str, Any]], *, coverage: float, band: str,
     state: Mapping[str, Any] | None,
@@ -269,13 +320,17 @@ def build_track_record(
             "excluded": excluded,
             "first_recorded_at": first_seen[key],
         })
+    pooled_cov = _judged(_coverage(cum_scored, coverage))
     return {
         "basis": BASIS,
         "coverage": coverage,
         "band": band,
         "rounds": rounds,
-        "pooled": {"coverage": _judged(_coverage(cum_scored, coverage)),
+        "pooled": {"coverage": pooled_cov,
                    "error": _errors(cum_err)},
+        "calibration_drift": calibration_drift(
+            pooled_cov, cum_scored, cum_err, nominal=coverage
+        ),
         "rules": RULES,
         "excluded_reasons": EXCLUDED_REASONS,
     }

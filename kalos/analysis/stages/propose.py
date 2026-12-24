@@ -19,7 +19,11 @@ from kalos.analysis.parts.setup_apply import _propose_with_setup, withheld_batch
 from kalos.analysis.stages.explain import DriversResult
 from kalos.analysis.stages.prepare import PreparedAnalysis
 from kalos.analysis.stages.trust import TrustEvaluation
-from kalos.config.settings import frontier_engine_setting, space_filling_small_n_setting
+from kalos.config.settings import (
+    frontier_engine_setting,
+    space_filling_small_n_setting,
+    svgp_threshold_setting,
+)
 from kalos.core.replicates import (
     aggregate_replicates,
     heteroscedasticity_report,
@@ -77,6 +81,8 @@ def run_proposals(
         and not trust.gated
         and not trust.constraint_applied
     )
+    svgp_threshold = svgp_threshold_setting()
+    use_svgp = not use_frontier and not cat_dims and svgp_threshold > 0
     if use_frontier:
         from kalos.core.frontier import JointQLogNEI, WarpedSparseGP
         from kalos.core.space_filling import (
@@ -107,6 +113,12 @@ def run_proposals(
                 s = WarpedSparseGP(
                     use_input_warp=True, use_output_warp=True, robust=True
                 ).fit(Xf, yf, bounds, noise=per_point_var, seed=ANALYZE_SEED)
+            elif use_svgp and len(yf) > svgp_threshold:
+                from kalos.core.svgp import SparseVariationalSurrogate
+
+                s = SparseVariationalSurrogate().fit(
+                    Xf, yf, bounds=bounds, noise=per_point_var, seed=ANALYZE_SEED
+                )
             else:
                 s = Surrogate().fit(
                     Xf, yf, bounds=bounds, noise=per_point_var, cat_dims=cat_dims,
@@ -123,6 +135,12 @@ def run_proposals(
             s = WarpedSparseGP(
                 use_input_warp=True, use_output_warp=True, robust=True
             ).fit(X, y, bounds, seed=ANALYZE_SEED)
+        elif use_svgp and len(y) > svgp_threshold:
+            from kalos.core.svgp import SparseVariationalSurrogate
+
+            s = SparseVariationalSurrogate().fit(
+                X, y, bounds=bounds, seed=ANALYZE_SEED
+            )
         else:
             s = Surrogate().fit(
                 X, y, bounds=bounds, cat_dims=cat_dims, check_conditioning=True,

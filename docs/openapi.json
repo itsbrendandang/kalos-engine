@@ -400,7 +400,8 @@
               "analysis",
               "scale_readout",
               "job",
-              "run"
+              "run",
+              "research_run"
             ],
             "title": "Kind",
             "type": "string"

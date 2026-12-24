@@ -48,7 +48,7 @@ STAGE_KEY_PATTERN = re.compile(r"S?[A-Za-z0-9_-]{1,16}")
 GATE_DECISIONS = ("go", "no_go", "pending")
 MAX_NOTE_CHARS = 2000
 MAX_EVIDENCE_ITEMS = 20
-EVIDENCE_KINDS = ("analysis", "scale_readout", "job", "run")
+EVIDENCE_KINDS = ("analysis", "scale_readout", "job", "run", "research_run")
 EVIDENCE_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
 MAX_EVIDENCE_LABEL_CHARS = 120
 # Bound on the append-only table per campaign, so one campaign cannot grow it

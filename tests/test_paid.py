@@ -16,6 +16,12 @@ from kalos.providers.anthropic_provider import AnthropicProvider
 from kalos.providers.ollama_provider import OllamaProvider
 
 
+@pytest.fixture(autouse=True)
+def _clear_factory_paid_switches(monkeypatch):
+    monkeypatch.delenv("NO_PAID_CALLS", raising=False)
+    monkeypatch.delenv("PAID_SWITCH_LOCKED", raising=False)
+
+
 @pytest.fixture
 def anthropic_client(monkeypatch):
     calls = []

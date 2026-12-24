@@ -195,6 +195,26 @@ def _validate_non_empty(name: str, value: str) -> str:
     return value
 
 
+def _is_unique_violation(exc: BaseException) -> bool:
+    if type(exc).__name__ in {"UniqueViolation", "IntegrityError"}:
+        return True
+    if getattr(exc, "sqlstate", None) == "23505":
+        return True
+    return getattr(exc, "pgcode", None) == "23505"
+
+
+def _verify_idempotent_match(
+    existing: JobRecord,
+    *,
+    campaign_id: str,
+    kind: str,
+    payload: dict[str, Any],
+) -> JobRecord:
+    if (existing.campaign_id, existing.kind, existing.payload) != (campaign_id, kind, payload):
+        raise ValueError("idempotency_key conflict: active job parameters differ")
+    return existing
+
+
 class PostgresJobQueue:
     """PostgreSQL job queue backed by a DBAPI-2 connection factory."""
 
@@ -257,41 +277,82 @@ class PostgresJobQueue:
         payload_json = json.dumps(payload, sort_keys=True)
         now = float(self._clock())
         job_id = f"job_{uuid.uuid4().hex}"
+        active_select_sql = (
+            f"SELECT {_JOB_COLUMNS} FROM kalos_jobs "  # noqa: S608
+            "WHERE tenant = %s AND idempotency_key = %s "
+            "AND status IN ('queued', 'running') LIMIT 1"
+        )
+        conflict_clause = (
+            "ON CONFLICT (tenant, idempotency_key) "
+            "WHERE status IN ('queued', 'running') AND idempotency_key IS NOT NULL "
+            "DO NOTHING "
+            if idempotency_key is not None
+            else ""
+        )
+        insert_sql = (
+            "INSERT INTO kalos_jobs "  # noqa: S608 - column list is a module constant
+            "(id, tenant, campaign_id, kind, payload_json, status, idempotency_key, "
+            "worker_id, lease_until, attempts, max_attempts, result_json, error_json, "
+            "created_at, updated_at) "
+            "VALUES (%s, %s, %s, %s, %s, 'queued', %s, NULL, NULL, 0, %s, NULL, NULL, %s, %s) "
+            f"{conflict_clause}"
+            f"RETURNING {_JOB_COLUMNS}"
+        )
 
-        with self._transaction() as cur:
-            if idempotency_key is not None:
+        try:
+            with self._transaction() as cur:
+                if idempotency_key is not None:
+                    cur.execute(active_select_sql, (tenant, idempotency_key))
+                    existing = cur.fetchone()
+                    if existing is not None:
+                        return _verify_idempotent_match(
+                            _row_to_record(existing),
+                            campaign_id=campaign_id,
+                            kind=kind,
+                            payload=payload,
+                        )
+
                 cur.execute(
-                    f"SELECT {_JOB_COLUMNS} FROM kalos_jobs "  # noqa: S608
-                    "WHERE tenant = %s AND idempotency_key = %s "
-                    "AND status IN ('queued', 'running') LIMIT 1",
-                    (tenant, idempotency_key),
+                    insert_sql,
+                    (
+                        job_id,
+                        tenant,
+                        campaign_id,
+                        kind,
+                        payload_json,
+                        idempotency_key,
+                        max_attempts,
+                        now,
+                        now,
+                    ),
                 )
+                row = cur.fetchone()
+                if row is None and idempotency_key is not None:
+                    cur.execute(active_select_sql, (tenant, idempotency_key))
+                    existing = cur.fetchone()
+                    if existing is not None:
+                        return _verify_idempotent_match(
+                            _row_to_record(existing),
+                            campaign_id=campaign_id,
+                            kind=kind,
+                            payload=payload,
+                        )
+                assert row is not None
+                return _row_to_record(row)
+        except Exception as exc:
+            if idempotency_key is None or not _is_unique_violation(exc):
+                raise
+            with self._transaction() as cur:
+                cur.execute(active_select_sql, (tenant, idempotency_key))
                 existing = cur.fetchone()
-                if existing is not None:
-                    return _row_to_record(existing)
-
-            cur.execute(
-                "INSERT INTO kalos_jobs "  # noqa: S608 - column list is a module constant
-                "(id, tenant, campaign_id, kind, payload_json, status, idempotency_key, "
-                "worker_id, lease_until, attempts, max_attempts, result_json, error_json, "
-                "created_at, updated_at) "
-                "VALUES (%s, %s, %s, %s, %s, 'queued', %s, NULL, NULL, 0, %s, NULL, NULL, %s, %s) "
-                f"RETURNING {_JOB_COLUMNS}",
-                (
-                    job_id,
-                    tenant,
-                    campaign_id,
-                    kind,
-                    payload_json,
-                    idempotency_key,
-                    max_attempts,
-                    now,
-                    now,
-                ),
+            if existing is None:
+                raise
+            return _verify_idempotent_match(
+                _row_to_record(existing),
+                campaign_id=campaign_id,
+                kind=kind,
+                payload=payload,
             )
-            row = cur.fetchone()
-            assert row is not None
-            return _row_to_record(row)
 
     def claim_next(
         self,

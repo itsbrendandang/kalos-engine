@@ -15,7 +15,9 @@ Security model:
 """
 from __future__ import annotations
 
+import functools
 import hashlib
+import importlib.metadata
 import io
 import json
 import logging
@@ -24,7 +26,8 @@ import os
 import struct
 import tempfile
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +36,47 @@ import numpy as np
 log = logging.getLogger("kalos.core.model_cache")
 
 _CACHE_FORMAT_VERSION = 1
+
+
+@functools.lru_cache(maxsize=1)
+def _ml_stack_versions() -> dict[str, str]:
+    """Resolve installed ML distribution versions without importing torch/botorch."""
+    versions: dict[str, str] = {}
+    for dist_name in ("torch", "botorch", "gpytorch"):
+        try:
+            versions[dist_name] = importlib.metadata.version(dist_name)
+        except Exception:
+            versions[dist_name] = "unknown"
+    return versions
+
+
+@contextmanager
+def _cache_file_lock(lock_path: Path) -> Iterator[None]:
+    """Acquire a best-effort exclusive POSIX file lock around cache eviction."""
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+    locked = False
+    try:
+        try:
+            import fcntl
+
+            fcntl.flock(lock_fd, fcntl.LOCK_EX)
+            locked = True
+        except ImportError:
+            pass
+        yield
+    finally:
+        if locked:
+            try:
+                import fcntl
+
+                fcntl.flock(lock_fd, fcntl.LOCK_UN)
+            except (ImportError, OSError):
+                pass
+        try:
+            os.close(lock_fd)
+        except OSError:
+            pass
 
 
 def _json_safe(value: Any) -> Any:
@@ -159,6 +203,9 @@ class SurrogateCache:
                 "restart_seed": int(restart_seed),
                 "check_conditioning": bool(check_conditioning),
                 "engine_version": str(engine_version),
+                "ml_versions": _ml_stack_versions(),
+                "dtype": "float64",
+                "device": "cpu",
             },
             sort_keys=True,
             separators=(",", ":"),
@@ -324,6 +371,7 @@ class SurrogateCache:
         meta = {
             "version": _CACHE_FORMAT_VERSION,
             "key": key,
+            "stored_at_ns": self._next_ns(),
             "engine_version": str(engine_version),
             "shape": [int(Xa.shape[0]), int(Xa.shape[1])],
             "bounds": ba.tolist(),
@@ -351,6 +399,7 @@ class SurrogateCache:
                 weights_key, meta_key = self._blob_keys(key)
                 self.blob_store.put(self.tenant, weights_key, buf.getvalue())
                 self.blob_store.put(self.tenant, meta_key, payload.encode("utf-8"))
+                self._evict_blobs_if_needed(keep_key=key)
                 return key
 
             self.cache_dir.mkdir(parents=True, exist_ok=True)
@@ -386,33 +435,104 @@ class SurrogateCache:
                         pass
             return None
 
-    def _evict_if_needed(self, *, keep_key: str) -> None:
+    def _evict_blobs_if_needed(self, *, keep_key: str) -> None:
+        if self.blob_store is None or not hasattr(self.blob_store, "delete"):
+            return
+        has_list = hasattr(self.blob_store, "list")
+        has_list_keys = hasattr(self.blob_store, "list_keys")
+        if not (has_list or has_list_keys):
+            return
         try:
-            entries: list[tuple[int, str, Path]] = []
-            for meta_file in self.cache_dir.glob("*.json"):
-                if meta_file.name.startswith("."):
-                    continue
-                try:
-                    st = meta_file.stat()
-                    entries.append((st.st_mtime_ns, meta_file.stem, meta_file))
-                except OSError:
-                    continue
-            if len(entries) <= self.max_entries:
+            list_fn = (
+                getattr(self.blob_store, "list", None)
+                if has_list
+                else getattr(self.blob_store, "list_keys", None)
+            )
+            if not callable(list_fn):
                 return
-            entries.sort(key=lambda item: (item[0], item[1]))
+            try:
+                raw_items = list_fn(self.tenant, "models/")
+            except TypeError:
+                try:
+                    raw_items = list_fn(self.tenant)
+                except TypeError:
+                    raw_items = list_fn()
+
+            stems: list[str] = []
+            for item in raw_items:
+                blob_key = item if isinstance(item, str) else getattr(item, "key", None)
+                if not isinstance(blob_key, str):
+                    continue
+                if not (blob_key.startswith("models/") and blob_key.endswith(".json")):
+                    continue
+                stem = blob_key[len("models/") : -len(".json")]
+                if not stem or stem.startswith(".") or "/" in stem:
+                    continue
+                stems.append(stem)
+
+            if len(stems) <= self.max_entries:
+                return
+
+            entries: list[tuple[int, str]] = []
+            get_fn = getattr(self.blob_store, "get", None)
+            for stem in stems:
+                stored_ns = 0
+                if callable(get_fn):
+                    try:
+                        raw_meta = get_fn(self.tenant, f"models/{stem}.json")
+                        parsed = json.loads(raw_meta.decode("utf-8"))
+                        if isinstance(parsed, dict):
+                            stored_ns = int(parsed.get("stored_at_ns", 0) or 0)
+                    except Exception:
+                        stored_ns = 0
+                entries.append((stored_ns, stem))
+
+            entries.sort(key=lambda pair: (pair[0], pair[1]))
+            delete_fn = self.blob_store.delete
             to_remove = len(entries) - self.max_entries
-            for _mtime, stem, meta_file in entries:
+            for _ts, stem in entries:
                 if to_remove <= 0:
                     break
                 if stem == keep_key:
                     continue
-                weights_file = self.cache_dir / f"{stem}.pt"
-                for p in (meta_file, weights_file):
+                weights_key, meta_key = self._blob_keys(stem)
+                for target_key in (meta_key, weights_key):
                     try:
-                        p.unlink(missing_ok=True)
-                    except OSError:
-                        pass
+                        delete_fn(self.tenant, target_key)
+                    except TypeError:
+                        delete_fn(target_key)
                 to_remove -= 1
+        except Exception as exc:
+            log.warning("SurrogateCache blob eviction failed: %s", exc)
+
+    def _evict_if_needed(self, *, keep_key: str) -> None:
+        try:
+            with _cache_file_lock(self.cache_dir / ".cache.lock"):
+                entries: list[tuple[int, str, Path]] = []
+                for meta_file in self.cache_dir.glob("*.json"):
+                    if meta_file.name.startswith("."):
+                        continue
+                    try:
+                        st = meta_file.stat()
+                        entries.append((st.st_mtime_ns, meta_file.stem, meta_file))
+                    except OSError:
+                        continue
+                if len(entries) <= self.max_entries:
+                    return
+                entries.sort(key=lambda item: (item[0], item[1]))
+                to_remove = len(entries) - self.max_entries
+                for _mtime, stem, meta_file in entries:
+                    if to_remove <= 0:
+                        break
+                    if stem == keep_key:
+                        continue
+                    weights_file = self.cache_dir / f"{stem}.pt"
+                    for p in (meta_file, weights_file):
+                        try:
+                            p.unlink(missing_ok=True)
+                        except OSError:
+                            pass
+                    to_remove -= 1
         except OSError as exc:
             log.warning("SurrogateCache LRU eviction failed: %s", exc)
 

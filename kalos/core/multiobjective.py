@@ -42,6 +42,7 @@ from .optimize import (
     MAX_MIXED_COMBOS,
     _resolve_cardinalities,
     _sanitize_pending,
+    _seed_opt_kwargs,
     _validate_linear_constraints,
 )
 from .surrogate import (
@@ -348,7 +349,8 @@ def propose_multiobjective(
     `seed` governs the stochastic work: baseline pruning, the qLogNEHVI
     sampler's Sobol draws (`SobolQMCNormalSampler(seed=seed)`), and the
     multi-start acquisition optimization's initial conditions inside
-    `optimize_acqf` / `optimize_acqf_mixed` (`options={"seed": seed, "topn": True}`).
+    `optimize_acqf` / `optimize_acqf_mixed` (`options={"seed": seed}` with a
+    `topn` `ic_generator` so `"topn"` never leaks to scipy).
     `None` (the default) leaves these unseeded, preserving the historical
     contract where callers seed global torch RNG beforehand. When `seed` is
     given, continuous and exact-mixed paths use explicit local seeds without
@@ -433,9 +435,7 @@ def propose_multiobjective(
             acq_kwargs["X_pending"] = X_pending
         acq = qLogNoisyExpectedHypervolumeImprovement(**acq_kwargs)
 
-        opt_seed_kwargs: dict = (
-            {"options": {"seed": int(seed), "topn": True}} if seed is not None else {}
-        )
+        opt_seed_kwargs: dict = _seed_opt_kwargs(seed)
 
         if free_cats:
             n_combos = 1

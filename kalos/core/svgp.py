@@ -182,8 +182,8 @@ class SparseVariationalSurrogate:
 
         from .surrogate import DEVICE, DTYPE, sanitize_bounds
 
-        Xa = np.asarray(X, float)
-        ya = np.asarray(y, float).reshape(-1)
+        Xa = np.array(X, dtype=float, copy=True)
+        ya = np.array(y, dtype=float, copy=True).reshape(-1)
         if Xa.ndim != 2 or Xa.shape[0] == 0:
             raise ValueError("X must be a non-empty 2-D array (n x d)")
         if Xa.shape[0] != ya.shape[0]:

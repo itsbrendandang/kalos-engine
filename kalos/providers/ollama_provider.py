@@ -26,6 +26,7 @@ import urllib.request
 from typing import Any
 from urllib.parse import urlparse
 
+from kalos.config.paid import no_paid_calls
 from kalos.providers.base import ProviderStatus
 from kalos.providers.text import strip_thinking
 
@@ -198,6 +199,8 @@ class OllamaProvider:
         url = ollama_url()
         if urlparse(url).scheme not in {"http", "https"}:
             raise OllamaUnavailable("the Ollama URL must be http or https")
+        if not is_loopback_url(url) and no_paid_calls():
+            raise OllamaUnavailable("remote Ollama calls are disabled by KALOS_NO_PAID_CALLS")
         payload: dict[str, object] = {
             "model": model or ollama_model(),
             "messages": [
@@ -234,6 +237,8 @@ class OllamaProvider:
         url = ollama_url()
         if urlparse(url).scheme not in {"http", "https"}:
             raise OllamaUnavailable("the Ollama URL must be http or https")
+        if not is_loopback_url(url) and no_paid_calls():
+            raise OllamaUnavailable("remote Ollama calls are disabled by KALOS_NO_PAID_CALLS")
         body = json.dumps({"model": model, "input": texts, "truncate": True}).encode("utf-8")
         request = urllib.request.Request(  # noqa: S310 - scheme checked just above
             f"{url}/api/embed", data=body, headers={"Content-Type": "application/json"},

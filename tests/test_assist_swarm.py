@@ -135,6 +135,8 @@ def test_openai_role_override_and_paid_guard(monkeypatch, role, host):
             selected.complete("system", "prompt")
         assert calls == []
         monkeypatch.setenv("KALOS_NO_PAID_CALLS", "0")
+        monkeypatch.delenv("NO_PAID_CALLS", raising=False)
+        monkeypatch.delenv("PAID_SWITCH_LOCKED", raising=False)
     assert selected.complete("system", "prompt") == "answer"
     assert calls[0]["model"] == f"qwen-{role.key}"
 
